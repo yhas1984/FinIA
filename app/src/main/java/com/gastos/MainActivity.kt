@@ -26,6 +26,7 @@ import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
 import com.gastos.review.ReviewLaunchCoordinator
+import com.gastos.review.ReviewLaunchHandler
 import com.google.android.play.core.review.ReviewManagerFactory
 import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -67,6 +68,12 @@ class MainActivity : ComponentActivity() {
      * veces al rotar antes de que se escriba `markReviewAsked()`. Se libera solo si la petición falla.
      */
     private val reviewLaunchCoordinator = ReviewLaunchCoordinator.process
+
+    /**
+     * Cablea el `Task` de `launchReviewFlow` al guard: solo marca la reseña como pedida si el
+     * `Task` termina con éxito (el fallo puede ser asíncrono); si falla, libera el guard.
+     */
+    private val reviewLaunchHandler = ReviewLaunchHandler(reviewLaunchCoordinator)
     private fun receiveDocument(intent: android.content.Intent?) {
         if (intent?.action == android.content.Intent.ACTION_SEND && (intent.type == "application/pdf" || intent.type?.startsWith("image/") == true)) {
             @Suppress("DEPRECATION")
@@ -133,15 +140,12 @@ class MainActivity : ComponentActivity() {
                     reviewLaunchCoordinator.release()
                     return@addOnCompleteListener
                 }
-                runCatching {
-                    manager.launchReviewFlow(this, request.result).addOnCompleteListener {
+                reviewLaunchHandler.launch(
+                    launchAction = { manager.launchReviewFlow(this@MainActivity, request.result) },
+                    onMarkAsked = {
                         lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
                     }
-                }.onFailure {
-                    // La reseña no llegó a mostrarse: no la damos por pedida y liberamos el guard
-                    // para que pueda reintentarse en una próxima elegibilidad.
-                    reviewLaunchCoordinator.release()
-                }
+                )
             }
         }.onFailure {
             reviewLaunchCoordinator.release()
