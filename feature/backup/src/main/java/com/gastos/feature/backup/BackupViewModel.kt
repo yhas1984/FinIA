@@ -130,7 +130,8 @@ class BackupViewModel @Inject constructor(
     private val manualEntryDefaults: com.gastos.repository.ManualEntryDefaultsProvider,
     private val snapshots: com.gastos.repository.BackupDataRepository,
     /** Flujo del país fiscal elegido; al final y opcional para no romper construcciones existentes. */
-    private val fiscalCountryPreference: com.gastos.repository.FiscalCountryPreference? = null
+    private val fiscalCountryPreference: com.gastos.repository.FiscalCountryPreference? = null,
+    private val inAppReviewTracker: com.gastos.domain.review.InAppReviewTracker? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
@@ -676,6 +677,7 @@ class BackupViewModel @Inject constructor(
                     }
                     context.startActivity((if (preview) intent else Intent.createChooser(intent, context.getString(R.string.share_chooser))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
+                runCatching { inAppReviewTracker?.recordExportCompleted() }
                 _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger?.stats) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(exportResult = null) }
@@ -805,6 +807,7 @@ class BackupViewModel @Inject constructor(
                     }
                     context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
+                runCatching { inAppReviewTracker?.recordExportCompleted() }
                 _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready))) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(exportResult = null) }

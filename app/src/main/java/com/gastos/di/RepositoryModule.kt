@@ -54,4 +54,16 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindFloatingButtonPositionPreference(impl: SettingsRepository): FloatingButtonPositionPreference
+
+    @Binds
+    @Singleton
+    abstract fun bindInstallReferrerGateway(impl: com.gastos.data.attribution.PlayInstallReferrerGateway): com.gastos.domain.attribution.InstallReferrerGateway
+
+    @Binds
+    @Singleton
+    abstract fun bindInstallAttributionStore(impl: com.gastos.data.attribution.DataStoreInstallAttributionStore): com.gastos.domain.attribution.InstallAttributionStore
+
+    @Binds
+    @Singleton
+    abstract fun bindInAppReviewTracker(impl: com.gastos.data.review.DataStoreInAppReviewTracker): com.gastos.domain.review.InAppReviewTracker
 }

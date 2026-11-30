@@ -70,8 +70,6 @@ fun ChatbotScreen(
         captureState.duplicates.isNotEmpty() ||
         captureState.message != null || captureState.saved != null
     val lastMessage: ChatMessage? = uiState.messages.lastOrNull()
-    // Petición de reseña de Play: solo cuando ya hay conversación real, una vez por instalación.
-    ReviewPromptEffect(aiMessageCount = uiState.messages.count { it is ChatMessage.AI && it.text.isNotBlank() })
     val showTyping: Boolean = uiState.isProcessing && (lastMessage !is ChatMessage.AI || lastMessage.text.isEmpty())
     val showRetry: Boolean = uiState.canRetryIncomplete && !uiState.isProcessing
     val listState = rememberLazyListState()

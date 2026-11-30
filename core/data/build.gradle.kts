@@ -37,6 +37,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.datastore.preferences)
+    implementation(libs.installreferrer)
 
     api(project(":core:domain"))
     implementation(project(":core:common"))

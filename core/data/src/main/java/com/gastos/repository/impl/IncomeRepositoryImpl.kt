@@ -12,14 +12,22 @@ import kotlinx.coroutines.flow.first
 import com.gastos.repository.IncomeRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import com.gastos.domain.review.InAppReviewTracker
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class IncomeRepositoryImpl @Inject constructor(
     private val incomeDao: IncomeDao,
-    private val database: AppDatabase
+    private val database: AppDatabase,
+    private val reviewTracker: InAppReviewTracker?
 ) : IncomeRepository {
+
+    constructor(
+        incomeDao: IncomeDao,
+        database: AppDatabase
+    ) : this(incomeDao, database, null)
 
     override fun observeListEntries(): Flow<List<MovementListEntry>> =
         combine(incomeDao.observeListEntries(), database.invoiceDao().observeListEntries(InvoiceType.INGRESO)) { native, legacy ->
@@ -42,11 +50,14 @@ class IncomeRepositoryImpl @Inject constructor(
         database.invoiceDao().getInvoiceById(-id)?.toDomain()?.takeIf { it.tipo == InvoiceType.INGRESO }?.asLegacyIncome()
         else incomeDao.getIncomeById(id)?.toDomain()
 
-    override suspend fun insertIncome(income: Income): Long =
-        database.withTransaction {
+    override suspend fun insertIncome(income: Income): Long {
+        val incomeId = database.withTransaction {
             DocumentGuard(database).check(income.documentIdentity())
             incomeDao.insertIncomeEntity(com.gastos.storage.CategoryCatalog(database).assign(income).toEntity().copy(updatedAt = System.currentTimeMillis()))
         }
+        runCatching { reviewTracker?.recordEntryCreated(LocalDate.now().toEpochDay()) }
+        return incomeId
+    }
 
     override suspend fun updateIncome(income: Income) {
         database.withTransaction {
