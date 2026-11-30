@@ -29,6 +29,23 @@ class ReviewLaunchCoordinatorTest {
     }
 
     @Test
+    fun `launch exception releases guard and does not mark review as asked`() {
+        val coordinator = ReviewLaunchCoordinator()
+        var reviewAsked = false
+
+        assertTrue(coordinator.tryAcquire())
+        // Mismo camino que MainActivity cuando launchReviewFlow lanza: onFailure libera sin marcar asked.
+        runCatching { throw IllegalStateException("launchReviewFlow failed") }
+            .onFailure { coordinator.release() }
+            .onSuccess { reviewAsked = true }
+
+        assertFalse(reviewAsked)
+        assertFalse(coordinator.isInFlight())
+        // Una próxima elegibilidad puede volver a intentarlo.
+        assertTrue(coordinator.tryAcquire())
+    }
+
+    @Test
     fun `separate coordinators do not share state`() {
         val first = ReviewLaunchCoordinator()
         val second = ReviewLaunchCoordinator()

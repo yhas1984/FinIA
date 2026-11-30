@@ -138,7 +138,9 @@ class MainActivity : ComponentActivity() {
                         lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
                     }
                 }.onFailure {
-                    lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
+                    // La reseña no llegó a mostrarse: no la damos por pedida y liberamos el guard
+                    // para que pueda reintentarse en una próxima elegibilidad.
+                    reviewLaunchCoordinator.release()
                 }
             }
         }.onFailure {
