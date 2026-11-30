@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
+import com.gastos.review.ReviewLaunchCoordinator
 import com.google.android.play.core.review.ReviewManagerFactory
 import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -62,10 +63,10 @@ class MainActivity : ComponentActivity() {
     private var importedDocument by mutableStateOf<android.net.Uri?>(null)
 
     /**
-     * Evita pedir la reseña dos veces si la activity se recrea (rotación) entre el disparo del flujo
-     * y la escritura de `markReviewAsked()`. Solo se libera si la petición no llegó a lanzarse.
+     * Guard de proceso (compartido entre recreaciones de la activity) para no lanzar la review dos
+     * veces al rotar antes de que se escriba `markReviewAsked()`. Se libera solo si la petición falla.
      */
-    private val reviewInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val reviewLaunchCoordinator = ReviewLaunchCoordinator.process
     private fun receiveDocument(intent: android.content.Intent?) {
         if (intent?.action == android.content.Intent.ACTION_SEND && (intent.type == "application/pdf" || intent.type?.startsWith("image/") == true)) {
             @Suppress("DEPRECATION")
@@ -120,16 +121,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchInAppReviewIfEligible() {
-        if (!reviewInFlight.compareAndSet(false, true)) return
+        if (!reviewLaunchCoordinator.tryAcquire()) return
         val manager = runCatching { ReviewManagerFactory.create(this) }.getOrNull()
         if (manager == null) {
-            reviewInFlight.set(false)
+            reviewLaunchCoordinator.release()
             return
         }
         runCatching {
             manager.requestReviewFlow().addOnCompleteListener { request ->
                 if (!request.isSuccessful) {
-                    reviewInFlight.set(false)
+                    reviewLaunchCoordinator.release()
                     return@addOnCompleteListener
                 }
                 runCatching {
@@ -141,7 +142,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.onFailure {
-            reviewInFlight.set(false)
+            reviewLaunchCoordinator.release()
         }
     }
 

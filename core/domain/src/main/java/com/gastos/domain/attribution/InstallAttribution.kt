@@ -62,7 +62,11 @@ object InstallReferrerParser {
     /** Parte "slot" de `utm_content`: prefijo antes de `~origen`. */
     private val SAFE_SLOT = Regex("^[a-z0-9_-]{1,40}$")
 
-    /** Parte "origen" de `utm_content`: origen corto del CTA, sin guiones. */
+    /**
+     * Parte "origen" de `utm_content`. Contrato con la web (Finkit PR #15, commit 656245b):
+     * el productor ya emite origen `[a-z0-9]` de 16 caracteres máximo y un token total <= 48,
+     * así que aquí NO se amplía a 24 ni se aceptan guiones.
+     */
     private val SAFE_ORIGIN = Regex("^[a-z0-9]{1,16}$")
 
     private const val ORIGIN_SEPARATOR = '~'

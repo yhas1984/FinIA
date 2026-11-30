@@ -71,6 +71,29 @@ class InstallReferrerParserTest {
     }
 
     @Test
+    fun `rejects slot longer than 40 characters entirely`() {
+        val raw = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=${"a".repeat(41)}~x"
+        val parsed = InstallReferrerParser.parse(raw, 10L, 20L)
+
+        assertNotNull(parsed)
+        assertNull(parsed!!.content)
+        assertNull(parsed.origin)
+    }
+
+    @Test
+    fun `rejects origin longer than 16 characters and hyphens`() {
+        val tooLong = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=iva__result_android~${"a".repeat(17)}"
+        val withHyphen = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=iva__result_android~news-feed"
+
+        listOf(tooLong, withHyphen).forEach { raw ->
+            val parsed = InstallReferrerParser.parse(raw, 10L, 20L)
+            assertNotNull(parsed)
+            assertNull(parsed!!.content)
+            assertNull(parsed.origin)
+        }
+    }
+
+    @Test
     fun `parses valid x to finkit_web referrer with allowlisted campaign`() {
         val raw = "utm_source=x&utm_medium=finkit_web&utm_campaign=cuota_autonomos&utm_content=hilo_tramos"
         val parsed = InstallReferrerParser.parse(raw, clickTimestampSeconds = 1700000100L, installBeginTimestampSeconds = 1700000200L)
