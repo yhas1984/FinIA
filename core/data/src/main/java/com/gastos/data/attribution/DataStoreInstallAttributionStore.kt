@@ -39,6 +39,7 @@ class DataStoreInstallAttributionStore internal constructor(
         val MEDIUM = stringPreferencesKey("install_referrer_medium")
         val CAMPAIGN = stringPreferencesKey("install_referrer_campaign")
         val CONTENT = stringPreferencesKey("install_referrer_content")
+        val ORIGIN = stringPreferencesKey("install_referrer_origin")
         val CLICK_SEC = longPreferencesKey("install_referrer_click_sec")
         val INSTALL_BEGIN_SEC = longPreferencesKey("install_referrer_install_begin_sec")
         val IS_FINKIT = booleanPreferencesKey("install_referrer_is_finkit")
@@ -66,6 +67,7 @@ class DataStoreInstallAttributionStore internal constructor(
                     fetched.medium?.let { prefs[Keys.MEDIUM] = it }
                     prefs[Keys.CAMPAIGN] = fetched.campaign.slug
                     fetched.content?.let { prefs[Keys.CONTENT] = it }
+                    fetched.origin?.let { prefs[Keys.ORIGIN] = it }
                     prefs[Keys.CLICK_SEC] = fetched.clickTimestampSeconds
                     prefs[Keys.INSTALL_BEGIN_SEC] = fetched.installBeginTimestampSeconds
                     prefs[Keys.IS_FINKIT] = fetched.isFromFinKitEcosystem
@@ -84,7 +86,8 @@ class DataStoreInstallAttributionStore internal constructor(
             content = this[Keys.CONTENT],
             clickTimestampSeconds = this[Keys.CLICK_SEC] ?: 0L,
             installBeginTimestampSeconds = this[Keys.INSTALL_BEGIN_SEC] ?: 0L,
-            isFromFinKitEcosystem = this[Keys.IS_FINKIT] ?: false
+            isFromFinKitEcosystem = this[Keys.IS_FINKIT] ?: false,
+            origin = this[Keys.ORIGIN]
         )
     }
 }

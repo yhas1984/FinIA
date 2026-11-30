@@ -10,22 +10,63 @@ import org.junit.Test
 class InstallReferrerParserTest {
 
     @Test
-    fun `parses all 9 canonical FinKitCampaign values`() {
+    fun `parses all 13 canonical FinKitCampaign values`() {
         val expected = listOf(
             "cuanto_me_queda" to FinKitCampaign.CUANTO_ME_QUEDA,
             "cuota_autonomos" to FinKitCampaign.CUOTA_AUTONOMOS,
+            "irpf" to FinKitCampaign.IRPF,
             "irpf_autonomos" to FinKitCampaign.IRPF_AUTONOMOS,
             "iva" to FinKitCampaign.IVA,
+            "hipoteca" to FinKitCampaign.HIPOTECA,
             "modulos_2027" to FinKitCampaign.MODULOS_2027,
             "ayudas_autonomos" to FinKitCampaign.AYUDAS_AUTONOMOS,
+            "finai" to FinKitCampaign.FINAI,
+            "herramientas" to FinKitCampaign.HERRAMIENTAS,
             "novedades" to FinKitCampaign.NOVEDADES,
             "home" to FinKitCampaign.HOME,
             "unknown" to FinKitCampaign.UNKNOWN
         )
-        assertEquals(9, FinKitCampaign.entries.size)
+        assertEquals(13, FinKitCampaign.entries.size)
         expected.forEach { (slug, campaign) ->
             assertEquals(campaign, FinKitCampaign.fromRaw(slug))
             assertEquals(campaign, FinKitCampaign.fromRaw("  ${slug.uppercase()}  "))
+        }
+    }
+
+    @Test
+    fun `parses utm_content with origin suffix emitted by the web funnel`() {
+        val raw = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=iva__result_android~x"
+        val parsed = InstallReferrerParser.parse(raw, clickTimestampSeconds = 10L, installBeginTimestampSeconds = 20L)
+
+        assertNotNull(parsed)
+        assertEquals(FinKitCampaign.IVA, parsed!!.campaign)
+        assertEquals("iva__result_android", parsed.content)
+        assertEquals("x", parsed.origin)
+    }
+
+    @Test
+    fun `truncates slot but keeps origin when content exceeds 48 characters`() {
+        val longSlot = "a".repeat(40)
+        val raw = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=$longSlot~telegram"
+        val parsed = InstallReferrerParser.parse(raw, clickTimestampSeconds = 10L, installBeginTimestampSeconds = 20L)
+
+        assertNotNull(parsed)
+        assertEquals("telegram", parsed!!.origin)
+        assertEquals(48 - 1 - "telegram".length, parsed.content!!.length)
+        assertEquals(longSlot.take(48 - 1 - "telegram".length), parsed.content)
+    }
+
+    @Test
+    fun `rejects malformed origin suffix parts`() {
+        val badOrigin = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=iva__result_android~<script>"
+        val badSlot = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=iva%20slot~x"
+        val doubleSeparator = "utm_source=finkit&utm_medium=web&utm_campaign=iva&utm_content=a~b~c"
+
+        listOf(badOrigin, badSlot, doubleSeparator).forEach { raw ->
+            val parsed = InstallReferrerParser.parse(raw, 10L, 20L)
+            assertNotNull(parsed)
+            assertNull(parsed!!.content)
+            assertNull(parsed.origin)
         }
     }
 
@@ -89,7 +130,11 @@ class InstallReferrerParserTest {
     fun `autonomo calculator flag distinguishes calculator campaigns from generic ones`() {
         assertTrue(FinKitCampaign.CUOTA_AUTONOMOS.isAutonomoCalculator)
         assertTrue(FinKitCampaign.IVA.isAutonomoCalculator)
+        assertTrue(FinKitCampaign.IRPF.isAutonomoCalculator)
         assertTrue(FinKitCampaign.IRPF_AUTONOMOS.isAutonomoCalculator)
+        assertFalse(FinKitCampaign.HIPOTECA.isAutonomoCalculator)
+        assertFalse(FinKitCampaign.FINAI.isAutonomoCalculator)
+        assertFalse(FinKitCampaign.HERRAMIENTAS.isAutonomoCalculator)
         assertFalse(FinKitCampaign.HOME.isAutonomoCalculator)
         assertFalse(FinKitCampaign.NOVEDADES.isAutonomoCalculator)
         assertFalse(FinKitCampaign.UNKNOWN.isAutonomoCalculator)

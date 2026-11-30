@@ -34,10 +34,11 @@ class DataStoreInstallAttributionStoreTest {
                     source = "x",
                     medium = "finkit_web",
                     campaign = FinKitCampaign.CUOTA_AUTONOMOS,
-                    content = "hilo_1",
+                    content = "iva__result_android",
                     clickTimestampSeconds = 100L,
                     installBeginTimestampSeconds = 200L,
-                    isFromFinKitEcosystem = true
+                    isFromFinKitEcosystem = true,
+                    origin = "x"
                 )
             }
         }
@@ -48,7 +49,10 @@ class DataStoreInstallAttributionStoreTest {
         assertEquals(1, gatewayCalls)
         assertNotNull(first)
         assertEquals(first, second)
+        assertEquals("x", first?.origin)
         assertEquals(FinKitCampaign.CUOTA_AUTONOMOS, store.attribution.first()?.campaign)
+        assertEquals("iva__result_android", store.attribution.first()?.content)
+        assertEquals("x", store.attribution.first()?.origin)
     }
 
     @Test

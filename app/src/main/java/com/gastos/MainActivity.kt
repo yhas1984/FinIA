@@ -60,6 +60,12 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var inAppReviewTracker: InAppReviewTracker
 
     private var importedDocument by mutableStateOf<android.net.Uri?>(null)
+
+    /**
+     * Evita pedir la reseña dos veces si la activity se recrea (rotación) entre el disparo del flujo
+     * y la escritura de `markReviewAsked()`. Solo se libera si la petición no llegó a lanzarse.
+     */
+    private val reviewInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private fun receiveDocument(intent: android.content.Intent?) {
         if (intent?.action == android.content.Intent.ACTION_SEND && (intent.type == "application/pdf" || intent.type?.startsWith("image/") == true)) {
             @Suppress("DEPRECATION")
@@ -114,10 +120,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchInAppReviewIfEligible() {
-        val manager = runCatching { ReviewManagerFactory.create(this) }.getOrNull() ?: return
+        if (!reviewInFlight.compareAndSet(false, true)) return
+        val manager = runCatching { ReviewManagerFactory.create(this) }.getOrNull()
+        if (manager == null) {
+            reviewInFlight.set(false)
+            return
+        }
         runCatching {
             manager.requestReviewFlow().addOnCompleteListener { request ->
-                if (!request.isSuccessful) return@addOnCompleteListener
+                if (!request.isSuccessful) {
+                    reviewInFlight.set(false)
+                    return@addOnCompleteListener
+                }
                 runCatching {
                     manager.launchReviewFlow(this, request.result).addOnCompleteListener {
                         lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
@@ -126,6 +140,8 @@ class MainActivity : ComponentActivity() {
                     lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
                 }
             }
+        }.onFailure {
+            reviewInFlight.set(false)
         }
     }
 

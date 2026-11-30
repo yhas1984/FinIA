@@ -54,4 +54,33 @@ class DataStoreInAppReviewTrackerTest {
         tracker.markReviewAsked()
         assertFalse(tracker.isEligibleNow())
     }
+
+    @Test
+    fun `migrates legacy SharedPreferences asked flag on first eligibility check`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { File(tmp.newFolder(), "review_legacy.preferences_pb") }
+        )
+        val tracker = DataStoreInAppReviewTracker(dataStore, legacyReviewAsked = { true })
+
+        tracker.recordExportCompleted()
+        assertFalse(tracker.isEligibleNow())
+        assertFalse(tracker.isEligibleForReview.first())
+
+        // El DataStore nuevo ya tiene el flag: una nueva instancia sin el proveedor antiguo sigue bloqueada.
+        val recreated = DataStoreInAppReviewTracker(dataStore)
+        assertFalse(recreated.isEligibleNow())
+    }
+
+    @Test
+    fun `keeps eligibility when legacy flag is not set`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { File(tmp.newFolder(), "review_no_legacy.preferences_pb") }
+        )
+        val tracker = DataStoreInAppReviewTracker(dataStore, legacyReviewAsked = { false })
+
+        tracker.recordExportCompleted()
+        assertTrue(tracker.isEligibleNow())
+    }
 }
