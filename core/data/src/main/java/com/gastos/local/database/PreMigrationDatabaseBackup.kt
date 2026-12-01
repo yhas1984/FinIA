@@ -175,13 +175,18 @@ object PreMigrationDatabaseBackup {
     fun recoverOnceFromBackup(
         dbFile: File,
         backupRoot: File,
-        targetVersion: Int
+        targetVersion: Int,
+        deletePreviousOnSuccess: Boolean = true
     ): Boolean {
         if (!backupRoot.exists() && !backupRoot.mkdirs()) return false
         val marker = recoveryMarkerFile(backupRoot, targetVersion)
         if (marker.exists()) return false
         runCatching { marker.writeText(System.currentTimeMillis().toString()) }
-        return restoreLatestBackup(dbFile, backupRoot)
+        return restoreLatestBackup(
+            dbFile = dbFile,
+            backupRoot = backupRoot,
+            deletePreviousOnSuccess = deletePreviousOnSuccess
+        )
     }
 
     fun clearRecoveryMarker(backupRoot: File, targetVersion: Int) {
@@ -191,17 +196,33 @@ object PreMigrationDatabaseBackup {
     fun hasRecoveryMarker(backupRoot: File, targetVersion: Int): Boolean =
         recoveryMarkerFile(backupRoot, targetVersion).exists()
 
+    fun corruptBackupFile(dbFile: File): File =
+        File(dbFile.parentFile, "${dbFile.name}.corrupt_bak")
+
+    fun discardCorruptBackup(dbFile: File) {
+        corruptBackupFile(dbFile).delete()
+    }
+
+    private fun restoreCorruptBackup(dbFile: File) {
+        val corrupt = corruptBackupFile(dbFile)
+        if (!corrupt.exists()) return
+        if (dbFile.exists()) dbFile.delete()
+        corrupt.renameTo(dbFile)
+    }
+
     private fun recoveryMarkerFile(backupRoot: File, targetVersion: Int): File =
         File(backupRoot, ".recovery_attempted_v$targetVersion")
 
     /**
      * Restaura la copia de respaldo válida más reciente sobre [dbFile] (útil ante corrupción o
      * fallo de migración). Valida la cabecera SQLite3 del respaldo antes de sobrescribir y
-     * conserva el archivo original en un temporal `.corrupt_bak` hasta que el rename tenga éxito.
+     * conserva el archivo original en un temporal `.corrupt_bak` hasta que el rename tenga éxito
+     * (y hasta que el reintento de apertura tenga éxito si [deletePreviousOnSuccess] es false).
      */
     fun restoreLatestBackup(
         dbFile: File,
         backupRoot: File,
+        deletePreviousOnSuccess: Boolean = true,
         renameTmpToTarget: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) }
     ): Boolean {
         val candidates = listBackupDirs(backupRoot)
@@ -218,7 +239,7 @@ object PreMigrationDatabaseBackup {
                     tmpDb.outputStream().use { output -> input.copyTo(output) }
                 }
 
-                val corruptBackup = File(parent, "${dbFile.name}.corrupt_bak")
+                val corruptBackup = corruptBackupFile(dbFile)
                 if (corruptBackup.exists()) corruptBackup.delete()
 
                 val hadOriginal = dbFile.exists()
@@ -234,7 +255,9 @@ object PreMigrationDatabaseBackup {
                     return@runCatching false
                 }
 
-                if (corruptBackup.exists()) corruptBackup.delete()
+                if (deletePreviousOnSuccess && corruptBackup.exists()) {
+                    corruptBackup.delete()
+                }
                 listOf("-wal", "-shm").forEach { suffix ->
                     File(parent, dbFile.name + suffix).delete()
                     val backupSidecar = File(dir, dbFile.name + suffix)
@@ -285,21 +308,53 @@ object PreMigrationDatabaseBackup {
                     get() = openWithRecovery { inner.readableDatabase }
 
                 private fun openWithRecovery(open: () -> SupportSQLiteDatabase): SupportSQLiteDatabase {
-                    if (dbFile.exists() && readSqliteUserVersion(dbFile) == null) {
-                        recoverOnceFromBackup(dbFile, backupRoot, targetVersion)
+                    val versionBeforeOpen = if (dbFile.exists()) readSqliteUserVersion(dbFile) else null
+                    if (dbFile.exists() && versionBeforeOpen == null) {
+                        recoverOnceFromBackup(
+                            dbFile = dbFile,
+                            backupRoot = backupRoot,
+                            targetVersion = targetVersion,
+                            deletePreviousOnSuccess = false
+                        )
                     }
                     return try {
-                        open().also { clearRecoveryMarker(backupRoot, targetVersion) }
-                    } catch (firstError: Throwable) {
-                        if (!recoverOnceFromBackup(dbFile, backupRoot, targetVersion)) {
+                        open().also {
+                            discardCorruptBackup(dbFile)
+                            clearRecoveryMarker(backupRoot, targetVersion)
+                        }
+                    } catch (firstError: Exception) {
+                        if (!shouldRecoverOnError(versionBeforeOpen, firstError)) {
+                            throw firstError
+                        }
+                        if (!recoverOnceFromBackup(
+                                dbFile = dbFile,
+                                backupRoot = backupRoot,
+                                targetVersion = targetVersion,
+                                deletePreviousOnSuccess = false
+                            )
+                        ) {
                             throw firstError
                         }
                         try {
-                            open().also { clearRecoveryMarker(backupRoot, targetVersion) }
-                        } catch (retryError: Throwable) {
+                            open().also {
+                                discardCorruptBackup(dbFile)
+                                clearRecoveryMarker(backupRoot, targetVersion)
+                            }
+                        } catch (retryError: Exception) {
+                            restoreCorruptBackup(dbFile)
                             throw retryError
                         }
                     }
+                }
+
+                private fun shouldRecoverOnError(versionBeforeOpen: Int?, error: Exception): Boolean {
+                    if (error is android.database.sqlite.SQLiteDatabaseCorruptException) return true
+                    val currentVersion = if (dbFile.exists()) readSqliteUserVersion(dbFile) else null
+                    if (dbFile.exists() && currentVersion == null) return true
+                    // Nunca sobrescribir una BD ya migrada a >= targetVersion ante un error transitorio
+                    if (currentVersion != null && currentVersion >= targetVersion) return false
+                    return (currentVersion != null && currentVersion < targetVersion) ||
+                        (versionBeforeOpen != null && versionBeforeOpen < targetVersion)
                 }
             }
         }

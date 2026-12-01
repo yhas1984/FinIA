@@ -187,4 +187,51 @@ class PreMigrationBackupTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `RecoveringOpenHelperFactory does NOT overwrite valid v19 database with v18 backup on transient error`() {
+        val root = Files.createTempDirectory("finai-v19-no-downgrade").toFile()
+        try {
+            val dbDir = File(root, "databases").apply { mkdirs() }
+            val backupRoot = File(root, "backups")
+            val dbFile = File(dbDir, "gastos_ingresos_db")
+
+            // Create and back up a v18 DB
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "old-v18-data")
+            val backup = PreMigrationDatabaseBackup.backupIfNeeded(dbFile, backupRoot, targetVersion = 19, nowMillis = 4000L)
+            assertTrue(backup is PreMigrationDatabaseBackup.BackupResult.Created)
+
+            // Upgrade DB file to valid v19 with new data
+            writeSyntheticSqliteDb(dbFile, userVersion = 19, payloadTag = "new-v19-data")
+            val v19Bytes = dbFile.readBytes()
+
+            val failingDelegate = io.mockk.mockk<androidx.sqlite.db.SupportSQLiteOpenHelper.Factory> {
+                io.mockk.every { create(any()) } returns io.mockk.mockk {
+                    io.mockk.every { writableDatabase } throws IllegalStateException("Transient IO or schema error")
+                    io.mockk.every { readableDatabase } throws IllegalStateException("Transient IO or schema error")
+                }
+            }
+            val factory = PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                delegate = failingDelegate
+            )
+            val helper = factory.create(io.mockk.mockk(relaxed = true))
+
+            var thrown: IllegalStateException? = null
+            try {
+                helper.writableDatabase
+            } catch (e: IllegalStateException) {
+                thrown = e
+            }
+            assertTrue(thrown != null)
+            // Must NOT have reverted v19 DB to the old v18 backup
+            assertEquals(19, PreMigrationDatabaseBackup.readSqliteUserVersion(dbFile))
+            assertArrayEquals(v19Bytes, dbFile.readBytes())
+            assertFalse(PreMigrationDatabaseBackup.hasRecoveryMarker(backupRoot, targetVersion = 19))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
