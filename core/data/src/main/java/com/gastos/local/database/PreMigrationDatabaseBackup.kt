@@ -27,6 +27,7 @@ object PreMigrationDatabaseBackup {
 
     sealed interface BackupResult {
         data class Created(val backupDir: File, val sourceVersion: Int) : BackupResult
+        data object Recovered : BackupResult
         data object NotNeeded : BackupResult
         data class SkippedInsufficientSpace(val requiredBytes: Long, val availableBytes: Long) : BackupResult
         data class Failed(val reason: String) : BackupResult
@@ -137,6 +138,8 @@ object PreMigrationDatabaseBackup {
         when (result) {
             is BackupResult.Created ->
                 Log.i("PreMigrationBackup", "Created pre-v$targetVersion backup from v${result.sourceVersion}")
+            BackupResult.Recovered ->
+                Log.w("PreMigrationBackup", "Recovered corrupted database from backup before open")
             is BackupResult.SkippedInsufficientSpace ->
                 Log.w("PreMigrationBackup", "Skipped backup: needed=${result.requiredBytes}, available=${result.availableBytes}")
             is BackupResult.Failed ->
@@ -166,7 +169,7 @@ object PreMigrationDatabaseBackup {
                 deletePreviousOnSuccess = deletePreviousOnSuccess
             )
             return if (recovered) {
-                BackupResult.NotNeeded
+                BackupResult.Recovered
             } else {
                 BackupResult.Failed("Corrupted database and recovery unavailable or already attempted")
             }
@@ -261,32 +264,45 @@ object PreMigrationDatabaseBackup {
                 }
 
                 val corruptBackup = corruptBackupFile(dbFile)
-                if (corruptBackup.exists()) corruptBackup.delete()
-                listOf("-wal", "-shm").forEach { suffix ->
-                    corruptSidecarFile(dbFile, suffix).delete()
+                val preserveExistingCorrupt = corruptBackup.exists()
+                val previousHolder = if (preserveExistingCorrupt) {
+                    File(parent, "${dbFile.name}.swap_tmp").also { if (it.exists()) it.delete() }
+                } else {
+                    corruptBackup
                 }
 
                 val hadOriginal = dbFile.exists()
-                if (hadOriginal && !dbFile.renameTo(corruptBackup)) {
+                if (hadOriginal && !dbFile.renameTo(previousHolder)) {
                     tmpDb.delete()
                     return@runCatching false
                 }
                 val movedSidecars = mutableListOf<String>()
                 listOf("-wal", "-shm").forEach { suffix ->
                     val srcSidecar = File(parent, dbFile.name + suffix)
-                    if (srcSidecar.exists() && srcSidecar.renameTo(corruptSidecarFile(dbFile, suffix))) {
-                        movedSidecars += suffix
+                    if (srcSidecar.exists()) {
+                        val dstSidecar = if (preserveExistingCorrupt) {
+                            File(parent, "${dbFile.name}.swap_tmp$suffix").also { if (it.exists()) it.delete() }
+                        } else {
+                            corruptSidecarFile(dbFile, suffix).also { if (it.exists()) it.delete() }
+                        }
+                        if (srcSidecar.renameTo(dstSidecar)) {
+                            movedSidecars += suffix
+                        }
                     }
                 }
 
                 if (!renameTmpToTarget(tmpDb, dbFile)) {
-                    if (hadOriginal && corruptBackup.exists()) {
-                        corruptBackup.renameTo(dbFile)
+                    if (hadOriginal && previousHolder.exists()) {
+                        previousHolder.renameTo(dbFile)
                     }
                     movedSidecars.forEach { suffix ->
-                        val corruptSidecar = corruptSidecarFile(dbFile, suffix)
-                        if (corruptSidecar.exists()) {
-                            corruptSidecar.renameTo(File(parent, dbFile.name + suffix))
+                        val savedSidecar = if (preserveExistingCorrupt) {
+                            File(parent, "${dbFile.name}.swap_tmp$suffix")
+                        } else {
+                            corruptSidecarFile(dbFile, suffix)
+                        }
+                        if (savedSidecar.exists()) {
+                            savedSidecar.renameTo(File(parent, dbFile.name + suffix))
                         }
                     }
                     return@runCatching false
@@ -302,7 +318,12 @@ object PreMigrationDatabaseBackup {
                         }
                     }
                 }
-                if (deletePreviousOnSuccess) {
+                if (preserveExistingCorrupt) {
+                    previousHolder.delete()
+                    movedSidecars.forEach { suffix ->
+                        File(parent, "${dbFile.name}.swap_tmp$suffix").delete()
+                    }
+                } else if (deletePreviousOnSuccess) {
                     discardCorruptBackup(dbFile)
                 }
                 true
@@ -334,6 +355,7 @@ object PreMigrationDatabaseBackup {
         private val backupRoot: File,
         private val targetVersion: Int,
         private val hasFreshPreMigrationBackup: Boolean = true,
+        private val recoveredBeforeOpen: Boolean = false,
         private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory()
     ) : SupportSQLiteOpenHelper.Factory {
         override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
@@ -347,14 +369,17 @@ object PreMigrationDatabaseBackup {
 
                 private fun openWithRecovery(open: () -> SupportSQLiteDatabase): SupportSQLiteDatabase {
                     val versionBeforeOpen = if (dbFile.exists()) readSqliteUserVersion(dbFile) else null
-                    if (dbFile.exists() && versionBeforeOpen == null) {
+                    val recoveredDuringOpenPreCheck = if (dbFile.exists() && versionBeforeOpen == null) {
                         recoverOnceFromBackup(
                             dbFile = dbFile,
                             backupRoot = backupRoot,
                             targetVersion = targetVersion,
                             deletePreviousOnSuccess = false
                         )
+                    } else {
+                        false
                     }
+                    val keepBackupOnOpenError = recoveredBeforeOpen || recoveredDuringOpenPreCheck
                     return try {
                         open().also {
                             discardCorruptBackup(dbFile)
@@ -362,7 +387,9 @@ object PreMigrationDatabaseBackup {
                         }
                     } catch (firstError: Exception) {
                         if (!shouldRecoverOnError(versionBeforeOpen, firstError)) {
-                            if (corruptBackupFile(dbFile).exists()) {
+                            if (keepBackupOnOpenError) {
+                                clearRecoveryMarker(backupRoot, targetVersion)
+                            } else if (corruptBackupFile(dbFile).exists()) {
                                 restoreCorruptBackup(dbFile)
                             }
                             throw firstError
@@ -374,7 +401,7 @@ object PreMigrationDatabaseBackup {
                                 deletePreviousOnSuccess = false
                             )
                         ) {
-                            if (corruptBackupFile(dbFile).exists()) {
+                            if (!keepBackupOnOpenError && corruptBackupFile(dbFile).exists()) {
                                 restoreCorruptBackup(dbFile)
                             }
                             throw firstError
@@ -385,7 +412,9 @@ object PreMigrationDatabaseBackup {
                                 clearRecoveryMarker(backupRoot, targetVersion)
                             }
                         } catch (retryError: Exception) {
-                            restoreCorruptBackup(dbFile)
+                            if (!keepBackupOnOpenError) {
+                                restoreCorruptBackup(dbFile)
+                            }
                             throw retryError
                         }
                     }

@@ -337,6 +337,7 @@ object AppModule {
             targetVersion = AppDatabase.DATABASE_VERSION
         )
         val hasFreshBackup = prepareResult is com.gastos.local.database.PreMigrationDatabaseBackup.BackupResult.Created
+        val recoveredBeforeOpen = prepareResult is com.gastos.local.database.PreMigrationDatabaseBackup.BackupResult.Recovered
         val dbFile = context.getDatabasePath(AppDatabase.DATABASE_NAME)
         val backupRoot = com.gastos.local.database.PreMigrationDatabaseBackup.backupRoot(context)
         return Room.databaseBuilder(
@@ -349,7 +350,8 @@ object AppModule {
                     dbFile = dbFile,
                     backupRoot = backupRoot,
                     targetVersion = AppDatabase.DATABASE_VERSION,
-                    hasFreshPreMigrationBackup = hasFreshBackup
+                    hasFreshPreMigrationBackup = hasFreshBackup,
+                    recoveredBeforeOpen = recoveredBeforeOpen
                 )
             )
             .addMigrations(*MIGRACIONES_DE_APP)
