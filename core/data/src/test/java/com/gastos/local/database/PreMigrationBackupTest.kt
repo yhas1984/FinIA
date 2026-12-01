@@ -234,4 +234,186 @@ class PreMigrationBackupTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `prepareForOpen with corrupt header keeps corrupt_bak and sidecars until open succeeds`() {
+        val root = Files.createTempDirectory("finai-corrupt-bak-timing").toFile()
+        try {
+            val dbDir = File(root, "databases").apply { mkdirs() }
+            val backupRoot = File(root, "no_backup/db_migration_backups")
+            val dbFile = File(dbDir, "gastos_ingresos_db")
+
+            // Create a valid v18 backup first
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "good-v18")
+            val created = PreMigrationDatabaseBackup.backupIfNeeded(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                nowMillis = 1000L
+            )
+            assertTrue(created is PreMigrationDatabaseBackup.BackupResult.Created)
+
+            // Corrupt the live DB header and add -wal/-shm sidecars
+            val corruptMainBytes = "NOT_SQLITE_CORRUPT".toByteArray()
+            val corruptWalBytes = byteArrayOf(11, 22, 33)
+            val corruptShmBytes = byteArrayOf(44, 55, 66)
+            dbFile.writeBytes(corruptMainBytes)
+            File(dbDir, "${dbFile.name}-wal").writeBytes(corruptWalBytes)
+            File(dbDir, "${dbFile.name}-shm").writeBytes(corruptShmBytes)
+
+            PreMigrationDatabaseBackup.prepareForOpen(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                nowMillis = 2000L
+            )
+            assertEquals(18, PreMigrationDatabaseBackup.readSqliteUserVersion(dbFile))
+
+            // .corrupt_bak and its sidecars MUST still exist before open() succeeds
+            val corruptBak = PreMigrationDatabaseBackup.corruptBackupFile(dbFile)
+            val corruptBakWal = PreMigrationDatabaseBackup.corruptSidecarFile(dbFile, "-wal")
+            val corruptBakShm = PreMigrationDatabaseBackup.corruptSidecarFile(dbFile, "-shm")
+            assertTrue(corruptBak.exists())
+            assertArrayEquals(corruptMainBytes, corruptBak.readBytes())
+            assertArrayEquals(corruptWalBytes, corruptBakWal.readBytes())
+            assertArrayEquals(corruptShmBytes, corruptBakShm.readBytes())
+
+            // Now simulate open() succeeding via RecoveringOpenHelperFactory
+            val mockDb = io.mockk.mockk<androidx.sqlite.db.SupportSQLiteDatabase>(relaxed = true)
+            val succeedingDelegate = io.mockk.mockk<androidx.sqlite.db.SupportSQLiteOpenHelper.Factory> {
+                io.mockk.every { create(any()) } returns io.mockk.mockk(relaxed = true) {
+                    io.mockk.every { writableDatabase } returns mockDb
+                    io.mockk.every { readableDatabase } returns mockDb
+                }
+            }
+            val factory = PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                hasFreshPreMigrationBackup = false,
+                delegate = succeedingDelegate
+            )
+            factory.create(io.mockk.mockk(relaxed = true)).writableDatabase
+
+            // After open() succeeds, .corrupt_bak and sidecars must be discarded
+            assertFalse(corruptBak.exists())
+            assertFalse(corruptBakWal.exists())
+            assertFalse(corruptBakShm.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `RecoveringOpenHelperFactory retry failure restores corrupt_bak and wal shm sidecars`() {
+        val root = Files.createTempDirectory("finai-restore-sidecars").toFile()
+        try {
+            val dbDir = File(root, "databases").apply { mkdirs() }
+            val backupRoot = File(root, "no_backup/db_migration_backups")
+            val dbFile = File(dbDir, "gastos_ingresos_db")
+
+            // Create a valid v18 backup
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "backup-v18")
+            val created = PreMigrationDatabaseBackup.backupIfNeeded(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                nowMillis = 1000L
+            )
+            assertTrue(created is PreMigrationDatabaseBackup.BackupResult.Created)
+
+            // Replace live DB with distinct v18 DB + wal/shm sidecars that will fail migration
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "live-before-fail")
+            val liveMainBytes = dbFile.readBytes()
+            val liveWalBytes = byteArrayOf(9, 8, 7, 6)
+            val liveShmBytes = byteArrayOf(5, 4, 3, 2)
+            val walFile = File(dbDir, "${dbFile.name}-wal").apply { writeBytes(liveWalBytes) }
+            val shmFile = File(dbDir, "${dbFile.name}-shm").apply { writeBytes(liveShmBytes) }
+
+            val alwaysFailingDelegate = io.mockk.mockk<androidx.sqlite.db.SupportSQLiteOpenHelper.Factory> {
+                io.mockk.every { create(any()) } returns io.mockk.mockk(relaxed = true) {
+                    io.mockk.every { writableDatabase } throws IllegalStateException("Migration failed twice")
+                    io.mockk.every { readableDatabase } throws IllegalStateException("Migration failed twice")
+                }
+            }
+            val factory = PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                hasFreshPreMigrationBackup = true,
+                delegate = alwaysFailingDelegate
+            )
+            val helper = factory.create(io.mockk.mockk(relaxed = true))
+
+            var thrown: IllegalStateException? = null
+            try {
+                helper.writableDatabase
+            } catch (e: IllegalStateException) {
+                thrown = e
+            }
+            assertTrue(thrown != null)
+
+            // Both main DB and -wal / -shm sidecars must be restored from .corrupt_bak*
+            assertArrayEquals(liveMainBytes, dbFile.readBytes())
+            assertArrayEquals(liveWalBytes, walFile.readBytes())
+            assertArrayEquals(liveShmBytes, shmFile.readBytes())
+            assertFalse(PreMigrationDatabaseBackup.corruptBackupFile(dbFile).exists())
+            assertFalse(PreMigrationDatabaseBackup.corruptSidecarFile(dbFile, "-wal").exists())
+            assertFalse(PreMigrationDatabaseBackup.corruptSidecarFile(dbFile, "-shm").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `RecoveringOpenHelperFactory with hasFreshPreMigrationBackup false does not restore old backup on migration error`() {
+        val root = Files.createTempDirectory("finai-no-fresh-backup").toFile()
+        try {
+            val dbDir = File(root, "databases").apply { mkdirs() }
+            val backupRoot = File(root, "no_backup/db_migration_backups")
+            val dbFile = File(dbDir, "gastos_ingresos_db")
+
+            // Create an old v18 backup
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "stale-backup")
+            PreMigrationDatabaseBackup.backupIfNeeded(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                nowMillis = 1000L
+            )
+
+            // Live DB is v18 with newer data, e.g. backup was skipped/failed for this open
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "newer-live-v18")
+            val newerLiveBytes = dbFile.readBytes()
+
+            val failingDelegate = io.mockk.mockk<androidx.sqlite.db.SupportSQLiteOpenHelper.Factory> {
+                io.mockk.every { create(any()) } returns io.mockk.mockk(relaxed = true) {
+                    io.mockk.every { writableDatabase } throws IllegalStateException("Non-corrupt migration error")
+                    io.mockk.every { readableDatabase } throws IllegalStateException("Non-corrupt migration error")
+                }
+            }
+            val factory = PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                hasFreshPreMigrationBackup = false,
+                delegate = failingDelegate
+            )
+            val helper = factory.create(io.mockk.mockk(relaxed = true))
+
+            var thrown: IllegalStateException? = null
+            try {
+                helper.writableDatabase
+            } catch (e: IllegalStateException) {
+                thrown = e
+            }
+            assertTrue(thrown != null)
+
+            // Live DB must remain untouched (NOT reverted to stale-backup)
+            assertArrayEquals(newerLiveBytes, dbFile.readBytes())
+            assertFalse(PreMigrationDatabaseBackup.hasRecoveryMarker(backupRoot, targetVersion = 19))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

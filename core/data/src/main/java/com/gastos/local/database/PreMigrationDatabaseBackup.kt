@@ -155,10 +155,16 @@ object PreMigrationDatabaseBackup {
         dbFile: File,
         backupRoot: File,
         targetVersion: Int,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        deletePreviousOnSuccess: Boolean = false
     ): BackupResult {
         if (dbFile.exists() && readSqliteUserVersion(dbFile) == null) {
-            val recovered = recoverOnceFromBackup(dbFile, backupRoot, targetVersion)
+            val recovered = recoverOnceFromBackup(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = targetVersion,
+                deletePreviousOnSuccess = deletePreviousOnSuccess
+            )
             return if (recovered) {
                 BackupResult.NotNeeded
             } else {
@@ -199,15 +205,30 @@ object PreMigrationDatabaseBackup {
     fun corruptBackupFile(dbFile: File): File =
         File(dbFile.parentFile, "${dbFile.name}.corrupt_bak")
 
+    fun corruptSidecarFile(dbFile: File, suffix: String): File =
+        File(dbFile.parentFile, "${dbFile.name}.corrupt_bak$suffix")
+
     fun discardCorruptBackup(dbFile: File) {
         corruptBackupFile(dbFile).delete()
+        listOf("-wal", "-shm").forEach { suffix ->
+            corruptSidecarFile(dbFile, suffix).delete()
+        }
     }
 
     private fun restoreCorruptBackup(dbFile: File) {
         val corrupt = corruptBackupFile(dbFile)
         if (!corrupt.exists()) return
+        val parent = dbFile.parentFile ?: return
         if (dbFile.exists()) dbFile.delete()
         corrupt.renameTo(dbFile)
+        listOf("-wal", "-shm").forEach { suffix ->
+            val currentSidecar = File(parent, dbFile.name + suffix)
+            if (currentSidecar.exists()) currentSidecar.delete()
+            val corruptSidecar = corruptSidecarFile(dbFile, suffix)
+            if (corruptSidecar.exists()) {
+                corruptSidecar.renameTo(currentSidecar)
+            }
+        }
     }
 
     private fun recoveryMarkerFile(backupRoot: File, targetVersion: Int): File =
@@ -241,32 +262,48 @@ object PreMigrationDatabaseBackup {
 
                 val corruptBackup = corruptBackupFile(dbFile)
                 if (corruptBackup.exists()) corruptBackup.delete()
+                listOf("-wal", "-shm").forEach { suffix ->
+                    corruptSidecarFile(dbFile, suffix).delete()
+                }
 
                 val hadOriginal = dbFile.exists()
                 if (hadOriginal && !dbFile.renameTo(corruptBackup)) {
                     tmpDb.delete()
                     return@runCatching false
                 }
+                val movedSidecars = mutableListOf<String>()
+                listOf("-wal", "-shm").forEach { suffix ->
+                    val srcSidecar = File(parent, dbFile.name + suffix)
+                    if (srcSidecar.exists() && srcSidecar.renameTo(corruptSidecarFile(dbFile, suffix))) {
+                        movedSidecars += suffix
+                    }
+                }
 
                 if (!renameTmpToTarget(tmpDb, dbFile)) {
                     if (hadOriginal && corruptBackup.exists()) {
                         corruptBackup.renameTo(dbFile)
                     }
+                    movedSidecars.forEach { suffix ->
+                        val corruptSidecar = corruptSidecarFile(dbFile, suffix)
+                        if (corruptSidecar.exists()) {
+                            corruptSidecar.renameTo(File(parent, dbFile.name + suffix))
+                        }
+                    }
                     return@runCatching false
                 }
 
-                if (deletePreviousOnSuccess && corruptBackup.exists()) {
-                    corruptBackup.delete()
-                }
                 listOf("-wal", "-shm").forEach { suffix ->
-                    File(parent, dbFile.name + suffix).delete()
+                    val dstSidecar = File(parent, dbFile.name + suffix)
+                    if (dstSidecar.exists()) dstSidecar.delete()
                     val backupSidecar = File(dir, dbFile.name + suffix)
                     if (backupSidecar.exists()) {
-                        val dstSidecar = File(parent, dbFile.name + suffix)
                         backupSidecar.inputStream().use { input ->
                             dstSidecar.outputStream().use { output -> input.copyTo(output) }
                         }
                     }
+                }
+                if (deletePreviousOnSuccess) {
+                    discardCorruptBackup(dbFile)
                 }
                 true
             }.getOrDefault(false)
@@ -296,6 +333,7 @@ object PreMigrationDatabaseBackup {
         private val dbFile: File,
         private val backupRoot: File,
         private val targetVersion: Int,
+        private val hasFreshPreMigrationBackup: Boolean = true,
         private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory()
     ) : SupportSQLiteOpenHelper.Factory {
         override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
@@ -324,6 +362,9 @@ object PreMigrationDatabaseBackup {
                         }
                     } catch (firstError: Exception) {
                         if (!shouldRecoverOnError(versionBeforeOpen, firstError)) {
+                            if (corruptBackupFile(dbFile).exists()) {
+                                restoreCorruptBackup(dbFile)
+                            }
                             throw firstError
                         }
                         if (!recoverOnceFromBackup(
@@ -333,6 +374,9 @@ object PreMigrationDatabaseBackup {
                                 deletePreviousOnSuccess = false
                             )
                         ) {
+                            if (corruptBackupFile(dbFile).exists()) {
+                                restoreCorruptBackup(dbFile)
+                            }
                             throw firstError
                         }
                         try {
@@ -353,6 +397,7 @@ object PreMigrationDatabaseBackup {
                     if (dbFile.exists() && currentVersion == null) return true
                     // Nunca sobrescribir una BD ya migrada a >= targetVersion ante un error transitorio
                     if (currentVersion != null && currentVersion >= targetVersion) return false
+                    if (!hasFreshPreMigrationBackup) return false
                     return (currentVersion != null && currentVersion < targetVersion) ||
                         (versionBeforeOpen != null && versionBeforeOpen < targetVersion)
                 }
