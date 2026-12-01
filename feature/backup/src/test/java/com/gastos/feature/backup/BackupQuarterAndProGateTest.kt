@@ -2,6 +2,7 @@ package com.gastos.feature.backup
 
 import android.content.Context
 import android.net.Uri
+import com.gastos.domain.model.Income
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.InvoiceType
 import com.gastos.repository.BackupDataRepository
@@ -182,5 +183,48 @@ class BackupQuarterAndProGateTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun `previewReport CSV is blocked for non-Pro user`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val context = mockk<Context>(relaxed = true)
+            val reportWriter = mockk<FinancialReportWriter>(relaxed = true)
+            val vm = createVm(context = context, reportWriter = reportWriter, isPro = false)
+            val store = androidx.lifecycle.ViewModelStore().apply { put("vm", vm) }
+            try {
+                advanceUntilIdle()
+                vm.previewReport(context, ReportFormat.CSV)
+                advanceUntilIdle()
+
+                assertFalse(vm.uiState.value.exportResult?.success ?: true)
+                coVerify(exactly = 0) { reportWriter.generateLedger(any(), any()) }
+                coVerify(exactly = 0) { reportWriter.generate(any(), any(), any()) }
+            } finally {
+                store.clear()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `excludedExpenseMissingVat counts only GASTO invoices with missing tax data, not incomes`() {
+        val period = VatPeriodCalculator.quarter(2026, 2)
+        val inside = (period.startInclusive + period.endExclusive) / 2
+        val expenseMissingVat = Invoice(id = 1L, fecha = inside, proveedor = "Ticket", tipo = InvoiceType.GASTO, total = 50.0, ivaPercent = null)
+        val incomeInvoiceMissingVat = Invoice(id = 2L, fecha = inside, proveedor = "Cliente", tipo = InvoiceType.INGRESO, total = 100.0, ivaPercent = null)
+        val incomeMissingVat = Income(id = 3L, fecha = inside, concepto = "Ingreso", monto = 200.0, ivaPercent = null)
+
+        val summary = VatSummaryCalculator.summary(
+            period = period,
+            currency = "EUR",
+            invoices = listOf(expenseMissingVat, incomeInvoiceMissingVat),
+            incomes = listOf(incomeMissingVat)
+        )
+
+        assertEquals(3, summary.excluded[VatExclusion.MISSING_TAX_DATA])
+        assertEquals(1, summary.excludedExpenseMissingVat)
     }
 }

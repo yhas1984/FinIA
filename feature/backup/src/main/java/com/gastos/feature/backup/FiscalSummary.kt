@@ -191,7 +191,8 @@ data class FiscalSummary(
     val result: BigDecimal,
     val irpfWithheld: BigDecimal,
     val irpfPaid: BigDecimal,
-    val excluded: Map<VatExclusion, Int> = emptyMap()
+    val excluded: Map<VatExclusion, Int> = emptyMap(),
+    val excludedExpenseMissingVat: Int = 0
 ) {
     /** Tres estados: a ingresar, a compensar/devolver o exactamente cero. */
     val resultKind: VatResultKind get() = when (result.signum()) {
@@ -221,6 +222,7 @@ object VatSummaryCalculator {
         fiscalConfig: CountryFiscalConfig? = null
     ): FiscalSummary {
         val excluded = linkedMapOf<VatExclusion, Int>()
+        var excludedExpenseMissingVat = 0
 
         fun note(reason: VatExclusion) {
             excluded[reason] = (excluded[reason] ?: 0) + 1
@@ -244,7 +246,11 @@ object VatSummaryCalculator {
             if (invoice.moneda.uppercase() != currency) { note(VatExclusion.FOREIGN_CURRENCY); return@forEach }
             val components = invoiceComponents(invoice)
             if (components.taxable.isEmpty() || components.hasAmountWithoutRate || components.hasMissingAmount) {
-                note(exclusionFor(components))
+                val reason = exclusionFor(components)
+                note(reason)
+                if (invoice.tipo == InvoiceType.GASTO && reason == VatExclusion.MISSING_TAX_DATA) {
+                    excludedExpenseMissingVat++
+                }
                 return@forEach
             }
             if (invoice.tipo == InvoiceType.INGRESO) outputDocs += components else inputDocs += components
@@ -262,7 +268,8 @@ object VatSummaryCalculator {
             result = output.quota.subtract(input.quota).setScale(2, RoundingMode.HALF_UP),
             irpfWithheld = outputDocs.fold(ZERO_MONEY) { acc, doc -> acc.add(doc.withholding) }.setScale(2, RoundingMode.HALF_UP),
             irpfPaid = inputDocs.fold(ZERO_MONEY) { acc, doc -> acc.add(doc.withholding) }.setScale(2, RoundingMode.HALF_UP),
-            excluded = excluded
+            excluded = excluded,
+            excludedExpenseMissingVat = excludedExpenseMissingVat
         )
     }
 

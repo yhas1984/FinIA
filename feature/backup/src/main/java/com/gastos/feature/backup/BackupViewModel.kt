@@ -645,7 +645,7 @@ class BackupViewModel @Inject constructor(
 
     private fun exportReport(context: Context, destination: Uri?, format: ReportFormat, preview: Boolean = false) {
         if (_uiState.value.isExporting) return
-        if (!preview && format == ReportFormat.CSV && !premiumStatus.isPremium.value) {
+        if (format == ReportFormat.CSV && !premiumStatus.isPremium.value) {
             _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
             return
         }

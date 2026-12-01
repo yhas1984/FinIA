@@ -343,7 +343,7 @@ fun FinAIApp(
                 availableYears = dashboardState.availableYears,
                 isLoading = backupState.isFiscalLoading,
                 hasError = backupState.fiscalError,
-                expensesWithoutVatInQuarter = summary.excluded[com.gastos.feature.backup.VatExclusion.MISSING_TAX_DATA] ?: 0
+                expensesWithoutVatInQuarter = summary.excludedExpenseMissingVat
             )
         }
     }
@@ -668,12 +668,15 @@ fun FinAIApp(
         )
     }
 
-    // Diálogo de contraseña para restaurar copia .finai desde Welcome o Inicio
+    // Diálogo de contraseña y aprobación de Sheets para restaurar copia .finai desde Welcome o Inicio
     backupState.pendingRestore?.let { pending ->
+        val running = backupState.restoreState as? com.gastos.feature.backup.BackupRestoreState.Running
         AlertDialog(
             onDismissRequest = {
-                restorePassword = ""
-                backupModel.dismissRestore()
+                if (running == null) {
+                    restorePassword = ""
+                    backupModel.dismissRestore()
+                }
             },
             title = { Text("Restaurar copia .finai") },
             text = {
@@ -688,26 +691,51 @@ fun FinAIApp(
                         onValueChange = { restorePassword = it },
                         label = { Text("Contraseña de la copia") },
                         singleLine = true,
+                        enabled = running == null,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    backupState.restoreSheetsImpact?.let { impact ->
+                        Text(stringResource(com.gastos.feature.backup.R.string.restore_sheets_scope, impact.expenses, impact.incomes))
+                        Text(
+                            "https://docs.google.com/spreadsheets/d/${impact.workbookId}/edit",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (running != null && backupState.restoreSheetsImpact == null) {
+                        Row(
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            Text(running.stage, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        val pwd = restorePassword
-                        restorePassword = ""
-                        backupModel.restorePendingBackup(context, pwd)
-                    },
-                    enabled = restorePassword.isNotBlank() && !backupState.isRestoring
-                ) { Text("Restaurar") }
+                if (backupState.restoreSheetsImpact != null) {
+                    TextButton(onClick = backupModel::confirmRestoreSheets) {
+                        Text(stringResource(com.gastos.feature.backup.R.string.restore_sheets_confirm))
+                    }
+                } else if (running == null) {
+                    Button(
+                        onClick = {
+                            val pwd = restorePassword
+                            restorePassword = ""
+                            backupModel.restorePendingBackup(context, pwd)
+                        },
+                        enabled = restorePassword.isNotBlank()
+                    ) { Text("Restaurar") }
+                }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    restorePassword = ""
-                    backupModel.dismissRestore()
-                }) { Text("Cancelar") }
+                if (running == null || running.canCancel) {
+                    TextButton(onClick = {
+                        restorePassword = ""
+                        if (running == null) backupModel.dismissRestore() else backupModel.cancelRestore()
+                    }) { Text("Cancelar") }
+                }
             }
         )
     }

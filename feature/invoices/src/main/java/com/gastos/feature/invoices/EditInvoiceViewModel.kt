@@ -443,7 +443,7 @@ class EditInvoiceViewModel @Inject constructor(
         _form.update {
             it.copy(
                 irpfPercent = formatted,
-                taxes = emptyList(),
+                taxes = it.taxes.filter { row -> row.effect != TaxEffect.WITHHOLDING },
                 withheldAmountRead = null,
                 withheldRateRead = null,
                 baseImponible = "",

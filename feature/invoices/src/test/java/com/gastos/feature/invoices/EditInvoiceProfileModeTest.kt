@@ -181,4 +181,58 @@ class EditInvoiceProfileModeTest {
         assertEquals("", vm.form.value.ivaPercent)
         assertNull(vm.form.value.recalcFiscal(Locale.forLanguageTag("es-ES"))?.ivaPercent)
     }
+
+    @Test
+    fun `selecting IRPF preset on multi-rate invoice preserves VAT charge rows`() = runTest(dispatcher) {
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        val es = Locale.forLanguageTag("es-ES")
+        val vatRows = listOf(
+            DocumentTax(name = "IVA", rate = 21.0, base = 100.0, amount = 21.0, treatment = TaxTreatment.TAXABLE, effect = TaxEffect.CHARGE),
+            DocumentTax(name = "IVA", rate = 10.0, base = 50.0, amount = 5.0, treatment = TaxTreatment.TAXABLE, effect = TaxEffect.CHARGE),
+            DocumentTax(name = "IVA", rate = 4.0, base = 25.0, amount = 1.0, treatment = TaxTreatment.TAXABLE, effect = TaxEffect.CHARGE)
+        )
+        val existing = Invoice(
+            id = 8L,
+            fecha = 1_700_000_000_000L,
+            proveedor = "Multi",
+            tipo = InvoiceType.GASTO,
+            total = 202.0,
+            baseImponible = 175.0,
+            cuotaIva = 27.0,
+            ivaPercent = null,
+            irpfPercent = 0.0,
+            taxes = vatRows + DocumentTax(
+                name = "IRPF",
+                rate = 7.0,
+                base = 175.0,
+                amount = 12.25,
+                treatment = TaxTreatment.TAXABLE,
+                effect = TaxEffect.WITHHOLDING
+            )
+        )
+        every { repo.getAllInvoices() } returns flowOf(listOf(existing))
+        coEvery { repo.getInvoiceById(8L) } returns existing
+
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.loadInvoice(8L, es)
+        advanceUntilIdle()
+
+        vm.selectIrpfPreset(15.0, es)
+        assertEquals("15", vm.form.value.irpfPercent)
+        assertEquals(3, vm.form.value.taxes.size)
+        assertTrue(vm.form.value.taxes.all { it.effect == TaxEffect.CHARGE })
+
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            repo.updateInvoice(match {
+                it.taxes.size == 3 &&
+                    it.taxes.all { row -> row.effect == TaxEffect.CHARGE } &&
+                    it.irpfPercent == 15.0 &&
+                    it.baseImponible == 175.0 &&
+                    it.cuotaIva == 27.0
+            })
+        }
+    }
 }
