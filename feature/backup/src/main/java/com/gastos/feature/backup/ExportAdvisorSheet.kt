@@ -1,0 +1,270 @@
+package com.gastos.feature.backup
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+enum class AdvisorExportDocument {
+    VAT_SUMMARY,
+    EXPENSE_LEDGER
+}
+
+/**
+ * S07 · Exportar para gestoría (ModalBottomSheet).
+ * Defaults: Resumen de IVA + PDF.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExportAdvisorSheet(
+    summary: FiscalSummary?,
+    isPro: Boolean,
+    isExporting: Boolean,
+    errorMessage: String?,
+    onExportSummaryPdf: () -> Unit,
+    onExportSummaryCsv: () -> Unit,
+    onExportLedgerCsv: () -> Unit,
+    onOpenPro: () -> Unit,
+    onReviewExcluded: () -> Unit,
+    onRegisterExpense: () -> Unit,
+    onShareOtherReport: () -> Unit,
+    onCancelExport: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedDoc by rememberSaveable { mutableStateOf(AdvisorExportDocument.VAT_SUMMARY) }
+    var selectedFormat by rememberSaveable { mutableStateOf(ReportFormat.PDF) }
+
+    val totalDocs = (summary?.output?.documents ?: 0) + (summary?.input?.documents ?: 0)
+    val excludedCount = summary?.totalExcluded ?: 0
+    val isEmpty = summary == null || (totalDocs == 0 && excludedCount == 0)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Exportar para gestoría",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            )
+            if (summary != null) {
+                Text(
+                    text = "${summary.period.label()} · $totalDocs documentos · $excludedCount incidencias",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (isEmpty) {
+                Text(
+                    text = "No hay documentos en este trimestre.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { onDismiss(); onRegisterExpense() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("Registrar gasto")
+                }
+            } else {
+                // Documento (2 tarjetas con heightIn(min = 72.dp))
+                ExportDocOptionCard(
+                    title = "Resumen de IVA",
+                    subtitle = "Mismo cálculo que la tarjeta",
+                    badge = "PDF gratis; CSV en Pro",
+                    selected = selectedDoc == AdvisorExportDocument.VAT_SUMMARY,
+                    onClick = { selectedDoc = AdvisorExportDocument.VAT_SUMMARY }
+                )
+                ExportDocOptionCard(
+                    title = "Libro de facturas recibidas",
+                    subtitle = "Solo gastos; CSV en Pro",
+                    badge = "Los excluidos se listan aparte y no suman",
+                    selected = selectedDoc == AdvisorExportDocument.EXPENSE_LEDGER,
+                    onClick = { selectedDoc = AdvisorExportDocument.EXPENSE_LEDGER }
+                )
+
+                // Formato
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.RadioButton) { selectedFormat = ReportFormat.PDF },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = selectedFormat == ReportFormat.PDF, onClick = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("PDF", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.RadioButton) { selectedFormat = ReportFormat.CSV },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = selectedFormat == ReportFormat.CSV, onClick = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("CSV", style = MaterialTheme.typography.titleSmall)
+                        if (!isPro) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Default.Lock, contentDescription = "Pro", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                if (excludedCount > 0) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                            Text(
+                                text = "$excludedCount documentos no entran en el cálculo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { onDismiss(); onReviewExcluded() },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Revisar", color = MaterialTheme.colorScheme.onErrorContainer)
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "El PDF es un resumen informativo, no una factura ni una autoliquidación.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                errorMessage?.let {
+                    Text(
+                        text = "No pudimos crear el archivo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (isExporting) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(
+                        onClick = onCancelExport,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Cancelar") }
+                } else {
+                    val isLedgerPdf = selectedDoc == AdvisorExportDocument.EXPENSE_LEDGER && selectedFormat == ReportFormat.PDF
+                    val needsPro = selectedFormat == ReportFormat.CSV && !isPro
+                    val ctaLabel = when {
+                        isLedgerPdf -> "El libro solo está disponible en CSV."
+                        needsPro -> "Ver Pro para CSV"
+                        selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.PDF -> "Exportar PDF"
+                        selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.CSV -> "Exportar CSV"
+                        else -> "Exportar libro CSV"
+                    }
+
+                    Button(
+                        onClick = {
+                            when {
+                                needsPro -> { onDismiss(); onOpenPro() }
+                                selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.PDF -> {
+                                    onDismiss(); onExportSummaryPdf()
+                                }
+                                selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.CSV -> {
+                                    onDismiss(); onExportSummaryCsv()
+                                }
+                                else -> {
+                                    onDismiss(); onExportLedgerCsv()
+                                }
+                            }
+                        },
+                        enabled = !isLedgerPdf,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(ctaLabel)
+                    }
+
+                    if (needsPro) {
+                        Text(
+                            text = "El PDF sigue gratis.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            TextButton(
+                onClick = { onDismiss(); onShareOtherReport() },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text("Compartir otro informe")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportDocOptionCard(
+    title: String,
+    subtitle: String,
+    badge: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .clickable(role = Role.RadioButton, onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(badge, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}

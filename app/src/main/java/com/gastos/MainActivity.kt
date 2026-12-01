@@ -91,39 +91,13 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    private val notificationPermissionLauncher =
-        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
-
-    /**
-     * Pide una sola vez el permiso de notificaciones (Android 13+), necesario para
-     * los recordatorios diarios y la confirmación de gastos de Google Wallet.
-     */
-    private fun requestNotificationPermissionOnce() {
-        if (android.os.Build.VERSION.SDK_INT < 33) return
-        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        val preferences = getSharedPreferences("finai_notifications", MODE_PRIVATE)
-        if (preferences.getBoolean("permission_requested", false)) return
-        preferences.edit().putBoolean("permission_requested", true).apply()
-        notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-    }
-
-    /**
-     * Re-engancha el listener de avisos si MIUI/Doze lo dejó muerto. Coste cero cuando ya está vivo: solo se
-     * pide rebind si el servicio no ha conectado en esta sesión de la app. Evita que un pago se pierda en
-     * silencio mientras el usuario no toca el teléfono (16-oct-2026: el aviso de las 12:12 quedó huérfano
-     * porque el servicio murió al actualizar la app a las 11:51 y no revivió hasta las 13:04).
-     */
     private fun reviveWalletCapture() {
         try {
-            // Solo si el listener no está conectado en este proceso: no molesta cuando ya está vivo y garantiza la
-            // reconexión (con su recuperación de avisos) cuando MIUI lo dejó muerto. Dentro del mismo proceso,
-            // valor 0 significa "proceso recién arrancado o listener desconectado".
             if (WalletNotificationService.connectedAt > 0L) return
             val component = android.content.ComponentName(this, WalletNotificationService::class.java)
             android.service.notification.NotificationListenerService.requestRebind(component)
             android.util.Log.i("FinAI", "WalletNotificationService rebind solicitado (captura de pagos viva)")
         } catch (_: Exception) {
-            // Best-effort: nunca debe afectar a la app.
         }
     }
 
@@ -157,7 +131,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
         }
-        requestNotificationPermissionOnce()
+        // S12.1: No pedir POST_NOTIFICATIONS en el arranque; se difiere hasta activar Recordatorios.
         if (savedInstanceState == null) receiveDocument(intent)
         else importedDocument = savedInstanceState.getString("pending_document")?.let(android.net.Uri::parse)
         enableEdgeToEdge()
@@ -189,9 +163,8 @@ class MainActivity : ComponentActivity() {
                     importedDocument = importedDocument,
                     onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },
                     defaultCurrency = uiState.settings.defaultCurrency,
-                    floatingButtonPositions = uiState.floatingButtonPositions,
-                    onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
-                    settingsModel = settingsViewModel
+                    settingsModel = settingsViewModel,
+                    installAttributionStore = installAttributionStore
                 )
             }
         }
@@ -221,6 +194,9 @@ sealed class Screen(@StringRes val titleRes: Int, val route: String, val selecte
 
 // Rutas sin bottom bar
 object Routes {
+    const val WELCOME = "welcome"
+    const val QUARTER_DETAIL = "quarter_detail"
+    const val CALENDAR = "calendar"
     const val SETTINGS = "settings"
     const val AUTOMATION = "automation"
     const val WALLET = "automation/wallet"
@@ -230,8 +206,8 @@ object Routes {
     const val SETTINGS_PAGE = "settings/{section}"
     const val DATA_PAGE = "backup/{section}"
     const val PERSONALIZE = "personalize"
-    const val EDIT_INVOICE = "edit_invoice/{invoiceId}"
-    const val EDIT_INCOME = "edit_income/{incomeId}"
+    const val EDIT_INVOICE = "edit_invoice/{invoiceId}?date={date}"
+    const val EDIT_INCOME = "edit_income/{incomeId}?date={date}"
     const val CHATBOT = "chatbot"
 }
 
@@ -240,13 +216,54 @@ fun FinAIApp(
     importedDocument: android.net.Uri? = null,
     onImportConsumed: () -> Unit = {},
     defaultCurrency: String = "EUR",
-    floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
-    onFloatingButtonPositionChanged: (String, FloatingButtonPosition) -> Unit = { _, _ -> },
-    settingsModel: SettingsViewModel = hiltViewModel()
+    settingsModel: SettingsViewModel = hiltViewModel(),
+    installAttributionStore: InstallAttributionStore? = null
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
+    val backupModel: com.gastos.feature.backup.BackupViewModel = hiltViewModel()
+    val dashboardModel: com.gastos.feature.dashboard.DashboardViewModel = hiltViewModel()
+    val settingsState by settingsModel.uiState.collectAsStateWithLifecycle()
+    val backupState by backupModel.uiState.collectAsStateWithLifecycle()
+    val dashboardState by dashboardModel.uiState.collectAsStateWithLifecycle()
+    val attribution by (installAttributionStore?.attribution ?: kotlinx.coroutines.flow.flowOf(null))
+        .collectAsStateWithLifecycle(initialValue = null)
+
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
+    var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
+    var welcomeShownHandled by remember { mutableStateOf(false) }
+
+    val restoreBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            navController.navigate("backup/${com.gastos.feature.backup.DataPage.COPIES.name}") { launchSingleTop = true }
+        }
+    }
+
+    // S01: Bienvenida contextual en primer arranque sin movimientos ni onboarding_seen
+    LaunchedEffect(
+        settingsState.isLoading,
+        settingsState.settings.onboardingSeen,
+        dashboardState.isLoading,
+        dashboardState.totalFacturas,
+        dashboardState.totalIngresosCount
+    ) {
+        if (!welcomeShownHandled &&
+            !settingsState.isLoading &&
+            !dashboardState.isLoading &&
+            !settingsState.settings.onboardingSeen &&
+            dashboardState.totalFacturas == 0 &&
+            dashboardState.totalIngresosCount == 0
+        ) {
+            welcomeShownHandled = true
+            navController.navigate(Routes.WELCOME) { launchSingleTop = true }
+        }
+    }
+
     fun openMovement(reference: MovementReference) {
         navController.navigate("movement/${reference.source.name}/${android.net.Uri.encode(reference.uuid)}") { launchSingleTop = true }
     }
@@ -257,41 +274,63 @@ fun FinAIApp(
             openMovement(reference)
         }
     }
+    fun openExportForDate(dateMillis: Long?) {
+        if (dateMillis != null) {
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = dateMillis }
+            val q = (cal.get(java.util.Calendar.MONTH) / 3) + 1
+            backupModel.setFiscalQuarter(cal.get(java.util.Calendar.YEAR), q)
+        } else {
+            backupModel.refreshFiscalSummary()
+        }
+        showExportSheet = true
+    }
+
     LaunchedEffect(importedDocument) { if (importedDocument != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
     val screens = listOf(Screen.Dashboard, Screen.Invoices, Screen.Incomes)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-
-    // Determinar si mostrar bottom bar
     val showBottomBar = currentDestination?.route in screens.map { it.route }
 
-    val floatingButton = when (currentDestination?.route) {
-        Screen.Dashboard.route -> FloatingButtonSpec(
-            id = FloatingButtonIds.DASHBOARD_AI,
-            icon = Icons.Filled.SmartToy,
-            contentDescription = stringResource(R.string.open_ai_assistant),
-            onClick = { navController.navigate(Routes.CHATBOT) }
-        )
-        Screen.Invoices.route -> FloatingButtonSpec(
-            id = FloatingButtonIds.EXPENSES_ADD,
-            icon = Icons.Filled.Add,
-            contentDescription = stringResource(R.string.new_expense),
-            onClick = { navController.navigate("edit_invoice/0") { launchSingleTop = true } }
-        )
-        Screen.Incomes.route -> FloatingButtonSpec(
-            id = FloatingButtonIds.INCOMES_ADD,
-            icon = Icons.Filled.Add,
-            contentDescription = stringResource(R.string.new_income),
-            onClick = { navController.navigate("edit_income/0") { launchSingleTop = true } }
-        )
-        else -> null
+    val quarterVatUiState = remember(backupState.fiscalSummary, dashboardState.availableYears, backupState.fiscalYear, backupState.fiscalMonthOrQuarter) {
+        val summary = backupState.fiscalSummary
+        val currentCal = java.util.Calendar.getInstance()
+        val year = backupState.fiscalYear.takeIf { it > 0 } ?: currentCal.get(java.util.Calendar.YEAR)
+        val quarter = ((backupState.fiscalMonthOrQuarter.coerceIn(1, 12) - 1) / 3) + 1
+        if (summary == null) {
+            com.gastos.feature.dashboard.QuarterVatUiState(
+                periodLabel = "T$quarter $year",
+                year = year,
+                quarter = quarter,
+                currency = defaultCurrency,
+                availableYears = dashboardState.availableYears
+            )
+        } else {
+            com.gastos.feature.dashboard.QuarterVatUiState(
+                periodLabel = summary.period.label(),
+                year = summary.period.year,
+                quarter = quarter,
+                outputQuota = summary.output.quota.toDouble(),
+                inputQuota = summary.input.quota.toDouble(),
+                result = summary.result.toDouble(),
+                resultKind = when (summary.resultKind) {
+                    com.gastos.feature.backup.VatResultKind.PAYABLE -> com.gastos.feature.dashboard.QuarterVatResultKind.PAY
+                    com.gastos.feature.backup.VatResultKind.REFUNDABLE -> com.gastos.feature.dashboard.QuarterVatResultKind.REFUND
+                    com.gastos.feature.backup.VatResultKind.ZERO -> com.gastos.feature.dashboard.QuarterVatResultKind.ZERO
+                },
+                outputDocuments = summary.output.documents,
+                inputDocuments = summary.input.documents,
+                totalExcluded = summary.totalExcluded,
+                currency = summary.currency,
+                isQuarterly = summary.period.type.name == "QUARTERLY",
+                availableYears = dashboardState.availableYears
+            )
+        }
     }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        // Each destination owns a Scaffold and applies system-bar insets.
-        // Avoid adding the same insets once more at the navigation shell.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar {
@@ -327,10 +366,50 @@ fun FinAIApp(
                 startDestination = Screen.Dashboard.route,
                 modifier = Modifier.padding(innerPadding)
             ) {
+            composable(Routes.WELCOME) {
+                com.gastos.ui.welcome.WelcomeScreen(
+                    campaign = attribution?.campaign,
+                    onRegisterFirstExpense = {
+                        settingsModel.markOnboardingSeen()
+                        navController.popBackStack()
+                        navController.navigate("edit_invoice/0") { launchSingleTop = true }
+                    },
+                    onRestoreBackup = {
+                        settingsModel.markOnboardingSeen()
+                        restoreBackupLauncher.launch(arrayOf("*/*"))
+                    },
+                    onViewSummaryAfterRestore = {
+                        settingsModel.markOnboardingSeen()
+                        navController.popBackStack()
+                    },
+                    onDismiss = {
+                        settingsModel.markOnboardingSeen()
+                        navController.popBackStack()
+                    },
+                    onOpenPrivacy = {
+                        navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.HELP.name}")
+                    }
+                )
+            }
+
             // Pantallas principales (con bottom bar)
             composable(Screen.Dashboard.route) {
                 DashboardScreen(
+                    viewModel = dashboardModel,
                     defaultCurrency = defaultCurrency,
+                    quarterVatState = quarterVatUiState,
+                    isPro = settingsState.isPremium,
+                    calendarRowEnabled = settingsState.settings.calendarRowEnabled,
+                    onSelectQuarter = { yr, q -> backupModel.setFiscalQuarter(yr, q) },
+                    onOpenVatDetail = { navController.navigate(Routes.QUARTER_DETAIL) { launchSingleTop = true } },
+                    onExportForAdvisor = { openExportForDate(null) },
+                    onRetryVat = { backupModel.refreshFiscalSummary() },
+                    onRegisterExpense = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
+                    onRegisterIncome = { navController.navigate("edit_income/0") { launchSingleTop = true } },
+                    onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+                    onReviewExpenses = { navController.navigate(Screen.Invoices.route) { launchSingleTop = true } },
+                    onOpenCalendar = { navController.navigate(Routes.CALENDAR) { launchSingleTop = true } },
+                    onToggleCalendarRow = settingsModel::updateCalendarRowEnabled,
                     onNavigateToChat = { navController.navigate(Routes.CHATBOT) },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                     onNavigateToBackup = {
@@ -342,12 +421,43 @@ fun FinAIApp(
             composable(Screen.Invoices.route) {
                 InvoicesScreen(
                     onNavigateToEdit = { id -> navController.navigate("edit_invoice/$id") { launchSingleTop = true } },
-                    onOpenMovement = ::openMovement
+                    onOpenMovement = ::openMovement,
+                    onExportForAdvisor = { startMillis -> openExportForDate(startMillis) }
                 )
             }
             composable(Screen.Incomes.route) {
                 IncomesScreen(
                     onNavigateToEdit = { id -> navController.navigate("edit_income/$id") { launchSingleTop = true } },
+                    onOpenMovement = ::openMovement,
+                    onExportForAdvisor = { startMillis -> openExportForDate(startMillis) }
+                )
+            }
+
+            composable(Routes.QUARTER_DETAIL) {
+                com.gastos.feature.backup.QuarterVatDetailScreen(
+                    summary = backupState.fiscalSummary,
+                    countryCode = settingsState.settings.defaultCountry,
+                    onNavigateBack = { navController.popBackStack() },
+                    onExportForAdvisor = { openExportForDate(null) },
+                    onReviewExpenses = { navController.navigate(Screen.Invoices.route) { launchSingleTop = true } },
+                    onRegisterExpense = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
+                    onOpenRegionalSettings = {
+                        navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
+                    },
+                    onRetry = { backupModel.refreshFiscalSummary() }
+                )
+            }
+
+            composable(Routes.CALENDAR) {
+                com.gastos.feature.dashboard.CalendarFullScreen(
+                    viewModel = dashboardModel,
+                    onNavigateBack = { navController.popBackStack() },
+                    onAddExpenseForDate = { dateMillis ->
+                        navController.navigate("edit_invoice/0?date=$dateMillis") { launchSingleTop = true }
+                    },
+                    onAddIncomeForDate = { dateMillis ->
+                        navController.navigate("edit_income/0?date=$dateMillis") { launchSingleTop = true }
+                    },
                     onOpenMovement = ::openMovement
                 )
             }
@@ -384,16 +494,29 @@ fun FinAIApp(
                     onNavigateToPremium = { navController.navigate(Routes.PREMIUM) },
                     onNavigateToBackup = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } },
                     onNavigateToSection = { section -> navController.navigate("settings/${section.name}") },
-                    onNavigateToPersonalize = { navController.navigate(Routes.PERSONALIZE) }
+                    onNavigateToPersonalize = { navController.navigate(Routes.PERSONALIZE) },
+                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } }
                 )
             }
             composable(Routes.SETTINGS_PAGE) { entry ->
                 val section = entry.arguments?.getString("section")?.let { runCatching { com.gastos.feature.settings.SettingsPage.valueOf(it) }.getOrNull() }
                     ?: com.gastos.feature.settings.SettingsPage.OVERVIEW
-                SettingsScreen(onNavigateBack = { navController.popBackStack() }, viewModel = settingsModel, page = section)
+                SettingsScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    viewModel = settingsModel,
+                    page = section,
+                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } }
+                )
             }
             composable(Routes.PERSONALIZE) {
-                DashboardScreen(defaultCurrency = defaultCurrency, customizationOnly = true, onNavigateBack = { navController.popBackStack() })
+                DashboardScreen(
+                    viewModel = dashboardModel,
+                    defaultCurrency = defaultCurrency,
+                    calendarRowEnabled = settingsState.settings.calendarRowEnabled,
+                    onToggleCalendarRow = settingsModel::updateCalendarRowEnabled,
+                    customizationOnly = true,
+                    onNavigateBack = { navController.popBackStack() }
+                )
             }
             composable(Routes.PREMIUM) {
                 PremiumScreen(onNavigateBack = { navController.popBackStack() }, viewModel = settingsModel)
@@ -401,8 +524,8 @@ fun FinAIApp(
             navigation(startDestination = Routes.BACKUP, route = "data_graph") {
                 composable(Routes.BACKUP) { entry ->
                     val parent = remember(entry) { navController.getBackStackEntry("data_graph") }
-                    val backupModel: com.gastos.feature.backup.BackupViewModel = hiltViewModel(parent)
-                    BackupScreen(onNavigateBack = { navController.popBackStack() }, viewModel = backupModel,
+                    val scopedBackupModel: com.gastos.feature.backup.BackupViewModel = hiltViewModel(parent)
+                    BackupScreen(onNavigateBack = { navController.popBackStack() }, viewModel = scopedBackupModel,
                         page = com.gastos.feature.backup.DataPage.OVERVIEW,
                         onNavigateToSection = { navController.navigate("backup/${it.name}") },
                         onNavigateToPremium = { navController.navigate(Routes.PREMIUM) },
@@ -412,52 +535,159 @@ fun FinAIApp(
                 }
                 composable(Routes.DATA_PAGE) { entry ->
                     val parent = remember(entry) { navController.getBackStackEntry("data_graph") }
-                    val backupModel: com.gastos.feature.backup.BackupViewModel = hiltViewModel(parent)
+                    val scopedBackupModel: com.gastos.feature.backup.BackupViewModel = hiltViewModel(parent)
                     val page = entry.arguments?.getString("section")?.let { runCatching { com.gastos.feature.backup.DataPage.valueOf(it) }.getOrNull() }
                         ?: com.gastos.feature.backup.DataPage.OVERVIEW
-                    BackupScreen(onNavigateBack = { navController.popBackStack() }, viewModel = backupModel, page = page,
+                    BackupScreen(onNavigateBack = { navController.popBackStack() }, viewModel = scopedBackupModel, page = page,
                         onNavigateToPremium = { navController.navigate(Routes.PREMIUM) },
                         onNavigateToRegionalSettings = {
                             navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
                         })
                 }
             }
-            composable("edit_invoice/{invoiceId}") { backStackEntry ->
+            composable(
+                route = Routes.EDIT_INVOICE,
+                arguments = listOf(
+                    androidx.navigation.navArgument("invoiceId") { type = androidx.navigation.NavType.StringType },
+                    androidx.navigation.navArgument("date") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }
+                )
+            ) { backStackEntry ->
                 val invoiceId = backStackEntry.arguments?.getString("invoiceId")?.toLongOrNull() ?: 0L
+                val dateMillis = backStackEntry.arguments?.getString("date")?.toLongOrNull()
                 EditInvoiceScreen(
                     invoiceId = invoiceId,
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
-            composable("edit_income/{incomeId}") { backStackEntry ->
-                val incomeId = backStackEntry.arguments?.getString("incomeId")?.toLongOrNull() ?: 0L
-                EditIncomeScreen(
-                    incomeId = incomeId,
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
-            }
-
-            floatingButton?.let { spec ->
-                MovableFloatingActionButton(
-                    id = spec.id,
-                    position = floatingButtonPositions[spec.id] ?: FloatingButtonPosition(),
-                    bottomContentPadding = innerPadding.calculateBottomPadding(),
-                    icon = spec.icon,
-                    contentDescription = spec.contentDescription,
-                    onClick = spec.onClick,
-                    onPositionChanged = { position ->
-                        onFloatingButtonPositionChanged(spec.id, position)
+                    initialDateMillis = dateMillis,
+                    onNavigateBack = { navController.popBackStack() },
+                    onSaved = { provider, total, currency, vatPercent, date ->
+                        if (!settingsState.settings.firstExpenseSavedShown) {
+                            settingsModel.markFirstExpenseSavedShown()
+                            activeFirstSave = com.gastos.common.design.FirstSaveEvent.FirstExpense(
+                                provider = provider,
+                                total = total,
+                                currency = currency,
+                                vatPercent = vatPercent,
+                                dateMillis = date
+                            )
+                        } else {
+                            scope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Gasto guardado",
+                                    actionLabel = "Exportar para gestoría"
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    openExportForDate(date)
+                                }
+                            }
+                        }
+                    },
+                    onScanWithAi = {
+                        if (settingsState.settings.geminiApiKey.isBlank()) {
+                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
+                        } else {
+                            navController.navigate(Routes.CHATBOT)
+                        }
                     }
                 )
             }
+            composable(
+                route = Routes.EDIT_INCOME,
+                arguments = listOf(
+                    androidx.navigation.navArgument("incomeId") { type = androidx.navigation.NavType.StringType },
+                    androidx.navigation.navArgument("date") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }
+                )
+            ) { backStackEntry ->
+                val incomeId = backStackEntry.arguments?.getString("incomeId")?.toLongOrNull() ?: 0L
+                val dateMillis = backStackEntry.arguments?.getString("date")?.toLongOrNull()
+                EditIncomeScreen(
+                    incomeId = incomeId,
+                    initialDateMillis = dateMillis,
+                    onNavigateBack = { navController.popBackStack() },
+                    onSaved = { concept, amount, currency, irpfPercent ->
+                        if (!settingsState.settings.firstIncomeSavedShown) {
+                            settingsModel.markFirstIncomeSavedShown()
+                            activeFirstSave = com.gastos.common.design.FirstSaveEvent.FirstIncome(
+                                concept = concept,
+                                amount = amount,
+                                currency = currency,
+                                irpfPercent = irpfPercent
+                            )
+                        } else {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(message = "Ingreso guardado")
+                            }
+                        }
+                    }
+                )
+            }
+            }
         }
     }
-}
 
-private data class FloatingButtonSpec(
-    val id: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val contentDescription: String,
-    val onClick: () -> Unit
-)
+    // S05: Primer gasto/ingreso guardado
+    activeFirstSave?.let { event ->
+        com.gastos.common.design.SaveResultSheet(
+            event = event,
+            onExportForAdvisor = { dateMillis -> openExportForDate(dateMillis) },
+            onAddVat = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
+            onViewSummary = { navController.navigate(Screen.Dashboard.route) { launchSingleTop = true } },
+            onContinueRegistering = {},
+            onDismiss = { activeFirstSave = null }
+        )
+    }
+
+    // S07: Exportar para gestoría (único ModalBottomSheet; se cierra antes del chooser)
+    if (showExportSheet) {
+        com.gastos.feature.backup.ExportAdvisorSheet(
+            summary = backupState.fiscalSummary,
+            isPro = settingsState.isPremium,
+            isExporting = backupState.isExporting,
+            errorMessage = backupState.exportResult?.takeIf { !it.success }?.message,
+            onExportSummaryPdf = {
+                backupModel.shareFiscalSummary(com.gastos.feature.backup.ReportFormat.PDF) {
+                    if (!settingsState.isPremium && !settingsState.settings.paywallShown) {
+                        settingsModel.setPendingPaywall(true)
+                    }
+                }
+            },
+            onExportSummaryCsv = {
+                backupModel.shareFiscalSummary(com.gastos.feature.backup.ReportFormat.CSV)
+            },
+            onExportLedgerCsv = {
+                backupModel.shareExpenseLedgerCsv()
+            },
+            onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } },
+            onReviewExcluded = { navController.navigate(Routes.QUARTER_DETAIL) { launchSingleTop = true } },
+            onRegisterExpense = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
+            onShareOtherReport = {
+                navController.navigate("backup/${com.gastos.feature.backup.DataPage.REPORTS.name}") { launchSingleTop = true }
+            },
+            onCancelExport = backupModel::cancelReport,
+            onDismiss = { showExportSheet = false }
+        )
+    }
+
+    // S08: Paywall contextual tras exportación real (en ON_RESUME, sin timer)
+    if (settingsState.showPostExportPaywall && !showExportSheet) {
+        com.gastos.feature.settings.PostExportPaywallSheet(
+            formattedPrice = settingsState.formattedProPrice,
+            onViewPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } },
+            onDismiss = settingsModel::dismissPostExportPaywall
+        )
+    }
+
+    // S10.2: JIT de IA cuando no hay clave ni plan
+    jitTrigger?.let { trigger ->
+        com.gastos.feature.chatbot.AiJitSheet(
+            trigger = trigger,
+            isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
+            onUseOwnGeminiKey = {
+                navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.GEMINI.name}") { launchSingleTop = true }
+            },
+            onContinueManual = {},
+            onOpenPrivacyInfo = {
+                navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.HELP.name}") { launchSingleTop = true }
+            },
+            onDismiss = { jitTrigger = null }
+        )
+    }
+}

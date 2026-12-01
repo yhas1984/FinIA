@@ -48,6 +48,11 @@ data class EditInvoiceUiState(
     val saveResult: String? get() = (saveState as? SaveState.Error)?.message
 }
 
+enum class ExpenseEntryKind {
+    FACTURA_RECIBIDA,
+    TICKET
+}
+
 /**
  * Form de edición de FACTURA (siempre un GASTO).
  *
@@ -76,7 +81,9 @@ data class EditInvoiceForm(
     val isCustomCategory: Boolean = false,
     val isCustomSubcategory: Boolean = false,
     val subcategoria: String = "",
-    val notas: String = ""
+    val notas: String = "",
+    val entryKind: ExpenseEntryKind = ExpenseEntryKind.FACTURA_RECIBIDA,
+    val vatEnabled: Boolean = true
 ) : java.io.Serializable {
 
     /**
@@ -239,7 +246,17 @@ class EditInvoiceViewModel @Inject constructor(
             try {
                 val defaults = entryDefaults?.manualEntryDefaults()
                 if (!restoredDraft && _form.value.id == 0L && defaults != null) {
-                    _form.update { it.copy(moneda = defaults.currency, paisCodigo = defaults.country) }
+                    val isAutonomo = defaults.profileMode == ProfileMode.AUTONOMO
+                    _form.update {
+                        it.copy(
+                            moneda = defaults.currency,
+                            paisCodigo = defaults.country,
+                            entryKind = if (isAutonomo) ExpenseEntryKind.FACTURA_RECIBIDA else ExpenseEntryKind.TICKET,
+                            vatEnabled = isAutonomo,
+                            ivaPercent = if (isAutonomo) "21" else "0",
+                            irpfPercent = "0"
+                        )
+                    }
                     rememberBaseline()
                 }
                 savedStateHandle["draft"] = _form.value
@@ -345,6 +362,57 @@ class EditInvoiceViewModel @Inject constructor(
                     treatment = if (fiscal?.ivaPercent == 0.0) TaxTreatment.ZERO_RATED else TaxTreatment.TAXABLE), locale)
                 form.copy(taxes = listOf(row), manualAmountAdjusted = false)
             }
+        }
+    }
+
+    fun applyInitialDateIfNew(dateMillis: Long?) {
+        if (dateMillis != null && dateMillis > 0L && _form.value.id == 0L && !restoredDraft) {
+            _form.update { it.copy(fecha = dateMillis) }
+            rememberBaseline()
+        }
+    }
+
+    fun selectEntryKind(kind: ExpenseEntryKind, locale: Locale) {
+        _form.update { current ->
+            when (kind) {
+                ExpenseEntryKind.FACTURA_RECIBIDA -> {
+                    val vat = if (!current.vatEnabled || current.ivaPercent == "0" || current.ivaPercent.isBlank()) "21" else current.ivaPercent
+                    current.copy(entryKind = kind, vatEnabled = true, ivaPercent = vat)
+                }
+                ExpenseEntryKind.TICKET -> {
+                    current.copy(entryKind = kind, vatEnabled = false, ivaPercent = "0", baseImponible = "", cuotaIva = "")
+                }
+            }
+        }
+        recalcBreakdownFromTotal(locale)
+    }
+
+    fun selectVatPreset(percent: Double?, locale: Locale) {
+        _form.update { current ->
+            if (percent == null) {
+                current.copy(vatEnabled = false, ivaPercent = "0", baseImponible = "", cuotaIva = "")
+            } else {
+                val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
+                current.copy(vatEnabled = true, ivaPercent = formatted)
+            }
+        }
+        recalcBreakdownFromTotal(locale)
+    }
+
+    fun selectIrpfPreset(percent: Double, locale: Locale) {
+        val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
+        _form.update { it.copy(irpfPercent = formatted) }
+        recalcBreakdownFromTotal(locale)
+    }
+
+    private fun recalcBreakdownFromTotal(locale: Locale) {
+        val current = _form.value
+        val fiscal = current.recalcFiscal(locale) ?: return
+        _form.update {
+            it.copy(
+                baseImponible = fiscal.baseImponible?.let { b -> LocalizedNumbers.format(b, locale) } ?: "",
+                cuotaIva = fiscal.ivaAmount?.let { v -> LocalizedNumbers.format(v, locale) } ?: ""
+            )
         }
     }
 

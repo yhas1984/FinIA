@@ -677,7 +677,9 @@ class BackupViewModel @Inject constructor(
                     }
                     context.startActivity((if (preview) intent else Intent.createChooser(intent, context.getString(R.string.share_chooser))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                runCatching { inAppReviewTracker?.recordExportCompleted() }
+                if (!preview) {
+                    runCatching { inAppReviewTracker?.recordExportCompleted() }
+                }
                 _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger?.stats) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(exportResult = null) }
@@ -705,6 +707,70 @@ class BackupViewModel @Inject constructor(
     fun setFiscalPeriod(year: Int, monthOrQuarter: Int) {
         _uiState.update { it.copy(fiscalYear = year, fiscalMonthOrQuarter = monthOrQuarter) }
         refreshFiscalSummary()
+    }
+
+    fun setFiscalQuarter(year: Int, quarter: Int) {
+        val month = ((quarter.coerceIn(1, 4) - 1) * 3) + 1
+        setFiscalPeriod(year, month)
+    }
+
+    fun shareExpenseLedgerCsv(onExportGenerated: () -> Unit = {}) {
+        val summary = _uiState.value.fiscalSummary ?: return
+        if (_uiState.value.isExporting) return
+        if (!premiumStatus.isPremium.value) {
+            _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
+            return
+        }
+        _uiState.update { it.copy(isExporting = true, exportResult = null, ledgerStats = null) }
+        reportJob = viewModelScope.launch {
+            try {
+                val filter = com.gastos.domain.model.ReportFilter(
+                    startInclusive = summary.period.startInclusive,
+                    endExclusive = summary.period.endExclusive,
+                    kind = com.gastos.domain.model.DocumentKind.EXPENSE
+                )
+                val ledger = reportWriter.generateLedger(filter) { progress ->
+                    _uiState.update { it.copy(reportProgress = progress) }
+                }
+                val content = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", ledger.file)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = ReportFormat.CSV.mime
+                    putExtra(Intent.EXTRA_STREAM, content)
+                    clipData = android.content.ClipData.newRawUri("FinAI libro", content)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try {
+                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    saveFileToDownloads(ledger.file, ReportFormat.CSV.mime)
+                }
+                onExportGenerated()
+                runCatching { inAppReviewTracker?.recordExportCompleted() }
+                _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger.stats) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.share_error, error.message.orEmpty()))) }
+            } finally {
+                _uiState.update { it.copy(isExporting = false) }
+            }
+        }
+    }
+
+    private fun saveFileToDownloads(file: File, mimeType: String) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, file.name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
     }
 
     fun refreshFiscalSummary() {
@@ -762,9 +828,10 @@ class BackupViewModel @Inject constructor(
         return codes.maxByOrNull { it.value }?.key ?: "ES"
     }
 
-    fun shareFiscalSummary(format: ReportFormat) = exportFiscalSummary(null, format)
+    fun shareFiscalSummary(format: ReportFormat, onExportGenerated: () -> Unit = {}) =
+        exportFiscalSummary(null, format, onExportGenerated)
 
-    fun exportFiscalSummary(uri: Uri?, format: ReportFormat) {
+    fun exportFiscalSummary(uri: Uri?, format: ReportFormat, onExportGenerated: () -> Unit = {}) {
         if (_uiState.value.isExporting) return
         // vc44: solo el CSV del resumen es Premium. El PDF del trimestre es gratis para
         // todos: es el anzuelo del canal de gestoría y no puede chocar con un muro.
@@ -805,8 +872,13 @@ class BackupViewModel @Inject constructor(
                         clipData = android.content.ClipData.newRawUri("FinAI IVA", content)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    try {
+                        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        saveFileToDownloads(file, format.mime)
+                    }
                 }
+                onExportGenerated()
                 runCatching { inAppReviewTracker?.recordExportCompleted() }
                 _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready))) }
             } catch (cancelled: CancellationException) {

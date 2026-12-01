@@ -42,8 +42,13 @@ data class SettingsUiState(
     val ratesAsOf: Long? = null,
     val ratesCount: Int = 0,
     val isRefreshingRates: Boolean = false,
-    val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap()
-)
+    val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
+    val isAiIncludedEnabled: Boolean = false,
+    val showPostExportPaywall: Boolean = false
+) {
+    val formattedProPrice: String?
+        get() = productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
+}
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -51,7 +56,9 @@ class SettingsViewModel @Inject constructor(
     private val aiService: AIService,
     private val billingManager: BillingManager,
     private val exchangeRateProvider: ExchangeRateProvider,
-    private val dailyReminderScheduler: DailyReminderScheduler
+    private val dailyReminderScheduler: DailyReminderScheduler,
+    private val aiIncludedFeatureFlag: com.gastos.domain.onboarding.AiIncludedFeatureFlag =
+        com.gastos.domain.onboarding.DefaultAiIncludedFeatureFlag
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -62,7 +69,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     init {
-        _uiState.update { it.copy(isDebug = billingManager.isDebugBuild) }
+        _uiState.update {
+            it.copy(
+                isDebug = billingManager.isDebugBuild,
+                isAiIncludedEnabled = aiIncludedFeatureFlag.isEnabled
+            )
+        }
         loadSettings()
         observeBilling()
         observeRates()
@@ -268,6 +280,39 @@ class SettingsViewModel @Inject constructor(
 
     fun onAppResumed() {
         billingManager.onAppResumed()
+        val state = _uiState.value
+        if (state.settings.pendingPaywall && !state.settings.paywallShown && !state.isPremium) {
+            _uiState.update { it.copy(showPostExportPaywall = true) }
+        }
+    }
+
+    fun dismissPostExportPaywall() {
+        _uiState.update { it.copy(showPostExportPaywall = false) }
+        viewModelScope.launch { settingsRepository.markPaywallShown() }
+    }
+
+    fun markOnboardingSeen() {
+        viewModelScope.launch { settingsRepository.markOnboardingSeen() }
+    }
+
+    fun markFirstExpenseSavedShown() {
+        viewModelScope.launch { settingsRepository.markFirstExpenseSavedShown() }
+    }
+
+    fun markFirstIncomeSavedShown() {
+        viewModelScope.launch { settingsRepository.markFirstIncomeSavedShown() }
+    }
+
+    fun setPendingPaywall(pending: Boolean) {
+        viewModelScope.launch { settingsRepository.setPendingPaywall(pending) }
+    }
+
+    fun updateProfileMode(mode: com.gastos.domain.model.ProfileMode) {
+        viewModelScope.launch { settingsRepository.updateProfileMode(mode) }
+    }
+
+    fun updateCalendarRowEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.updateCalendarRowEnabled(enabled) }
     }
 
     fun clearPurchaseError() {

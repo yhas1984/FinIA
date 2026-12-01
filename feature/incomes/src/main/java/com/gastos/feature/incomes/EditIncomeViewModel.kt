@@ -239,6 +239,19 @@ class EditIncomeViewModel @Inject constructor(
 
     fun updateConcepto(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(concepto = value) } }
     fun updateFecha(value: Long) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(fecha = value) } }
+    fun applyInitialDateIfNew(dateMillis: Long?) {
+        if (dateMillis != null && dateMillis > 0L && _form.value.id == 0L && !restoredDraft) {
+            _form.update { it.copy(fecha = dateMillis) }
+            rememberBaseline()
+        }
+    }
+
+    fun selectIrpfPreset(percent: Double) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
+        _form.update { it.copy(irpfPercent = formatted, manualAmountAdjusted = false) }
+    }
+
     fun updateMonto(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(monto = value) } }
     fun updateTotalDevengado(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(totalDevengado = value) } }
     fun updateTotalNeto(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(totalNeto = value) } }

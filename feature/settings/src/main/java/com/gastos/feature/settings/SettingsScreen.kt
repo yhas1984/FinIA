@@ -51,6 +51,7 @@ fun SettingsScreen(
     page: SettingsPage = SettingsPage.OVERVIEW,
     onNavigateToSection: (SettingsPage) -> Unit = {},
     onNavigateToPersonalize: () -> Unit = {},
+    onNavigateToWelcome: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -58,11 +59,16 @@ fun SettingsScreen(
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
 
-    // Permiso de notificaciones (Android 13+): necesario para recordatorios y avisos de Wallet.
+    // Permiso de notificaciones (Android 13+): necesario para recordatorios diarios (S12.1).
     var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var notificationDeniedOnce by rememberSaveable { mutableStateOf(false) }
+    var showNotificationPrePrompt by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> notificationsGranted = granted }
+    ) { granted ->
+        notificationsGranted = granted
+        if (!granted) notificationDeniedOnce = true
+    }
 
     var showApiKeyDialog by rememberSaveable { mutableStateOf(false) }
     var apiGuideStep by remember { mutableIntStateOf(0) }
@@ -95,7 +101,7 @@ fun SettingsScreen(
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_organization), stringResource(com.gastos.common.R.string.essential_organization_hint), Icons.Outlined.Category, onNavigateToAutomation)
                     EssentialRow(stringResource(R.string.wallet_settings), null, Icons.Outlined.Payments, onNavigateToWallet)
                     HorizontalDivider()
-                    EssentialRow(stringResource(com.gastos.common.R.string.essential_gemini), stringResource(com.gastos.common.R.string.essential_gemini_hint), Icons.Outlined.SmartToy, { onNavigateToSection(SettingsPage.GEMINI) })
+                    EssentialRow("IA opcional", stringResource(com.gastos.common.R.string.essential_gemini_hint), Icons.Outlined.SmartToy, { onNavigateToSection(SettingsPage.GEMINI) })
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_data), stringResource(com.gastos.common.R.string.essential_data_hint), Icons.Outlined.Storage, onNavigateToBackup)
                     HorizontalDivider()
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_personalize), stringResource(com.gastos.common.R.string.essential_personalize_hint), Icons.Outlined.DashboardCustomize, onNavigateToPersonalize)
@@ -409,27 +415,30 @@ fun SettingsScreen(
 
             if (page == SettingsPage.PREFERENCES) {
             SettingsSection(
-                title = stringResource(R.string.settings_floating_buttons_title),
-                icon = Icons.Outlined.OpenWith
+                title = "Modo de uso",
+                icon = Icons.Outlined.PersonOutline
             ) {
                 Text(
-                    text = stringResource(R.string.floating_buttons_help),
+                    text = "Define el tipo de gasto por defecto al registrar: Factura recibida (con IVA 21 %) en Autónomo o Ticket en Personal.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = viewModel::resetFloatingButtonPositions,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = uiState.floatingButtonPositions.isNotEmpty()
-                ) {
-                    Icon(Icons.Default.RestartAlt, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.reset_positions))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = uiState.settings.profileMode == com.gastos.domain.model.ProfileMode.AUTONOMO,
+                        onClick = { viewModel.updateProfileMode(com.gastos.domain.model.ProfileMode.AUTONOMO) },
+                        label = { Text("Autónomo") }
+                    )
+                    FilterChip(
+                        selected = uiState.settings.profileMode == com.gastos.domain.model.ProfileMode.PERSONAL,
+                        onClick = { viewModel.updateProfileMode(com.gastos.domain.model.ProfileMode.PERSONAL) },
+                        label = { Text("Personal") }
+                    )
                 }
             }
 
-            // Sección Recordatorios
+            // Sección Recordatorios (S12.1: permiso diferido con pre-prompt)
             SettingsSection(
                 title = stringResource(R.string.settings_reminders_section),
                 icon = Icons.Outlined.Notifications
@@ -453,9 +462,10 @@ fun SettingsScreen(
                     Switch(
                         checked = uiState.settings.remindersEnabled,
                         onCheckedChange = { enabled ->
-                            viewModel.updateRemindersEnabled(enabled)
                             if (enabled && Build.VERSION.SDK_INT >= 33 && !notificationsGranted) {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                showNotificationPrePrompt = true
+                            } else {
+                                viewModel.updateRemindersEnabled(enabled)
                             }
                         }
                     )
@@ -501,16 +511,25 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.settings_reminders_permission),
+                                text = if (notificationDeniedOnce) "Notificaciones bloqueadas" else stringResource(R.string.settings_reminders_permission),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         OutlinedButton(
-                            onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                            onClick = {
+                                if (notificationDeniedOnce) {
+                                    val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                } else {
+                                    showNotificationPrePrompt = true
+                                }
+                            }
                         ) {
-                            Text(stringResource(R.string.settings_reminders_permission_button))
+                            Text(if (notificationDeniedOnce) "Abrir ajustes de Android" else stringResource(R.string.settings_reminders_permission_button))
                         }
                     }
                     if (uiState.isDebug) {
@@ -557,6 +576,13 @@ fun SettingsScreen(
             if (page == SettingsPage.HELP) {
                 SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
                     Text(stringResource(R.string.essential_help_body), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onNavigateToWelcome,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text("Ver guía de inicio")
+                    }
                 }
             // Footer
             Column(
@@ -692,6 +718,19 @@ fun SettingsScreen(
                 viewModel.resetApiKeyValidation()
             }
         }
+    }
+
+    if (showNotificationPrePrompt) {
+        NotificationPrePrompt(
+            onAllow = {
+                showNotificationPrePrompt = false
+                viewModel.updateRemindersEnabled(true)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onDismiss = { showNotificationPrePrompt = false }
+        )
     }
 
     if (showDeleteApiKeyConfirmation) {

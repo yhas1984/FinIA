@@ -71,6 +71,7 @@ fun BackupScreen(
     var restorePassword by remember { mutableStateOf("") }
     var showDeleteCloudConfirmation by rememberSaveable { mutableStateOf(false) }
     var externalLinkError by remember { mutableStateOf<String?>(null) }
+    var showProDataPrompt by rememberSaveable { mutableStateOf(false) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(BACKUP_MIME_TYPE)
@@ -205,18 +206,28 @@ fun BackupScreen(
             }
             if (page == DataPage.OVERVIEW) {
                 Surface(shape = MaterialTheme.shapes.large) { Column {
-                    EssentialRow(stringResource(com.gastos.common.R.string.essential_sheets), stringResource(com.gastos.common.R.string.essential_sheets_hint), Icons.Default.TableChart, { onNavigateToSection(DataPage.SHEETS) })
-                    HorizontalDivider()
-                    EssentialRow(stringResource(com.gastos.common.R.string.essential_drive), stringResource(com.gastos.common.R.string.essential_drive_hint), Icons.Default.CloudQueue, { onNavigateToSection(DataPage.DRIVE) })
-                    HorizontalDivider()
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_copies), stringResource(com.gastos.common.R.string.essential_copies_hint), Icons.Default.Lock, { onNavigateToSection(DataPage.COPIES) })
                     HorizontalDivider()
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_reports), stringResource(com.gastos.common.R.string.essential_reports_hint), Icons.Default.Description, { onNavigateToSection(DataPage.REPORTS) })
+                    HorizontalDivider()
+                    EssentialRow(
+                        title = stringResource(com.gastos.common.R.string.essential_sheets),
+                        subtitle = if (uiState.isPremium) stringResource(com.gastos.common.R.string.essential_sheets_hint) else "Pro",
+                        icon = Icons.Default.TableChart,
+                        onClick = { if (uiState.isPremium) onNavigateToSection(DataPage.SHEETS) else showProDataPrompt = true }
+                    )
+                    HorizontalDivider()
+                    EssentialRow(
+                        title = stringResource(com.gastos.common.R.string.essential_drive),
+                        subtitle = if (uiState.isPremium) stringResource(com.gastos.common.R.string.essential_drive_hint) else "Pro",
+                        icon = Icons.Default.CloudQueue,
+                        onClick = { if (uiState.isPremium) onNavigateToSection(DataPage.DRIVE) else showProDataPrompt = true }
+                    )
                 } }
             }
-            if (page == DataPage.OVERVIEW || page == DataPage.DRIVE ||
-                (uiState.isSignedIn && (page == DataPage.SHEETS || page == DataPage.COPIES))) {
-            // Cuenta Google compartida por Drive y Sheets
+            if (uiState.isPremium && (page == DataPage.OVERVIEW || page == DataPage.DRIVE ||
+                (uiState.isSignedIn && (page == DataPage.SHEETS || page == DataPage.COPIES)))) {
+            // Cuenta Google compartida por Drive y Sheets (solo visible en Pro, S11)
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(stringResource(R.string.google_account_section), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -226,8 +237,8 @@ fun BackupScreen(
                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text(stringResource(R.string.google_connected))
-                                Text(uiState.email.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Cuenta Google · Conectado")
+                                Text(maskEmail(uiState.email.orEmpty()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         if (page == DataPage.OVERVIEW || page == DataPage.DRIVE) TextButton(onClick = viewModel::signOut, modifier = Modifier.fillMaxWidth()) {
@@ -237,23 +248,47 @@ fun BackupScreen(
                         }
                     } else {
                         Text(
-                            stringResource(R.string.google_connect_backup_hint),
+                            "Conecta tu cuenta para Sheets y Drive.",
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "FinAI solo accede a la hoja y a los archivos que crea.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = { signInLauncher.launch(viewModel.getSignInIntent()) },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.google_sign_in))
+                            Text("Conectar")
                         }
                     }
                 }
             }
 
+            }
+
+            if (showProDataPrompt) {
+                AlertDialog(
+                    onDismissRequest = { showProDataPrompt = false },
+                    title = { Text("Función de Pro") },
+                    text = { Text("Google Sheets forma parte de Pro. El PDF y la copia local son gratis.") },
+                    confirmButton = {
+                        Button(onClick = { showProDataPrompt = false; onNavigateToPremium() }) {
+                            Text("Ver Pro")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showProDataPrompt = false }) {
+                            Text("Ahora no")
+                        }
+                    }
+                )
             }
 
             if (page == DataPage.DRIVE) ImageSyncStatusPanel()
@@ -994,4 +1029,13 @@ private fun CloudBackupRow(
             Text(stringResource(R.string.restore))
         }
     }
+}
+
+internal fun maskEmail(email: String): String {
+    val at = email.indexOf('@')
+    if (at <= 1) return email
+    val local = email.substring(0, at)
+    val domain = email.substring(at)
+    val prefix = local.take(2)
+    return "$prefix***$domain"
 }

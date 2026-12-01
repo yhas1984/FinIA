@@ -23,6 +23,7 @@ import com.gastos.repository.FloatingButtonPosition
 import com.gastos.repository.FloatingButtonPositionPreference
 import com.gastos.repository.RestorableSettings
 import kotlinx.coroutines.flow.first
+import com.gastos.domain.model.ProfileMode
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,7 +37,15 @@ data class AppSettings(
     val darkMode: String = "system",
     val isPro: Boolean = false,
     val remindersEnabled: Boolean = false,
-    val remindersPerDay: Int = 1
+    val remindersPerDay: Int = 1,
+    val profileMode: ProfileMode = ProfileMode.AUTONOMO,
+    val onboardingSeen: Boolean = false,
+    val firstExpenseSavedShown: Boolean = false,
+    val firstIncomeSavedShown: Boolean = false,
+    val pendingPaywall: Boolean = false,
+    val paywallShown: Boolean = false,
+    val firstExportCompleted: Boolean = false,
+    val calendarRowEnabled: Boolean = true
 )
 
 @Singleton
@@ -51,8 +60,14 @@ class SettingsRepository @Inject constructor(
 
     override suspend fun manualEntryDefaults(): com.gastos.repository.ManualEntryDefaults {
         val preferences = context.dataStore.data.first()
+        val mode = preferences[Keys.USER_PROFILE_MODE]
+            ?.let { runCatching { ProfileMode.valueOf(it) }.getOrNull() }
+            ?: ProfileMode.AUTONOMO
         return com.gastos.repository.ManualEntryDefaults(
-            preferences[Keys.DEFAULT_CURRENCY] ?: "EUR", preferences[Keys.DEFAULT_COUNTRY] ?: "ES")
+            currency = preferences[Keys.DEFAULT_CURRENCY] ?: "EUR",
+            country = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
+            profileMode = mode
+        )
     }
 
     // Scope propio para stateIn (el repo es un @Singleton a nivel app).
@@ -68,6 +83,14 @@ class SettingsRepository @Inject constructor(
         val FLOATING_BUTTON_POSITIONS = stringPreferencesKey("floating_button_positions")
         val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
         val REMINDERS_PER_DAY = intPreferencesKey("reminders_per_day")
+        val USER_PROFILE_MODE = stringPreferencesKey("user_profile_mode")
+        val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+        val FIRST_EXPENSE_SAVED_SHOWN = booleanPreferencesKey("first_expense_saved_shown")
+        val FIRST_INCOME_SAVED_SHOWN = booleanPreferencesKey("first_income_saved_shown")
+        val PENDING_PAYWALL = booleanPreferencesKey("pending_paywall")
+        val PAYWALL_SHOWN = booleanPreferencesKey("paywall_shown")
+        val FIRST_EXPORT_COMPLETED = booleanPreferencesKey("first_export_completed")
+        val CALENDAR_ROW_ENABLED = booleanPreferencesKey("calendar_row_enabled")
     }
 
     /**
@@ -82,6 +105,8 @@ class SettingsRepository @Inject constructor(
         context.dataStore.data,
         secureStorage.observeString(SecureStorage.KEY_GEMINI_API_KEY)
     ) { preferences, geminiKey ->
+        val hiddenRaw = (preferences[Keys.DASHBOARD_HIDDEN_WIDGETS] ?: "").split(",").filter { it.isNotBlank() }.toSet()
+        val calendarVisibleDefault = "calendar" !in hiddenRaw
         AppSettings(
             geminiApiKey = geminiKey,
             systemInstructions = preferences[Keys.SYSTEM_INSTRUCTIONS] ?: "",
@@ -89,7 +114,17 @@ class SettingsRepository @Inject constructor(
             defaultCountry = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
             darkMode = preferences[Keys.DARK_MODE] ?: "system",
             remindersEnabled = preferences[Keys.REMINDERS_ENABLED] ?: false,
-            remindersPerDay = (preferences[Keys.REMINDERS_PER_DAY] ?: 1).coerceIn(1, 2)
+            remindersPerDay = (preferences[Keys.REMINDERS_PER_DAY] ?: 1).coerceIn(1, 2),
+            profileMode = preferences[Keys.USER_PROFILE_MODE]
+                ?.let { runCatching { ProfileMode.valueOf(it) }.getOrNull() }
+                ?: ProfileMode.AUTONOMO,
+            onboardingSeen = preferences[Keys.ONBOARDING_SEEN] ?: false,
+            firstExpenseSavedShown = preferences[Keys.FIRST_EXPENSE_SAVED_SHOWN] ?: false,
+            firstIncomeSavedShown = preferences[Keys.FIRST_INCOME_SAVED_SHOWN] ?: false,
+            pendingPaywall = preferences[Keys.PENDING_PAYWALL] ?: false,
+            paywallShown = preferences[Keys.PAYWALL_SHOWN] ?: false,
+            firstExportCompleted = preferences[Keys.FIRST_EXPORT_COMPLETED] ?: false,
+            calendarRowEnabled = preferences[Keys.CALENDAR_ROW_ENABLED] ?: calendarVisibleDefault
         )
     }
 
@@ -148,6 +183,55 @@ class SettingsRepository @Inject constructor(
         val normalized = count.coerceIn(1, 2)
         context.dataStore.edit { preferences ->
             preferences[Keys.REMINDERS_PER_DAY] = normalized
+        }
+    }
+
+    suspend fun updateProfileMode(mode: ProfileMode) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.USER_PROFILE_MODE] = mode.name
+        }
+    }
+
+    suspend fun markOnboardingSeen() {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.ONBOARDING_SEEN] = true
+        }
+    }
+
+    suspend fun markFirstExpenseSavedShown() {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.FIRST_EXPENSE_SAVED_SHOWN] = true
+        }
+    }
+
+    suspend fun markFirstIncomeSavedShown() {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.FIRST_INCOME_SAVED_SHOWN] = true
+        }
+    }
+
+    suspend fun setPendingPaywall(pending: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.PENDING_PAYWALL] = pending
+        }
+    }
+
+    suspend fun markPaywallShown() {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.PENDING_PAYWALL] = false
+            preferences[Keys.PAYWALL_SHOWN] = true
+        }
+    }
+
+    suspend fun markFirstExportCompleted() {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.FIRST_EXPORT_COMPLETED] = true
+        }
+    }
+
+    suspend fun updateCalendarRowEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.CALENDAR_ROW_ENABLED] = enabled
         }
     }
 
