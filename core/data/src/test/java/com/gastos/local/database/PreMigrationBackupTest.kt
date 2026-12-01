@@ -539,4 +539,67 @@ class PreMigrationBackupTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `two app launches after corrupt header recovery never revert good v18 DB to corrupt_bak`() {
+        val root = Files.createTempDirectory("finai-two-launches-corrupt").toFile()
+        try {
+            val dbDir = File(root, "databases").apply { mkdirs() }
+            val backupRoot = File(root, "no_backup/db_migration_backups")
+            val dbFile = File(dbDir, "gastos_ingresos_db")
+
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "good-v18-backup")
+            val goodBackupBytes = dbFile.readBytes()
+            PreMigrationDatabaseBackup.backupIfNeeded(dbFile, backupRoot, targetVersion = 19, nowMillis = 1000L)
+
+            val originalCorruptBytes = "CORRUPT_HEADER_LAUNCH_1".toByteArray()
+            dbFile.writeBytes(originalCorruptBytes)
+
+            val failingDelegate = io.mockk.mockk<androidx.sqlite.db.SupportSQLiteOpenHelper.Factory> {
+                io.mockk.every { create(any()) } returns io.mockk.mockk(relaxed = true) {
+                    io.mockk.every { writableDatabase } throws IllegalStateException("Migration 18->19 failed")
+                    io.mockk.every { readableDatabase } throws IllegalStateException("Migration 18->19 failed")
+                }
+            }
+
+            // Launch 1: prepareForOpen recovers corrupt header, then open() fails
+            val prep1 = PreMigrationDatabaseBackup.prepareForOpen(dbFile, backupRoot, targetVersion = 19, nowMillis = 2000L)
+            assertTrue(prep1 is PreMigrationDatabaseBackup.BackupResult.Recovered)
+            val factory1 = PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                hasFreshPreMigrationBackup = false,
+                recoveredBeforeOpen = true,
+                delegate = failingDelegate
+            )
+            runCatching { factory1.create(io.mockk.mockk(relaxed = true)).writableDatabase }
+            assertArrayEquals(goodBackupBytes, dbFile.readBytes())
+
+            // Launch 2: process restarted, recoveredBeforeOpen is false, open() fails again
+            val prep2 = PreMigrationDatabaseBackup.prepareForOpen(dbFile, backupRoot, targetVersion = 19, nowMillis = 3000L)
+            val factory2 = PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                targetVersion = 19,
+                hasFreshPreMigrationBackup = prep2 is PreMigrationDatabaseBackup.BackupResult.Created,
+                recoveredBeforeOpen = prep2 is PreMigrationDatabaseBackup.BackupResult.Recovered,
+                delegate = failingDelegate
+            )
+            var thrown2: IllegalStateException? = null
+            try {
+                factory2.create(io.mockk.mockk(relaxed = true)).writableDatabase
+            } catch (e: IllegalStateException) {
+                thrown2 = e
+            }
+            assertTrue(thrown2 != null)
+
+            // Good v18 DB must STILL be intact and NOT reverted to .corrupt_bak
+            assertEquals(18, PreMigrationDatabaseBackup.readSqliteUserVersion(dbFile))
+            assertArrayEquals(goodBackupBytes, dbFile.readBytes())
+            assertArrayEquals(originalCorruptBytes, PreMigrationDatabaseBackup.corruptBackupFile(dbFile).readBytes())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

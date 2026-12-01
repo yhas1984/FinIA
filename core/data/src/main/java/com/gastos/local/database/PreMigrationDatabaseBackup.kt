@@ -221,6 +221,9 @@ object PreMigrationDatabaseBackup {
     private fun restoreCorruptBackup(dbFile: File) {
         val corrupt = corruptBackupFile(dbFile)
         if (!corrupt.exists()) return
+        if (dbFile.exists() && readSqliteUserVersion(dbFile) != null && readSqliteUserVersion(corrupt) == null) {
+            return
+        }
         val parent = dbFile.parentFile ?: return
         if (dbFile.exists()) dbFile.delete()
         corrupt.renameTo(dbFile)
@@ -379,7 +382,10 @@ object PreMigrationDatabaseBackup {
                     } else {
                         false
                     }
-                    val keepBackupOnOpenError = recoveredBeforeOpen || recoveredDuringOpenPreCheck
+                    val hasPersistedCorruptBackup = corruptBackupFile(dbFile).let {
+                        it.exists() && readSqliteUserVersion(it) == null
+                    }
+                    val keepBackupOnOpenError = recoveredBeforeOpen || recoveredDuringOpenPreCheck || hasPersistedCorruptBackup
                     return try {
                         open().also {
                             discardCorruptBackup(dbFile)
