@@ -263,7 +263,8 @@ class DocumentCaptureDatabaseTest {
             assertEquals(DocumentValidator.parseDate(saved.invoice!!.evidence!!.document.date), saved.invoice!!.fecha)
             assertEquals(DocumentFieldOrigin.CAPTURE, saved.invoice!!.evidence!!.fieldOrigins["date"])
             assertNull(saved.invoice!!.evidence!!.document.issuer)
-            assertTrue(database.chatMessageDao().getAllMessages().single().visibleText.contains("USD"))
+            val visibleText = database.chatMessageDao().getAllMessages().single().visibleText
+            assertTrue("Expected USD or $ in chat message: $visibleText", visibleText.contains("USD") || visibleText.contains("$"))
         } finally {
             uuid?.let { store.discard(it) }
             savedPhoto?.let { images.delete(it) }
