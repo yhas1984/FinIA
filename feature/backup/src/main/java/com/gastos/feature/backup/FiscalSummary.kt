@@ -232,17 +232,21 @@ object VatSummaryCalculator {
         // Ingresos: primero los registrados como Income, luego las facturas emitidas.
         incomes.filter { inPeriod(it.fecha, period) }.forEach { income ->
             if (income.moneda.uppercase() != currency) { note(VatExclusion.FOREIGN_CURRENCY); return@forEach }
-            val components = componentsOf(income.taxes, income.ivaPercent)
-            if (components.taxable.isEmpty()) { note(exclusionFor(components)); return@forEach }
+            val components = incomeComponents(income)
+            if (components.taxable.isEmpty() || components.hasAmountWithoutRate || components.hasMissingAmount) {
+                note(exclusionFor(components))
+                return@forEach
+            }
             outputDocs += components
         }
 
         invoices.filter { inPeriod(it.fecha, period) }.forEach { invoice ->
             if (invoice.moneda.uppercase() != currency) { note(VatExclusion.FOREIGN_CURRENCY); return@forEach }
-            val fromTaxes = componentsOf(invoice.taxes, null)
-            val components = if (fromTaxes.taxable.isNotEmpty()) fromTaxes
-                             else manualComponents(invoice.baseImponible, invoice.cuotaIva, invoice.ivaPercent)
-            if (components.taxable.isEmpty()) { note(exclusionFor(components)); return@forEach }
+            val components = invoiceComponents(invoice)
+            if (components.taxable.isEmpty() || components.hasAmountWithoutRate || components.hasMissingAmount) {
+                note(exclusionFor(components))
+                return@forEach
+            }
             if (invoice.tipo == InvoiceType.INGRESO) outputDocs += components else inputDocs += components
         }
 
@@ -267,6 +271,7 @@ object VatSummaryCalculator {
 
     private fun exclusionFor(components: DocComponents): VatExclusion = when {
         components.hasAmountWithoutRate -> VatExclusion.MISSING_RATE
+        components.hasMissingAmount -> VatExclusion.MISSING_TAX_DATA
         components.hasExempt -> VatExclusion.EXEMPT
         else -> VatExclusion.MISSING_TAX_DATA
     }
@@ -309,8 +314,93 @@ object VatSummaryCalculator {
         val taxable: List<Component>,
         val withholding: BigDecimal,
         val hasAmountWithoutRate: Boolean,
-        val hasExempt: Boolean = false
+        val hasExempt: Boolean = false,
+        val hasMissingAmount: Boolean = false
     )
+
+    internal fun incomeComponents(income: Income): DocComponents {
+        val baseComponents = componentsOf(income.taxes, null)
+        if (baseComponents.hasAmountWithoutRate || baseComponents.hasMissingAmount || baseComponents.hasExempt) {
+            return baseComponents
+        }
+        val taxable = if (baseComponents.taxable.isNotEmpty()) {
+            baseComponents.taxable
+        } else {
+            val rate = income.ivaPercent
+            val docBase = income.evidence?.document?.taxBase
+            val docQuota = income.evidence?.document?.vatAmount
+            when {
+                rate != null && docQuota != null -> {
+                    val base = docBase ?: if (rate > 0.0) docQuota * 100.0 / rate else 0.0
+                    listOf(Component(moneyOrRate(rate), money(base), money(docQuota)))
+                }
+                rate != null && income.monto > 0.0 -> {
+                    val hasNetWithholding = income.evidence?.document?.withholdingAmount != null
+                    val denom = 1.0 + rate / 100.0 - if (hasNetWithholding) income.irpfPercent / 100.0 else 0.0
+                    if (denom > 0.0) {
+                        val base = income.monto / denom
+                        val quota = base * rate / 100.0
+                        listOf(Component(moneyOrRate(rate), money(base), money(quota)))
+                    } else emptyList()
+                }
+                else -> emptyList()
+            }
+        }
+        val withholding = resolveManualWithholding(
+            existing = baseComponents.withholding,
+            explicitAmount = income.evidence?.document?.withholdingAmount,
+            irpfPercent = income.irpfPercent,
+            explicitBase = income.evidence?.document?.taxBase,
+            taxable = taxable,
+            fallbackGross = income.monto.takeIf { it > 0.0 }?.let {
+                it / (1.0 + (income.ivaPercent ?: 0.0) / 100.0)
+            }
+        )
+        return baseComponents.copy(taxable = taxable, withholding = withholding)
+    }
+
+    internal fun invoiceComponents(invoice: Invoice): DocComponents {
+        val fromTaxes = componentsOf(invoice.taxes, null)
+        if (fromTaxes.hasAmountWithoutRate || fromTaxes.hasMissingAmount || fromTaxes.hasExempt) {
+            return fromTaxes
+        }
+        val baseComponents = if (fromTaxes.taxable.isNotEmpty()) {
+            fromTaxes
+        } else {
+            manualComponents(invoice.baseImponible, invoice.cuotaIva, invoice.ivaPercent)
+        }
+        if (baseComponents.hasAmountWithoutRate || baseComponents.hasMissingAmount || baseComponents.hasExempt) {
+            return baseComponents
+        }
+        val withholding = resolveManualWithholding(
+            existing = baseComponents.withholding,
+            explicitAmount = invoice.evidence?.document?.withholdingAmount,
+            irpfPercent = invoice.irpfPercent,
+            explicitBase = invoice.baseImponible ?: invoice.evidence?.document?.taxBase,
+            taxable = baseComponents.taxable,
+            fallbackGross = null
+        )
+        return baseComponents.copy(withholding = withholding)
+    }
+
+    private fun resolveManualWithholding(
+        existing: BigDecimal,
+        explicitAmount: Double?,
+        irpfPercent: Double,
+        explicitBase: Double?,
+        taxable: List<Component>,
+        fallbackGross: Double?
+    ): BigDecimal {
+        if (existing.compareTo(BigDecimal.ZERO) != 0) return existing
+        if (explicitAmount != null && explicitAmount > 0.0) return money(explicitAmount)
+        if (irpfPercent <= 0.0) return BigDecimal.ZERO
+        val base = explicitBase?.takeIf { it > 0.0 }?.let(::money)
+            ?: taxable.fold(ZERO_MONEY) { acc, c -> acc.add(c.base) }.takeIf { it > BigDecimal.ZERO }
+            ?: fallbackGross?.takeIf { it > 0.0 }?.let(::money)
+            ?: return BigDecimal.ZERO
+        return base.multiply(BigDecimal.valueOf(irpfPercent))
+            .divide(BigDecimal(100), 2, RoundingMode.HALF_UP)
+    }
 
     /**
      * Extrae los componentes utilizables. Un componente cuenta si es un cargo (no retención) y
@@ -324,6 +414,7 @@ object VatSummaryCalculator {
     ): DocComponents {
         var hasAmountWithoutRate = false
         var hasExempt = false
+        var hasMissingAmount = false
         val taxable = mutableListOf<Component>()
         var withholding = BigDecimal.ZERO
 
@@ -342,12 +433,18 @@ object VatSummaryCalculator {
                 if (amount != null && amount != 0.0) hasAmountWithoutRate = true
                 return@forEach
             }
+            if (amount == null && rate > 0.0) {
+                hasMissingAmount = true
+                return@forEach
+            }
             val quota = amount ?: 0.0
             val base = tax.base ?: if (rate > 0.0) quota * 100.0 / rate else 0.0
             taxable += Component(moneyOrRate(rate), money(base), money(quota))
         }
 
-        if (taxable.isEmpty() && fallbackRate != null && fallbackQuota != null) {
+        if (taxable.isEmpty() && !hasExempt && !hasAmountWithoutRate && !hasMissingAmount &&
+            fallbackRate != null && fallbackQuota != null
+        ) {
             val quota = fallbackQuota
             val base = fallbackBase ?: if (fallbackRate > 0.0) quota * 100.0 / fallbackRate else 0.0
             taxable += Component(moneyOrRate(fallbackRate), money(base), money(quota))
@@ -355,7 +452,7 @@ object VatSummaryCalculator {
             hasAmountWithoutRate = true
         }
 
-        return DocComponents(taxable, withholding, hasAmountWithoutRate, hasExempt)
+        return DocComponents(taxable, withholding, hasAmountWithoutRate, hasExempt, hasMissingAmount)
     }
 
     /**

@@ -157,7 +157,7 @@ class FinancialReportWriter @Inject constructor(
             invoices.forEachIndexed { index, invoice ->
                 currentCoroutineContext().ensureActive()
                 val charges = invoice.taxes.filter { it.effect == TaxEffect.CHARGE }
-                if (charges.isNotEmpty() && charges.all { it.base != null && it.amount != null }) {
+                if (charges.isNotEmpty() && charges.all { it.rate != null && it.base != null && it.amount != null }) {
                     charges.forEach { tax ->
                         val taxBase = requireNotNull(tax.base)
                         val taxAmount = requireNotNull(tax.amount)
@@ -175,17 +175,35 @@ class FinancialReportWriter @Inject constructor(
                     val quota = invoice.cuotaIva
                     val rate = invoice.ivaPercent
                     val total = invoice.total
+                    val explicitWithholding = invoice.taxes
+                        .filter {
+                            it.effect == TaxEffect.WITHHOLDING &&
+                                it.treatment != TaxTreatment.EXEMPT &&
+                                it.treatment != TaxTreatment.OUT_OF_SCOPE
+                        }
+                        .mapNotNull { it.amount }
+                        .takeIf { it.isNotEmpty() }
+                        ?.sum()
+                        ?: invoice.evidence?.document?.withholdingAmount
                     when {
                         base != null && quota != null -> {
-                            if (kotlin.math.abs(base + quota - total) <= LEDGER_TOLERANCE && rate != null) {
-                                rows += LedgerRow(invoice, base, rate, quota, base + quota, SOURCE_DOCUMENT)
+                            val withholding = explicitWithholding
+                                ?: if (invoice.irpfPercent > 0.0) base * invoice.irpfPercent / 100.0 else 0.0
+                            val matchesGross = kotlin.math.abs(base + quota - total) <= LEDGER_TOLERANCE
+                            val matchesNet = withholding > 0.0 &&
+                                kotlin.math.abs(base + quota - withholding - total) <= LEDGER_TOLERANCE
+                            if ((matchesGross || matchesNet) && rate != null) {
+                                rows += LedgerRow(
+                                    invoice,
+                                    base,
+                                    rate,
+                                    quota,
+                                    if (matchesNet) total else base + quota,
+                                    SOURCE_DOCUMENT
+                                )
                             } else {
                                 excluded += invoice.id
                             }
-                        }
-                        rate != null && total > 0.0 -> {
-                            val calculatedBase = total / (1.0 + rate / 100.0)
-                            rows += LedgerRow(invoice, calculatedBase, rate, total - calculatedBase, total, SOURCE_CALCULATED)
                         }
                         else -> excluded += invoice.id
                     }

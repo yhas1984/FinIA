@@ -29,6 +29,7 @@ sealed interface CaptureStart {
 sealed interface CaptureSave {
     data class Saved(val invoice: Invoice? = null, val income: Income? = null) : CaptureSave
     data object UnreadableAmount : CaptureSave
+    data class ValidationError(val issues: List<ReviewIssue>) : CaptureSave
     data class Duplicate(val matches: List<DuplicateMatch>) : CaptureSave
     data class Conflict(val uuid: String, val isIncome: Boolean, val fields: List<String>) : CaptureSave
     data object MissingDraft : CaptureSave
@@ -142,6 +143,8 @@ class DocumentCaptureStore @Inject constructor(
     private suspend fun saveLocked(uuid: String, evidence: DocumentEvidence, wallet: Invoice? = null, bankIncome: Income? = null, keepExisting: Boolean? = null): CaptureSave = withContext(Dispatchers.IO) {
         val draft: DocumentDraftEntity = get(uuid) ?: return@withContext CaptureSave.MissingDraft
         if (DocumentExtraction.amount(evidence.document) == null) return@withContext CaptureSave.UnreadableAmount
+        val blockingIssues: List<ReviewIssue> = DocumentValidator.blockingIssues(evidence.document)
+        if (blockingIssues.isNotEmpty()) return@withContext CaptureSave.ValidationError(blockingIssues)
         // Original draft survives interruptions and restore directory swaps.
         val promoted: Uri = images.persist(Uri.parse(draft.imageUri))
         val currency = defaults?.manualEntryDefaults()?.currency ?: "EUR"

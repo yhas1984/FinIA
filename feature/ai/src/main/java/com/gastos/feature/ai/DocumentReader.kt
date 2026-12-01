@@ -70,6 +70,11 @@ internal object DocumentReader {
         if (DocumentExtraction.amount(prepared.document) == null) throw UnreadableDocumentAmountException()
         val evidence: DocumentEvidence = if (prepared.document.currency == null) prepared.copy(
             document = prepared.document.copy(currency = defaultCurrency), derivedFields = prepared.derivedFields + "currency") else prepared
+        val blockingIssues: List<ReviewIssue> = DocumentValidator.blockingIssues(evidence.document)
+        if (blockingIssues.isNotEmpty()) {
+            val flagged = evidence.copy(invalidFields = evidence.invalidFields + blockingIssues.map { it.field })
+            return DocumentReadResult.NeedsReview(flagged, blockingIssues)
+        }
         return DocumentReadResult.Ready(evidence)
     }
 

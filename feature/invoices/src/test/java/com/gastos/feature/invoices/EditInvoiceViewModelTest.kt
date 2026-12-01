@@ -416,4 +416,40 @@ class EditInvoiceViewModelTest {
         assertEquals(15.0, saved.evidence?.document?.withholdingAmount ?: 0.0, 0.001)
         assertEquals(100.0, saved.baseImponible ?: 0.0, 0.001)
     }
+
+    @Test
+    fun `editar el total de una factura existente recalcula base y cuota sin bloquear guardado`() = runTest {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val existing = Invoice(
+            id = 55L,
+            fecha = 1_700_000_000_000L,
+            proveedor = "Proveedor QA",
+            tipo = InvoiceType.GASTO,
+            moneda = "EUR",
+            total = 121.0,
+            baseImponible = 100.0,
+            cuotaIva = 21.0,
+            ivaPercent = 21.0,
+            irpfPercent = 0.0
+        )
+        coEvery { repo.getInvoiceById(55L) } returns existing
+        every { repo.getAllInvoices() } returns flowOf(listOf(existing))
+        val captured = slot<Invoice>()
+        io.mockk.coJustRun { repo.updateInvoice(capture(captured)) }
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { products.getProductsByInvoiceId(55L) } returns flowOf(emptyList())
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val esLocale = java.util.Locale.forLanguageTag("es-ES")
+        vm.loadInvoice(55L, esLocale)
+        advanceUntilIdle()
+        vm.updateTotal("242")
+        vm.saveInvoice(esLocale)
+        advanceUntilIdle()
+
+        assertEquals(com.gastos.common.SaveState.Success, vm.uiState.value.saveState)
+        assertEquals(242.0, captured.captured.total, 0.001)
+        assertEquals(200.0, captured.captured.baseImponible ?: 0.0, 0.001)
+        assertEquals(42.0, captured.captured.cuotaIva ?: 0.0, 0.001)
+    }
 }

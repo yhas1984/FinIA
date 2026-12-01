@@ -340,7 +340,13 @@ class EditInvoiceViewModel @Inject constructor(
     fun updateProveedor(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(proveedor = value) } }
     fun updateFecha(value: Long) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(fecha = value) } }
     fun updateMoneda(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(moneda = value) } }
-    fun updateTotal(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(total = value) } }
+    fun updateTotal(value: String) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update { current ->
+            if (value == current.total || current.taxes.isNotEmpty()) current.copy(total = value)
+            else current.copy(total = value, baseImponible = "", cuotaIva = "", manualAmountAdjusted = false)
+        }
+    }
     fun updateNumeroFactura(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(numeroFactura = value) } }
     fun updateBaseImponible(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(baseImponible = value, manualAmountAdjusted = false) } }
     fun updateCuotaIva(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(cuotaIva = value, manualAmountAdjusted = false) } }
@@ -469,7 +475,8 @@ class EditInvoiceViewModel @Inject constructor(
                 // Una factura antigua sin base guardada conserva base null si el campo sigue vacío;
                 // en ese caso tampoco se inventa un importe de retención: al reabrir se recalcula
                 // desde el porcentaje, que sí queda persistido.
-                val storesBase: Boolean = !(form.taxes.isEmpty() && original != null && form.baseImponible.isBlank())
+                val totalChanged: Boolean = original != null && kotlin.math.abs(original.total - fiscal.total) > 0.005
+                val storesBase: Boolean = totalChanged || !(form.taxes.isEmpty() && original != null && form.baseImponible.isBlank())
                 val invoice = Invoice(
                     categoryId = original?.categoryId, subcategoryId = original?.subcategoryId,
                     sourceMimeType = original?.sourceMimeType, sourceName = original?.sourceName,
@@ -513,7 +520,7 @@ class EditInvoiceViewModel @Inject constructor(
                     } else {
                         fiscal.baseImponible
                     },
-                    cuotaIva = if (form.taxes.isEmpty() && original != null && form.cuotaIva.isBlank()) {
+                    cuotaIva = if (!totalChanged && form.taxes.isEmpty() && original != null && form.cuotaIva.isBlank()) {
                         null
                     } else {
                         fiscal.ivaAmount

@@ -166,15 +166,30 @@ class DocumentCaptureViewModel @Inject constructor(
         when (val result: DocumentReadResult = reader.readDocument(Uri.parse(draft.imageUri), profile)) {
             is DocumentReadResult.Ready -> {
                 val evidence: DocumentEvidence = result.evidence.copy(sourceSha256 = draft.sourceSha256)
-                store.update(draft.uuid, evidence)
-                mutableState.update { it.copy(evidence = evidence, issues = emptyList()) }
-                save(draft.uuid, evidence)
+                val blocking = DocumentValidator.blockingIssues(evidence.document)
+                if (blocking.isNotEmpty()) {
+                    val error = context.getString(R.string.capture_validation_blocked)
+                    store.update(draft.uuid, evidence, error)
+                    mutableState.update { it.copy(evidence = evidence, issues = blocking, message = error) }
+                } else {
+                    store.update(draft.uuid, evidence)
+                    mutableState.update { it.copy(evidence = evidence, issues = emptyList()) }
+                    save(draft.uuid, evidence)
+                }
             }
             is DocumentReadResult.NeedsReview -> {
                 val evidence: DocumentEvidence = result.evidence.copy(sourceSha256 = draft.sourceSha256)
-                store.update(draft.uuid, evidence)
-                mutableState.update { it.copy(evidence = evidence, issues = emptyList(), message = null) }
-                save(draft.uuid, evidence)
+                val blocking = (result.issues.filter(DocumentValidator::isBlocking) +
+                    DocumentValidator.blockingIssues(evidence.document)).distinct()
+                if (blocking.isNotEmpty()) {
+                    val error = context.getString(R.string.capture_validation_blocked)
+                    store.update(draft.uuid, evidence, error)
+                    mutableState.update { it.copy(evidence = evidence, issues = blocking, message = error) }
+                } else {
+                    store.update(draft.uuid, evidence)
+                    mutableState.update { it.copy(evidence = evidence, issues = emptyList(), message = null) }
+                    save(draft.uuid, evidence)
+                }
             }
             is DocumentReadResult.Duplicate -> mutableState.update { it.copy(duplicates = result.matches) }
             is DocumentReadResult.Failure -> {
@@ -191,7 +206,9 @@ class DocumentCaptureViewModel @Inject constructor(
         mutableState.update { it.copy(duplicates = emptyList(), message = null) }
         launchOperation {
             val evidence: DocumentEvidence? = state.value.evidence
-            if (!rereadDuplicate && evidence != null && DocumentExtraction.amount(evidence.document) != null) save(draft.uuid, evidence)
+            if (!rereadDuplicate && evidence != null && DocumentExtraction.amount(evidence.document) != null &&
+                DocumentValidator.blockingIssues(evidence.document).isEmpty()
+            ) save(draft.uuid, evidence)
             else read(draft)
         }
     }
@@ -221,6 +238,7 @@ class DocumentCaptureViewModel @Inject constructor(
             is CaptureSave.Conflict -> mutableState.update { it.copy(enrichmentConflict = result, message = null) }
             is CaptureSave.Duplicate -> mutableState.update { it.copy(duplicates = result.matches) }
             CaptureSave.UnreadableAmount -> mutableState.update { it.copy(message = context.getString(R.string.capture_amount_unreadable)) }
+            is CaptureSave.ValidationError -> mutableState.update { it.copy(issues = result.issues, message = context.getString(R.string.capture_validation_blocked)) }
             CaptureSave.MissingDraft -> mutableState.update { it.copy(enrichmentConflict = null, selected = null, evidence = null) }
             is CaptureSave.Saved -> {
                 val identity: DocumentIdentity? = result.invoice?.documentIdentity() ?: result.income?.documentIdentity()

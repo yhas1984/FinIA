@@ -76,6 +76,21 @@ class DocumentCaptureViewModelTest {
         coVerify(exactly = 2) { reader.readDocument(any(), OcrProfile.FAST) }
     }
 
+    @Test fun `blocking OCR validation issues prevent saving and expose review issues`() = runTest(dispatcher) {
+        coEvery { store.start(any()) } returns CaptureStart.Draft(draft, false)
+        val invalid = evidence.copy(document = evidence.document.copy(total = -5.0, vatPercent = 150.0, currency = "XYZ"))
+        val issues = DocumentValidator.blockingIssues(invalid.document)
+        coEvery { reader.readDocument(any(), any()) } returns DocumentReadResult.NeedsReview(invalid, issues)
+        model.processImage(uri)
+        advanceUntilIdle()
+        assertNotNull(model.state.value.selected)
+        assertNull(model.state.value.saved)
+        assertTrue(model.state.value.issues.any { it.field == "total" })
+        assertTrue(model.state.value.issues.any { it.field == "currency" })
+        assertNotNull(model.state.value.message)
+        coVerify(exactly = 0) { store.save(any(), any()) }
+    }
+
     @Test fun `legacy review result saves automatically without checking optional details`() = runTest(dispatcher) {
         coEvery { store.start(any()) } returns CaptureStart.Draft(draft, false)
         val missing = evidence.copy(document = evidence.document.copy(date = null))
