@@ -364,7 +364,7 @@ class EditInvoiceViewModelTest {
 
         val vm = EditInvoiceViewModel(mockContext(), repo, products, sync)
         vm.updateProveedor("Acme")
-        vm.updateTotal("121")
+        vm.updateTotal("106")
         vm.updateIvaPercent("21")
         vm.updateIrpfPercent("15")
         assertEquals(15.0, vm.form.value.recalcFiscal(locale)!!.irpfAmount, 0.001)
@@ -405,7 +405,7 @@ class EditInvoiceViewModelTest {
 
         val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
         vm.updateProveedor("Acme")
-        vm.updateTotal("121")
+        vm.updateTotal("106")
         vm.updateIvaPercent("21")
         vm.updateIrpfPercent("15")
         vm.saveInvoice(locale)

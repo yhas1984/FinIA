@@ -97,7 +97,13 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos en Drive y copia automática")
-                ProIncludedFeatureRow("Chat con más memoria (con tu clave o IA Incluida)")
+                ProIncludedFeatureRow(
+                    if (uiState.isAiIncludedEnabled) {
+                        "Chat con más memoria (con tu clave o IA Incluida)"
+                    } else {
+                        "Chat con más memoria (con tu clave)"
+                    }
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = {
@@ -168,7 +174,13 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos en Drive y copia automática")
-                ProIncludedFeatureRow("Chat con más memoria (con tu clave o IA Incluida)")
+                ProIncludedFeatureRow(
+                    if (uiState.isAiIncludedEnabled) {
+                        "Chat con más memoria (con tu clave o IA Incluida)"
+                    } else {
+                        "Chat con más memoria (con tu clave)"
+                    }
+                )
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(

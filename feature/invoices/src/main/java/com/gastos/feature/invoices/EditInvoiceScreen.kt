@@ -238,8 +238,14 @@ fun EditInvoiceScreen(
                 form.recalcFiscal(locale)?.let { fiscal ->
                     val baseStr = com.gastos.domain.model.formatMoney(fiscal.baseImponible ?: 0.0, form.moneda, locale)
                     val vatStr = com.gastos.domain.model.formatMoney(fiscal.ivaAmount ?: 0.0, form.moneda, locale)
+                    val previewText = if (fiscal.irpfAmount > 0.0) {
+                        val irpfStr = com.gastos.domain.model.formatMoney(fiscal.irpfAmount, form.moneda, locale)
+                        "Base $baseStr · IVA $vatStr · Retención −$irpfStr"
+                    } else {
+                        "Base $baseStr · IVA $vatStr"
+                    }
                     Text(
-                        text = "Base $baseStr · IVA $vatStr",
+                        text = previewText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -146,16 +146,28 @@ data class EditInvoiceForm(
             // el OCR leyó el importe retenido, o una fila de retención cuadra con la base escrita.
             // Si no, el total es bruto (base + cuotas) y la retención es informativa: pasarla a
             // reconcileTaxForm obligaría a un total que ya la llevara restada.
+            val chargeBaseSum: Double = parsed
+                .filter { it.effect == TaxEffect.CHARGE }
+                .mapNotNull { it.base }
+                .sum()
+            val inferredIrpfWithholding: Double? = if (readWithholding == null && !hasWithholdingRow && irpf > 0.0 && chargeBaseSum > 0.0) {
+                (chargeBaseSum * irpf / 100.0).takeIf {
+                    abs(chargeBaseSum + charges - it - total) <= FISCAL_TOLERANCE
+                }
+            } else {
+                null
+            }
             val totalCarriesWithholding: Boolean = when {
                 readWithholding != null -> enteredBase == null ||
                     abs(enteredBase + charges - readWithholding - total) <= FISCAL_TOLERANCE
                 hasWithholdingRow && enteredBase != null && rowWithholding != null ->
                     abs(enteredBase + charges - rowWithholding - total) <= FISCAL_TOLERANCE
+                inferredIrpfWithholding != null -> true
                 else -> false
             }
             val result = reconcileTaxForm(
                 parsed, total, enteredBase,
-                readWithholding.takeIf { totalCarriesWithholding }, moneda,
+                (readWithholding ?: inferredIrpfWithholding).takeIf { totalCarriesWithholding }, moneda,
                 totalIncludesWithholding = totalCarriesWithholding
             ) ?: return null
             val withheld: Double = when {
@@ -178,7 +190,11 @@ data class EditInvoiceForm(
             }
             else -> false
         }
-        val withholdingDeducted: Boolean = withheldAmountRead != null || manualIrpfNet
+        val denominatorWithIrpf = iva?.let { 1.0 + it / 100.0 - irpf / 100.0 }
+        val emptyBreakdownWithIrpf = withheldAmountRead == null && irpf > 0.0 &&
+            enteredBase == null && enteredCuota == null &&
+            denominatorWithIrpf != null && denominatorWithIrpf > 0.0
+        val withholdingDeducted: Boolean = withheldAmountRead != null || manualIrpfNet || emptyBreakdownWithIrpf
         val base: Double? = enteredBase ?: iva?.let { total / (1.0 + it / 100.0 - if (withholdingDeducted) irpf / 100.0 else 0.0) }
         if (base != null && !base.isFinite()) return null
         val irpfAmount: Double = if (withholdingDeducted && withheldRateRead == irpf) withheldAmountRead!! else (base?.times(irpf / 100.0) ?: 0.0)

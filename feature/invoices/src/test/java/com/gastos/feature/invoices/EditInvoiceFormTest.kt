@@ -67,19 +67,20 @@ class EditInvoiceFormTest {
 
     @Test
     fun `total con IRPF 15 descuenta la retencion sobre la base`() {
-        // total=121, iva=21%, irpf=15% → base=100, irpf=15, neto=121-15=106
-        val r = form("121", irpf = "15.0").recalcFiscal()!!
+        // total=106 (neto pagado), iva=21%, irpf=15% → base=100, iva=21, irpf=15, neto=106
+        val r = form("106", irpf = "15.0").recalcFiscal()!!
         assertEquals(100.0, r.baseImponible!!, 0.001)
+        assertEquals(21.0, r.ivaAmount!!, 0.001)
         assertEquals(15.0, r.irpfAmount, 0.001)
         assertEquals(106.0, r.totalNeto, 0.001)
     }
 
     @Test
     fun `la retencion escrita sobrevive al convertir el IVA en fila manual`() {
-        // Caso exacto de QA: total 121 + IVA 21 % + IRPF 15 %; al pulsar «Añadir impuesto»
+        // Caso exacto de QA: total 106 + IVA 21 % + IRPF 15 %; al pulsar «Añadir impuesto»
         // el IVA pasa a fila y la base deja de estar escrita. Antes, la retención se perdía.
         val locale = java.util.Locale.forLanguageTag("es-ES")
-        val base = EditInvoiceForm(total = "121", ivaPercent = "21", irpfPercent = "15")
+        val base = EditInvoiceForm(total = "106", ivaPercent = "21", irpfPercent = "15")
         val before = base.recalcFiscal(locale)!!
         val ivaRow = com.gastos.common.TaxFormRow.from(
             com.gastos.domain.model.DocumentTax(name = "IVA", rate = before.ivaPercent,

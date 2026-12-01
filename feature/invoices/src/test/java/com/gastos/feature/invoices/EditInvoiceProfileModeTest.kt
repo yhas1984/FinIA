@@ -235,4 +235,38 @@ class EditInvoiceProfileModeTest {
             })
         }
     }
+
+    @Test
+    fun `quick entry total 106 with IVA 21 and IRPF 15 chips computes and saves base 100, IVA 21, IRPF 15`() = runTest(dispatcher) {
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val es = Locale.forLanguageTag("es-ES")
+
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+
+        vm.updateTotal("106")
+        vm.selectVatPreset(21.0, es)
+        vm.selectIrpfPreset(15.0, es)
+        vm.updateProveedor("Gestoria")
+
+        val preview = vm.form.value.recalcFiscal(es)!!
+        assertEquals(100.0, preview.baseImponible!!, 0.01)
+        assertEquals(21.0, preview.ivaAmount!!, 0.01)
+        assertEquals(15.0, preview.irpfAmount, 0.01)
+
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            repo.insertInvoice(match {
+                it.total == 106.0 &&
+                    it.ivaPercent == 21.0 &&
+                    it.irpfPercent == 15.0 &&
+                    kotlin.math.abs((it.baseImponible ?: 0.0) - 100.0) <= 0.01 &&
+                    kotlin.math.abs((it.cuotaIva ?: 0.0) - 21.0) <= 0.01
+            })
+        }
+    }
 }
