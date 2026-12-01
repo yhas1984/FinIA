@@ -331,16 +331,25 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
-        com.gastos.local.database.PreMigrationDatabaseBackup.backupIfNeeded(
+        com.gastos.local.database.PreMigrationDatabaseBackup.prepareForOpen(
             context = context,
             databaseName = AppDatabase.DATABASE_NAME,
             targetVersion = AppDatabase.DATABASE_VERSION
         )
+        val dbFile = context.getDatabasePath(AppDatabase.DATABASE_NAME)
+        val backupRoot = com.gastos.local.database.PreMigrationDatabaseBackup.backupRoot(context)
         return Room.databaseBuilder(
             context,
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
+            .openHelperFactory(
+                com.gastos.local.database.PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                    dbFile = dbFile,
+                    backupRoot = backupRoot,
+                    targetVersion = AppDatabase.DATABASE_VERSION
+                )
+            )
             .addMigrations(*MIGRACIONES_DE_APP)
             .build()
     }

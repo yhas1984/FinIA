@@ -1,6 +1,10 @@
 package com.gastos.local.database
 
 import android.content.Context
+import android.util.Log
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -120,13 +124,85 @@ object PreMigrationDatabaseBackup {
         }
     }
 
+    fun backupRoot(context: Context): File = File(context.noBackupFilesDir, BACKUP_DIR_NAME)
+
+    fun prepareForOpen(
+        context: Context,
+        databaseName: String = AppDatabase.DATABASE_NAME,
+        targetVersion: Int = AppDatabase.DATABASE_VERSION
+    ): BackupResult {
+        val dbFile = context.getDatabasePath(databaseName)
+        val root = backupRoot(context)
+        val result = prepareForOpen(dbFile, root, targetVersion)
+        when (result) {
+            is BackupResult.Created ->
+                Log.i("PreMigrationBackup", "Created pre-v$targetVersion backup from v${result.sourceVersion}")
+            is BackupResult.SkippedInsufficientSpace ->
+                Log.w("PreMigrationBackup", "Skipped backup: needed=${result.requiredBytes}, available=${result.availableBytes}")
+            is BackupResult.Failed ->
+                Log.w("PreMigrationBackup", "Pre-migration backup/prepare failed: ${result.reason}")
+            BackupResult.NotNeeded -> Unit
+        }
+        return result
+    }
+
+    /**
+     * Prepara [dbFile] antes de abrir Room: si está corrupto (cabecera inválida), intenta una
+     * única recuperación desde el respaldo más reciente; si es válido y su versión es menor que
+     * [targetVersion], crea el respaldo previo.
+     */
+    fun prepareForOpen(
+        dbFile: File,
+        backupRoot: File,
+        targetVersion: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): BackupResult {
+        if (dbFile.exists() && readSqliteUserVersion(dbFile) == null) {
+            val recovered = recoverOnceFromBackup(dbFile, backupRoot, targetVersion)
+            return if (recovered) {
+                BackupResult.NotNeeded
+            } else {
+                BackupResult.Failed("Corrupted database and recovery unavailable or already attempted")
+            }
+        }
+        return backupIfNeeded(dbFile, backupRoot, targetVersion, nowMillis)
+    }
+
+    /**
+     * Intenta restaurar el respaldo más reciente como máximo una vez por [targetVersion]
+     * usando un marcador anti-bucle en [backupRoot].
+     */
+    fun recoverOnceFromBackup(
+        dbFile: File,
+        backupRoot: File,
+        targetVersion: Int
+    ): Boolean {
+        if (!backupRoot.exists() && !backupRoot.mkdirs()) return false
+        val marker = recoveryMarkerFile(backupRoot, targetVersion)
+        if (marker.exists()) return false
+        runCatching { marker.writeText(System.currentTimeMillis().toString()) }
+        return restoreLatestBackup(dbFile, backupRoot)
+    }
+
+    fun clearRecoveryMarker(backupRoot: File, targetVersion: Int) {
+        recoveryMarkerFile(backupRoot, targetVersion).delete()
+    }
+
+    fun hasRecoveryMarker(backupRoot: File, targetVersion: Int): Boolean =
+        recoveryMarkerFile(backupRoot, targetVersion).exists()
+
+    private fun recoveryMarkerFile(backupRoot: File, targetVersion: Int): File =
+        File(backupRoot, ".recovery_attempted_v$targetVersion")
+
     /**
      * Restaura la copia de respaldo válida más reciente sobre [dbFile] (útil ante corrupción o
-     * fallo de migración). Valida la cabecera SQLite3 del respaldo antes de sobrescribir.
+     * fallo de migración). Valida la cabecera SQLite3 del respaldo antes de sobrescribir y
+     * conserva el archivo original en un temporal `.corrupt_bak` hasta que el rename tenga éxito.
      */
     fun restoreLatestBackup(
         dbFile: File,
-        backupRoot: File
+        backupRoot: File,
+        renameTmpToTarget: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) }
     ): Boolean {
         val candidates = listBackupDirs(backupRoot)
         for (dir in candidates) {
@@ -136,19 +212,31 @@ object PreMigrationDatabaseBackup {
             if (!parent.exists() && !parent.mkdirs()) return false
 
             return runCatching {
-                listOf("-wal", "-shm").forEach { suffix ->
-                    File(parent, dbFile.name + suffix).delete()
-                }
                 val tmpDb = File(parent, "${dbFile.name}.restore_tmp")
+                if (tmpDb.exists()) tmpDb.delete()
                 backupDb.inputStream().use { input ->
                     tmpDb.outputStream().use { output -> input.copyTo(output) }
                 }
-                if (dbFile.exists()) dbFile.delete()
-                if (!tmpDb.renameTo(dbFile)) {
+
+                val corruptBackup = File(parent, "${dbFile.name}.corrupt_bak")
+                if (corruptBackup.exists()) corruptBackup.delete()
+
+                val hadOriginal = dbFile.exists()
+                if (hadOriginal && !dbFile.renameTo(corruptBackup)) {
                     tmpDb.delete()
                     return@runCatching false
                 }
+
+                if (!renameTmpToTarget(tmpDb, dbFile)) {
+                    if (hadOriginal && corruptBackup.exists()) {
+                        corruptBackup.renameTo(dbFile)
+                    }
+                    return@runCatching false
+                }
+
+                if (corruptBackup.exists()) corruptBackup.delete()
                 listOf("-wal", "-shm").forEach { suffix ->
+                    File(parent, dbFile.name + suffix).delete()
                     val backupSidecar = File(dir, dbFile.name + suffix)
                     if (backupSidecar.exists()) {
                         val dstSidecar = File(parent, dbFile.name + suffix)
@@ -175,5 +263,45 @@ object PreMigrationDatabaseBackup {
         listBackupDirs(backupRoot)
             .drop(MAX_BACKUPS)
             .forEach { it.deleteRecursively() }
+    }
+
+    /**
+     * Envuelve el [SupportSQLiteOpenHelper.Factory] para intentar una única recuperación desde el
+     * respaldo previo (con marcador anti-bucle) si falla la apertura o migración de la BD.
+     */
+    class RecoveringOpenHelperFactory(
+        private val dbFile: File,
+        private val backupRoot: File,
+        private val targetVersion: Int,
+        private val delegate: SupportSQLiteOpenHelper.Factory = FrameworkSQLiteOpenHelperFactory()
+    ) : SupportSQLiteOpenHelper.Factory {
+        override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
+            val inner = delegate.create(configuration)
+            return object : SupportSQLiteOpenHelper by inner {
+                override val writableDatabase: SupportSQLiteDatabase
+                    get() = openWithRecovery { inner.writableDatabase }
+
+                override val readableDatabase: SupportSQLiteDatabase
+                    get() = openWithRecovery { inner.readableDatabase }
+
+                private fun openWithRecovery(open: () -> SupportSQLiteDatabase): SupportSQLiteDatabase {
+                    if (dbFile.exists() && readSqliteUserVersion(dbFile) == null) {
+                        recoverOnceFromBackup(dbFile, backupRoot, targetVersion)
+                    }
+                    return try {
+                        open().also { clearRecoveryMarker(backupRoot, targetVersion) }
+                    } catch (firstError: Throwable) {
+                        if (!recoverOnceFromBackup(dbFile, backupRoot, targetVersion)) {
+                            throw firstError
+                        }
+                        try {
+                            open().also { clearRecoveryMarker(backupRoot, targetVersion) }
+                        } catch (retryError: Throwable) {
+                            throw retryError
+                        }
+                    }
+                }
+            }
+        }
     }
 }

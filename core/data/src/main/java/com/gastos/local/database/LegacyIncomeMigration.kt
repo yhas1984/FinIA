@@ -65,6 +65,10 @@ val MIGRATION_18_19: Migration = object : Migration(18, 19) {
                     ivaPercent = ivaPercent
                 )
 
+                val moneda = c.getStringOrNull(20) ?: "EUR"
+                val existingNotas = c.getStringOrNull(34)
+                val mergedNotas = mergeProductLinesIntoNotes(db, id, moneda, existingNotas)
+
                 val values = ContentValues().apply {
                     put("categoryId", c.getStringOrNull(1))
                     put("subcategoryId", c.getStringOrNull(2))
@@ -86,7 +90,7 @@ val MIGRATION_18_19: Migration = object : Migration(18, 19) {
                     put("monto", c.getDouble(21))
                     put("totalDevengado", 0.0)
                     put("totalNeto", 0.0)
-                    put("moneda", c.getStringOrNull(20) ?: "EUR")
+                    put("moneda", moneda)
                     put("fuente", proveedor)
                     put("categoria", c.getStringOrNull(18))
                     put("subcategoria", c.getStringOrNull(19))
@@ -96,7 +100,7 @@ val MIGRATION_18_19: Migration = object : Migration(18, 19) {
                     put("driveFileId", c.getStringOrNull(31))
                     put("driveWebViewLink", c.getStringOrNull(32))
                     put("driveUploadPending", c.getInt(33))
-                    put("notas", c.getStringOrNull(34))
+                    put("notas", mergedNotas)
                     put("createdAt", c.getLong(35))
                     put("updatedAt", c.getLong(36))
                 }
@@ -104,7 +108,38 @@ val MIGRATION_18_19: Migration = object : Migration(18, 19) {
             }
         }
 
+        db.execSQL(
+            """
+            DELETE FROM products
+            WHERE invoiceId IN (
+                SELECT id FROM invoices WHERE tipo = 'INGRESO'
+            )
+            """.trimIndent()
+        )
         db.execSQL("DELETE FROM invoices WHERE tipo = 'INGRESO'")
+    }
+
+    private fun mergeProductLinesIntoNotes(
+        db: SupportSQLiteDatabase,
+        invoiceId: Long,
+        currency: String,
+        existingNotes: String?
+    ): String? {
+        val lines = mutableListOf<String>()
+        db.query(
+            "SELECT descripcion, cantidad, subtotal FROM products WHERE invoiceId = ?",
+            arrayOf(invoiceId)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val desc = cursor.getStringOrNull(0).orEmpty()
+                val qty = cursor.getDouble(1)
+                val subtotal = cursor.getDouble(2)
+                lines += "- $desc x$qty ($subtotal $currency)"
+            }
+        }
+        if (lines.isEmpty()) return existingNotes
+        val prefix = if (existingNotes.isNullOrBlank()) "" else "$existingNotes\n\n"
+        return prefix + "Líneas migradas de la factura original:\n" + lines.joinToString("\n")
     }
 
     private fun buildLegacyEvidenceJson(

@@ -106,12 +106,19 @@ class Migration18To19Test {
                 """.trimIndent(),
                 """
                 INSERT INTO invoices (
-                    documentUuid, fecha, proveedor, tipo, categoria, moneda, total,
+                    id, documentUuid, fecha, proveedor, tipo, categoria, moneda, total,
                     baseImponible, cuotaIva, ivaPercent, irpfPercent, paisCodigo,
                     numeroFactura, nifEmisor, notas, createdAt, updatedAt
                 ) VALUES (
-                    '$legacyUuid', 1700000200000, 'Cliente Legacy', 'INGRESO', 'Consultoría', 'EUR', 1060.0,
+                    42, '$legacyUuid', 1700000200000, 'Cliente Legacy', 'INGRESO', 'Consultoría', 'EUR', 1060.0,
                     1000.0, 210.0, 21.0, 15.0, 'ES', 'FE-2026-1', 'B12345678', 'Legacy emitida', 3000, 3000
+                )
+                """.trimIndent(),
+                """
+                INSERT INTO products (
+                    invoiceId, descripcion, cantidad, precioUnitario, subtotal, ivaPercent, ivaAmount, createdAt
+                ) VALUES (
+                    42, 'Servicio de auditoría', 1.0, 1000.0, 1000.0, 21.0, 210.0, 3000
                 )
                 """.trimIndent()
             )
@@ -127,6 +134,7 @@ class Migration18To19Test {
             assertEquals(1, allInvoices.size)
             assertEquals(gastoUuid, allInvoices.single().documentUuid)
             assertEquals(InvoiceType.GASTO, allInvoices.single().tipo)
+            assertTrue(db.productDao().getProductsByInvoiceId(42).first().isEmpty())
 
             val allIncomes = db.incomeDao().getAllIncomes().first()
             assertEquals(2, allIncomes.size)
@@ -140,7 +148,9 @@ class Migration18To19Test {
             assertEquals(21.0, migrated.ivaPercent ?: 0.0, 0.001)
             assertEquals(15.0, migrated.irpfPercent, 0.001)
             assertEquals("Consultoría", migrated.categoria)
-            assertEquals("Legacy emitida", migrated.notas)
+            assertTrue(migrated.notas?.contains("Legacy emitida") == true)
+            assertTrue(migrated.notas?.contains("Líneas migradas de la factura original:") == true)
+            assertTrue(migrated.notas?.contains("- Servicio de auditoría x1.0 (1000.0 EUR)") == true)
             assertTrue(migrated.evidenceJson?.contains("B12345678") == true)
         } finally {
             db.close()
@@ -167,11 +177,19 @@ class Migration18To19Test {
         val backup = PreMigrationDatabaseBackup.backupIfNeeded(dbFile, backupRoot, targetVersion = 19)
         assertTrue(backup is PreMigrationDatabaseBackup.BackupResult.Created)
 
-        // Corrupt database file
+        // Corrupt database file and open via RecoveringOpenHelperFactory (production recovery path)
         dbFile.writeText("CORRUPTED_SQLITE_FILE")
-        assertTrue(PreMigrationDatabaseBackup.restoreLatestBackup(dbFile, backupRoot))
 
-        val db = openMigrated()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
+            .openHelperFactory(
+                PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                    dbFile = dbFile,
+                    backupRoot = backupRoot,
+                    targetVersion = 19
+                )
+            )
+            .addMigrations(*MIGRACIONES_DE_APP)
+            .build()
         try {
             assertEquals(0, db.invoiceDao().getAllInvoices().first().size)
             val incomes = db.incomeDao().getAllIncomes().first()

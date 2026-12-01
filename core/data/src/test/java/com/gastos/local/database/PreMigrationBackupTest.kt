@@ -128,4 +128,63 @@ class PreMigrationBackupTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `restoreLatestBackup preserves original file and tmpDb when final rename fails`() {
+        val root = Files.createTempDirectory("finai-pre-mig-rename-fail").toFile()
+        try {
+            val dbDir = File(root, "databases").apply { mkdirs() }
+            val backupRoot = File(root, "backups")
+            val dbFile = File(dbDir, "gastos_ingresos_db")
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "good-v18")
+
+            val backup = PreMigrationDatabaseBackup.backupIfNeeded(dbFile, backupRoot, targetVersion = 19, nowMillis = 2000L)
+            assertTrue(backup is PreMigrationDatabaseBackup.BackupResult.Created)
+
+            val corruptBytes = "CORRUPT_ORIGINAL".toByteArray()
+            dbFile.writeBytes(corruptBytes)
+
+            val ok = PreMigrationDatabaseBackup.restoreLatestBackup(
+                dbFile = dbFile,
+                backupRoot = backupRoot,
+                renameTmpToTarget = { _, _ -> false }
+            )
+            assertFalse(ok)
+            assertTrue(dbFile.exists())
+            assertArrayEquals(corruptBytes, dbFile.readBytes())
+            assertTrue(File(dbDir, "${dbFile.name}.restore_tmp").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `recoverOnceFromBackup enforces anti-loop marker until cleared`() {
+        val root = Files.createTempDirectory("finai-pre-mig-antiloop").toFile()
+        try {
+            val dbDir = File(root, "databases").apply { mkdirs() }
+            val backupRoot = File(root, "backups")
+            val dbFile = File(dbDir, "gastos_ingresos_db")
+            writeSyntheticSqliteDb(dbFile, userVersion = 18, payloadTag = "good-v18")
+            val goodBytes = dbFile.readBytes()
+
+            PreMigrationDatabaseBackup.backupIfNeeded(dbFile, backupRoot, targetVersion = 19, nowMillis = 3000L)
+            dbFile.writeText("CORRUPT_1")
+
+            assertTrue(PreMigrationDatabaseBackup.prepareForOpen(dbFile, backupRoot, targetVersion = 19) is PreMigrationDatabaseBackup.BackupResult.NotNeeded)
+            assertArrayEquals(goodBytes, dbFile.readBytes())
+            assertTrue(PreMigrationDatabaseBackup.hasRecoveryMarker(backupRoot, targetVersion = 19))
+
+            // Second corruption while marker is still present must not loop
+            dbFile.writeText("CORRUPT_2")
+            assertFalse(PreMigrationDatabaseBackup.recoverOnceFromBackup(dbFile, backupRoot, targetVersion = 19))
+
+            PreMigrationDatabaseBackup.clearRecoveryMarker(backupRoot, targetVersion = 19)
+            assertFalse(PreMigrationDatabaseBackup.hasRecoveryMarker(backupRoot, targetVersion = 19))
+            assertTrue(PreMigrationDatabaseBackup.recoverOnceFromBackup(dbFile, backupRoot, targetVersion = 19))
+            assertArrayEquals(goodBytes, dbFile.readBytes())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
