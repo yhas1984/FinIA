@@ -35,12 +35,14 @@ import com.gastos.extension.toDatePickerUtcMillis
 import java.text.SimpleDateFormat
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditIncomeScreen(
     incomeId: Long,
     onNavigateBack: () -> Unit,
-    viewModel: EditIncomeViewModel = hiltViewModel()
+    viewModel: EditIncomeViewModel = hiltViewModel(),
+    initialDateMillis: Long? = null,
+    onSaved: (concept: String, amount: Double, currency: String, irpfPercent: Double) -> Unit = { _, _, _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val form by viewModel.form.collectAsStateWithLifecycle()
@@ -56,11 +58,15 @@ fun EditIncomeScreen(
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showCategoryPicker by rememberSaveable { mutableStateOf(false) }
     var showSubcategoryPicker by rememberSaveable { mutableStateOf(false) }
+    var showCurrencySheet by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(incomeId) {
+    LaunchedEffect(incomeId, initialDateMillis) {
         if (incomeId != 0L) {
             viewModel.loadIncome(incomeId, locale)
-        } else viewModel.prepareDefaults()
+        } else {
+            viewModel.prepareDefaults()
+            viewModel.applyInitialDateIfNew(initialDateMillis)
+        }
     }
 
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -74,6 +80,9 @@ fun EditIncomeScreen(
 
     LaunchedEffect(uiState.saveState) {
         if (uiState.saveState == SaveState.Success) {
+            val amt = LocalizedNumbers.parse(form.monto, locale) ?: 0.0
+            val irpf = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
+            onSaved(form.concepto, amt, form.moneda, irpf)
             viewModel.clearSaveResult()
             onNavigateBack()
         }
@@ -97,6 +106,8 @@ fun EditIncomeScreen(
             dismissButton = { TextButton(onClick = viewModel::dismissDuplicate) { Text(stringResource(R.string.document_correct)) } })
     }
 
+    val amountVal = LocalizedNumbers.parse(form.monto, locale)
+    val canSave = uiState.defaultsReady && !uiState.isLoading && !uiState.isSaving && (amountVal != null && amountVal > 0.0)
     val saveDescription = stringResource(R.string.save)
     CompositionLocalProvider(LocalManualInputEnabled provides !uiState.isSaving) {
     Scaffold(
@@ -105,8 +116,8 @@ fun EditIncomeScreen(
             Surface(tonalElevation = 2.dp) {
                 Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (uiState.fieldErrors.isEmpty()) uiState.saveResult?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Button(onClick = { viewModel.saveIncome(locale) }, enabled = uiState.defaultsReady && !uiState.isLoading && !uiState.isSaving,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                Button(onClick = { viewModel.saveIncome(locale) }, enabled = canSave,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         .semantics { contentDescription = saveDescription }) {
                     if (uiState.isSaving) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(8.dp)) }
                     Text(stringResource(if (uiState.isSaving) com.gastos.common.R.string.manual_saving else com.gastos.common.R.string.manual_save_income))
@@ -125,16 +136,48 @@ fun EditIncomeScreen(
             }
         } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(EssentialLayout.fieldSpacing)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 ManualTextField(form.monto, viewModel::updateMonto, stringResource(R.string.amount),
                     ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true, modifier = Modifier.weight(1f))
-                ManualErrorTarget(ManualField.CURRENCY, uiState.fieldErrors, uiState.validationAttempt, Modifier.width(116.dp)) { target, error ->
-                    ManualChoice(form.moneda, stringResource(R.string.currency), com.gastos.domain.model.SUPPORTED_CURRENCIES,
-                        viewModel::updateMoneda, target.fillMaxWidth(), error)
+                OutlinedButton(
+                    onClick = { showCurrencySheet = true },
+                    enabled = !uiState.isSaving,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("${form.moneda} · Cambiar")
                 }
             }
-            ManualTextField(form.concepto, viewModel::updateConcepto, stringResource(R.string.concept),
+            val conceptLabel = when (form.documentKind) {
+                "factura_emitida" -> "Cliente"
+                "nomina" -> "Empresa"
+                else -> stringResource(R.string.concept)
+            }
+            ManualTextField(form.concepto, viewModel::updateConcepto, conceptLabel,
                 ManualField.CONCEPT, uiState.fieldErrors, uiState.validationAttempt)
+
+            // IRPF visible en S04b
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("IRPF", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val selectedIrpf = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
+                    listOf(15.0 to "15 %", 7.0 to "7 %", 0.0 to "0 %").forEach { (rate, label) ->
+                        FilterChip(
+                            selected = selectedIrpf == rate,
+                            onClick = { viewModel.selectIrpfPreset(rate) },
+                            label = { Text(label) },
+                            enabled = !uiState.isSaving,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+                val irpfVal = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
+                val retention = (amountVal ?: 0.0) * (irpfVal / 100.0)
+                Text(
+                    text = if (irpfVal <= 0.0) "Sin retención" else "Retención −${com.gastos.domain.model.formatMoney(retention, form.moneda, locale)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             // Fecha
             OutlinedTextField(
                     shape = EssentialLayout.fieldShape, colors = essentialFieldColors(),
@@ -293,10 +336,18 @@ fun EditIncomeScreen(
 
             Text(stringResource(com.gastos.common.R.string.manual_income_kind), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to com.gastos.common.R.string.manual_general_income, "factura_emitida" to R.string.document_invoice,
-                    "nomina" to R.string.document_payroll).forEach { (value, label) ->
-                    FilterChip(enabled = !uiState.isSaving, selected = if (value.isEmpty()) form.documentKind !in listOf("factura_emitida", "nomina") else form.documentKind == value, onClick = { viewModel.updateDocumentField("kind", value) }, label = { Text(stringResource(label)) })
+                listOf("" to "Ingreso general", "factura_emitida" to "Factura cobrada",
+                    "nomina" to "Nómina").forEach { (value, label) ->
+                    FilterChip(enabled = !uiState.isSaving, selected = if (value.isEmpty()) form.documentKind !in listOf("factura_emitida", "nomina") else form.documentKind == value, onClick = { viewModel.updateDocumentField("kind", value) }, label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp))
                 }
+            }
+            if (form.documentKind == "factura_emitida") {
+                Text(
+                    text = "Registro interno. FinAI no emite facturas.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ManualTextField(form.issuerTaxId, { viewModel.updateDocumentField("issuerTaxId", it) }, "NIF del cliente")
             }
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_document_data), ManualSection.DOCUMENT, uiState.fieldErrors, uiState.validationAttempt) {
                 ManualTextField(form.fuente, viewModel::updateFuente, stringResource(R.string.source_optional))
@@ -339,6 +390,14 @@ fun EditIncomeScreen(
         }
     }
 
+    }
+
+    if (showCurrencySheet) {
+        CurrencySheet(
+            selectedCurrency = form.moneda,
+            onSelectCurrency = viewModel::updateMoneda,
+            onDismiss = { showCurrencySheet = false }
+        )
     }
 
     if (showDatePicker) {

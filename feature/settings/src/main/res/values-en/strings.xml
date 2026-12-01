@@ -85,7 +85,7 @@
     <string name="settings_exchange_rates_loading">Updating…</string>
     <string name="settings_exchange_rates_status">%1$d currencies · updated %2$s</string>
     <string name="settings_exchange_rates_empty">No rates yet. Tap to download.</string>
-    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_title">FinAI Pro</string>
     <string name="settings_premium_chip">Pro</string>
     <string name="settings_premium_enabled">Premium features enabled ✓</string>
     <string name="settings_premium_pitch">Automate what you do by hand today: your purchase ledger with tax IDs in Google Sheets, your encrypted copy in Drive and chat with memory.</string>

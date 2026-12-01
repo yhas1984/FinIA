@@ -1,6 +1,12 @@
 package com.gastos.repository
 
-data class ManualEntryDefaults(val currency: String, val country: String)
+import com.gastos.domain.model.ProfileMode
+
+data class ManualEntryDefaults(
+    val currency: String,
+    val country: String,
+    val profileMode: ProfileMode = ProfileMode.AUTONOMO
+)
 
 /** Reads persisted preferences once, without exposing credentials to an editor. */
 interface ManualEntryDefaultsProvider {

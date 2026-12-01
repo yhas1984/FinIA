@@ -48,16 +48,10 @@ fun PremiumScreen(
                 modifier = Modifier.size(48.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.settings_premium_pitch),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             if (uiState.isPremium) {
-                // Estado: ya es premium
+                // S09.2 Estado activo: sin párrafo de venta repetido
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -65,31 +59,72 @@ fun PremiumScreen(
                     )
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier.fillMaxWidth().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(40.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.settings_premium_enabled),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.premium_pitch),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = "Pro activo",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Pago único",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
                     }
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                ProIncludedFeatureRow("CSV del resumen de IVA")
+                ProIncludedFeatureRow("Libro de facturas con NIF")
+                ProIncludedFeatureRow("Fotos en Drive y copia automática")
+                ProIncludedFeatureRow(
+                    if (uiState.isAiIncludedEnabled) {
+                        "Chat con más memoria (con tu clave o IA Incluida)"
+                    } else {
+                        "Chat con más memoria (con tu clave)"
+                    }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = {
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://play.google.com/store/account/orderhistory")
+                        )
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("Ver compra en Play")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(
+                    onClick = { viewModel.refreshBilling() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("Restaurar compra")
+                }
+                Text(
+                    text = "No se renueva. El registro manual sigue gratis y sin cuotas obligatorias.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 uiState.billingNotice?.let { notice ->
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = notice,
                         style = MaterialTheme.typography.bodySmall,
@@ -97,12 +132,7 @@ fun PremiumScreen(
                     )
                 }
             } else {
-                // vc44: el precio y el modelo de pago van ARRIBA, bajo la frase de venta.
-                // Si viven dentro del botón (como antes) quedan bajo el pliegue y el usuario
-                // no sabe cuánto cuesta ni que no se renueva hasta que ya está desplazando.
-                val validatingPrice = stringResource(R.string.settings_api_key_validating_short)
                 val price = uiState.productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
-                    ?: validatingPrice
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -110,52 +140,45 @@ fun PremiumScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                     )
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.Top
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = price,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            // Sin maxLines: a 2,0× tiene que envolver, no recortarse.
-                            Text(
-                                text = stringResource(R.string.premium_price_note),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Text(
-                                text = stringResource(R.string.premium_purchase_model_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+                        Text(
+                            text = price ?: "Consultando precio…",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Pago único · No se renueva.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Lista de funciones premium
-                PremiumFeature.entries.forEach { feature ->
-                    PremiumFeatureRow(feature)
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
+                ProIncludedFeatureRow("CSV del resumen de IVA")
+                ProIncludedFeatureRow("Libro de facturas con NIF")
+                ProIncludedFeatureRow("Fotos en Drive y copia automática")
+                ProIncludedFeatureRow(
+                    if (uiState.isAiIncludedEnabled) {
+                        "Chat con más memoria (con tu clave o IA Incluida)"
+                    } else {
+                        "Chat con más memoria (con tu clave)"
+                    }
+                )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "El PDF del trimestre y el registro manual offline siguen siendo gratis.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-                // Error de compra
+                Spacer(modifier = Modifier.height(16.dp))
+
                 uiState.purchaseError?.let { err ->
                     Text(
                         text = err,
@@ -173,49 +196,107 @@ fun PremiumScreen(
                     )
                 }
 
-                // CTA sin el precio dentro: el precio ya está arriba y repetirlo en el
-                // botón era lo que lo escondía bajo el pliegue.
                 Button(
                     onClick = {
-                        // LocalContext es un Activity en Compose alojado en una Activity
                         (context as? android.app.Activity)?.let { activity ->
                             viewModel.purchasePremium(activity)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     enabled = uiState.productDetails != null && !uiState.isBillingConnecting && !uiState.hasPendingPurchase
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         when {
-                            uiState.hasPendingPurchase -> stringResource(R.string.settings_purchase_pending)
-                            price == validatingPrice -> stringResource(R.string.settings_loading)
-                            else -> stringResource(R.string.premium_cta_unlock)
+                            uiState.hasPendingPurchase -> "Compra pendiente de confirmación."
+                            uiState.isBillingConnecting -> "Procesando compra…"
+                            price == null -> "Consultando precio…"
+                            else -> "Comprar Pro"
                         }
                     )
                 }
 
-                // El descargo va DEBAJO del botón (orden de diseño): insignia arriba a la
-                // derecha, precio con la nota al lado, descargo bajo la CTA.
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.premium_purchase_disclaimer),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (uiState.isBillingConnecting) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        stringResource(R.string.settings_connecting_google_play),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(
+                    onClick = { viewModel.refreshBilling() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("Restaurar compra")
                 }
             }
 
+            // Bloque IA Incluida (solo visible cuando el feature flag está activo)
+            if (uiState.isAiIncludedEnabled) {
+                Spacer(modifier = Modifier.height(24.dp))
+                AiIncludedSection(
+                    monthlyPrice = uiState.productDetails?.subscriptionOfferDetails?.firstOrNull()?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice,
+                    annualPrice = null,
+                    onActivate = { /* Detrás de flag; sin productos en Play todavía */ }
+                )
+            }
+
             Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun ProIncludedFeatureRow(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(text = text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+internal fun AiIncludedSection(
+    monthlyPrice: String?,
+    annualPrice: String?,
+    onActivate: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "IA Incluida · opcional",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+            val priceText = listOfNotNull(
+                monthlyPrice?.let { "$it/mes" },
+                annualPrice?.let { "$it/año" }
+            ).joinToString(" · ").ifBlank { "Consultando precio…" }
+            Text(text = priceText, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text("150 escaneos/mes · 150 consultas/mes · Sin configurar clave", style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = "Se renueva cada mes o año. Cancela cuando quieras. Sin permanencia.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onActivate,
+                enabled = monthlyPrice != null || annualPrice != null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text("Activar IA Incluida")
+            }
         }
     }
 }

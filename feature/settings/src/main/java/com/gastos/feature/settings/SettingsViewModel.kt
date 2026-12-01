@@ -42,8 +42,13 @@ data class SettingsUiState(
     val ratesAsOf: Long? = null,
     val ratesCount: Int = 0,
     val isRefreshingRates: Boolean = false,
-    val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap()
-)
+    val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
+    val isAiIncludedEnabled: Boolean = false,
+    val showPostExportPaywall: Boolean = false
+) {
+    val formattedProPrice: String?
+        get() = productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
+}
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -51,18 +56,26 @@ class SettingsViewModel @Inject constructor(
     private val aiService: AIService,
     private val billingManager: BillingManager,
     private val exchangeRateProvider: ExchangeRateProvider,
-    private val dailyReminderScheduler: DailyReminderScheduler
+    private val dailyReminderScheduler: DailyReminderScheduler,
+    private val aiIncludedFeatureFlag: com.gastos.domain.onboarding.AiIncludedFeatureFlag =
+        com.gastos.domain.onboarding.DefaultAiIncludedFeatureFlag
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+    private var isForeground: Boolean = false
     private val apiKeySession = ApiKeyValidationSession(viewModelScope, aiService::validateApiKey,
         settingsRepository::updateGeminiApiKey) { validating, result ->
         _uiState.update { it.copy(isApiKeyValidating = validating, apiKeyValidation = result) }
     }
 
     init {
-        _uiState.update { it.copy(isDebug = billingManager.isDebugBuild) }
+        _uiState.update {
+            it.copy(
+                isDebug = billingManager.isDebugBuild,
+                isAiIncludedEnabled = aiIncludedFeatureFlag.isEnabled
+            )
+        }
         loadSettings()
         observeBilling()
         observeRates()
@@ -112,10 +125,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             // Refresca el UI con cada cambio de settings...
             settingsRepository.settings.collect { settings ->
+                val isPro = billingManager.isPremium.value
                 _uiState.update {
                     it.copy(
-                        settings = settings.copy(isPro = billingManager.isPremium.value),
-                        isLoading = false
+                        settings = settings.copy(isPro = isPro),
+                        isLoading = false,
+                        showPostExportPaywall = it.showPostExportPaywall ||
+                            (isForeground && settings.pendingPaywall && !settings.paywallShown && !isPro)
                     )
                 }
             }
@@ -267,7 +283,45 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun onAppResumed() {
+        isForeground = true
         billingManager.onAppResumed()
+        val state = _uiState.value
+        if (state.settings.pendingPaywall && !state.settings.paywallShown && !state.isPremium) {
+            _uiState.update { it.copy(showPostExportPaywall = true) }
+        }
+    }
+
+    fun onAppPaused() {
+        isForeground = false
+    }
+
+    fun dismissPostExportPaywall() {
+        _uiState.update { it.copy(showPostExportPaywall = false) }
+        viewModelScope.launch { settingsRepository.markPaywallShown() }
+    }
+
+    fun markOnboardingSeen() {
+        viewModelScope.launch { settingsRepository.markOnboardingSeen() }
+    }
+
+    fun markFirstExpenseSavedShown() {
+        viewModelScope.launch { settingsRepository.markFirstExpenseSavedShown() }
+    }
+
+    fun markFirstIncomeSavedShown() {
+        viewModelScope.launch { settingsRepository.markFirstIncomeSavedShown() }
+    }
+
+    fun setPendingPaywall(pending: Boolean) {
+        viewModelScope.launch { settingsRepository.setPendingPaywall(pending) }
+    }
+
+    fun updateProfileMode(mode: com.gastos.domain.model.ProfileMode) {
+        viewModelScope.launch { settingsRepository.updateProfileMode(mode) }
+    }
+
+    fun updateCalendarRowEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.updateCalendarRowEnabled(enabled) }
     }
 
     fun clearPurchaseError() {

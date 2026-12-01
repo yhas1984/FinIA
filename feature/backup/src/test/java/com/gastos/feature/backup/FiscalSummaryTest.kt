@@ -82,7 +82,7 @@ class FiscalSummaryTest {
         val q1 = VatPeriodCalculator.quarter(2026, 1, madrid)
         assertEquals(date(2026, 1, 1, 0), q1.startInclusive)
         assertEquals(date(2026, 4, 1, 0), q1.endExclusive)
-        assertEquals("1T 2026", q1.label())
+        assertEquals("T1 2026", q1.label())
     }
 
     @Test
@@ -123,7 +123,7 @@ class FiscalSummaryTest {
         val sinReglas = CountryFiscalConfig(paisCodigo = "CO", nombrePais = "Colombia")
         assertNull(sinReglas.vatPeriodTypeOrNull())
         val trimestral = VatPeriodCalculator.forCountry(sinReglas, 2026, 5, VatPeriodType.QUARTERLY, madrid)
-        assertEquals("2T 2026", trimestral.label())
+        assertEquals("T2 2026", trimestral.label())
     }
 
     @Test

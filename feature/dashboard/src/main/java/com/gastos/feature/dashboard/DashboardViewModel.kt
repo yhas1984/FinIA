@@ -153,6 +153,11 @@ data class DashboardUiState(
     val dayMovements: List<AnalyticsMovement> = emptyList(),
     /** Balance del día seleccionado. */
     val selectedDayBalance: Double = 0.0,
+    val selectedDayExpenses: Double = 0.0,
+    val selectedDayIncomes: Double = 0.0,
+    val recentMovements: List<AnalyticsMovement> = emptyList(),
+    val expensesWithoutVatCount: Int = 0,
+    val availableYears: List<Int> = emptyList(),
     // ---- Widgets configurables ----
     /** Orden de widgets visibles (IDs estables, ya normalizados). */
     val widgetOrder: List<String> = emptyList(),
@@ -538,6 +543,37 @@ class DashboardViewModel @Inject constructor(
             "month" to exchangeRateProvider.summarize(monthlyRecords, target)
         )
 
+        val recent = (invoices.map { inv ->
+            AnalyticsMovement(
+                reference = inv.movementReference(),
+                id = inv.id,
+                fecha = inv.fecha,
+                descripcion = inv.proveedor,
+                monto = exchangeRateProvider.convert(inv.total, inv.moneda, target) ?: inv.total,
+                isExpense = inv.tipo == InvoiceType.GASTO,
+                originalCurrency = inv.moneda.takeIf { exchangeRateProvider.convert(inv.total, inv.moneda, target) == null }
+            )
+        } + incomes.map { inc ->
+            AnalyticsMovement(
+                reference = inc.movementReference(),
+                id = inc.id,
+                fecha = inc.fecha,
+                descripcion = inc.concepto,
+                monto = exchangeRateProvider.convert(inc.monto, inc.moneda, target) ?: inc.monto,
+                isExpense = false,
+                originalCurrency = inc.moneda.takeIf { exchangeRateProvider.convert(inc.monto, inc.moneda, target) == null }
+            )
+        }).sortedByDescending { it.fecha }.take(3)
+
+        val noVatCount = invoices.count { inv ->
+            inv.tipo == InvoiceType.GASTO && inv.taxes.isEmpty() && (inv.cuotaIva == null || inv.cuotaIva == 0.0)
+        }
+        val cal = Calendar.getInstance()
+        val currentYr = cal.apply { timeInMillis = now }.get(Calendar.YEAR)
+        val years = (invoices.map { cal.apply { timeInMillis = it.fecha }.get(Calendar.YEAR) } +
+            incomes.map { cal.apply { timeInMillis = it.fecha }.get(Calendar.YEAR) } +
+            listOf(currentYr)).distinct().sortedDescending()
+
         return DashboardUiState(
             conversions = conversions,
             totalGastosMes = gastosMes,
@@ -548,6 +584,9 @@ class DashboardViewModel @Inject constructor(
             totalGastosSemana = gastosSemana,
             totalIngresosSemana = ingresosSemana,
             dailyData = computeDailyData(invoices, incomes, target, now),
+            recentMovements = recent,
+            expensesWithoutVatCount = noVatCount,
+            availableYears = years,
             isLoading = false,
             totalFacturas = invoices.count { it.tipo == InvoiceType.GASTO },
             totalIngresosCount = incomes.size,
@@ -567,7 +606,9 @@ class DashboardViewModel @Inject constructor(
             calendarDays = calendar.days,
             selectedDay = selection.day,
             dayMovements = calendar.movements,
-            selectedDayBalance = calendar.balance
+            selectedDayBalance = calendar.balance,
+            selectedDayExpenses = calendar.expenses,
+            selectedDayIncomes = calendar.incomes
         )
     }
 
@@ -583,7 +624,9 @@ class DashboardViewModel @Inject constructor(
     private data class CalendarResult(
         val days: List<CalendarDayData>,
         val movements: List<AnalyticsMovement>,
-        val balance: Double
+        val balance: Double,
+        val expenses: Double,
+        val incomes: Double
     )
 
     /** Agrega los movimientos convertibles del mes por día para el calendario. */
@@ -657,11 +700,11 @@ class DashboardViewModel @Inject constructor(
                     isExpense = record.isExpense
                 )
             }
-        val balance = selectedRows.sumOf {
-            if (it.isExpense) -(it.amount ?: 0.0) else it.amount ?: 0.0
-        }
+        val dayExpenses = selectedRows.filter { it.isExpense }.sumOf { it.amount ?: 0.0 }
+        val dayIncomes = selectedRows.filterNot { it.isExpense }.sumOf { it.amount ?: 0.0 }
+        val balance = dayIncomes - dayExpenses
 
-        return CalendarResult(days, movements, balance)
+        return CalendarResult(days, movements, balance, dayExpenses, dayIncomes)
     }
 
     /**
