@@ -87,11 +87,11 @@ class Migration18To19Test {
                 """.trimIndent(),
                 """
                 INSERT INTO incomes (
-                    documentUuid, fecha, concepto, monto, moneda, fuente, ivaPercent, irpfPercent,
-                    notas, createdAt, updatedAt
+                    documentUuid, fecha, concepto, monto, totalDevengado, totalNeto,
+                    moneda, fuente, ivaPercent, irpfPercent, notas, createdAt, updatedAt
                 ) VALUES (
-                    '$sharedUuid', 1700000100000, 'Ingreso Nativo', 500.0, 'EUR', 'Cliente Nativo',
-                    21.0, 15.0, 'Nativo existente', 2000, 2000
+                    '$sharedUuid', 1700000100000, 'Ingreso Nativo', 500.0, 0.0, 0.0,
+                    'EUR', 'Cliente Nativo', 21.0, 15.0, 'Nativo existente', 2000, 2000
                 )
                 """.trimIndent(),
                 """
@@ -153,8 +153,12 @@ class Migration18To19Test {
             listOf(
                 """
                 INSERT INTO invoices (
-                    documentUuid, fecha, proveedor, tipo, moneda, total, ivaPercent, irpfPercent
-                ) VALUES ('uuid-recover-1', 1700000300000, 'Cliente Recuperado', 'INGRESO', 'EUR', 242.0, 21.0, 0.0)
+                    documentUuid, fecha, proveedor, tipo, moneda, total, ivaPercent, irpfPercent,
+                    paisCodigo, createdAt, updatedAt
+                ) VALUES (
+                    'uuid-recover-1', 1700000300000, 'Cliente Recuperado', 'INGRESO', 'EUR', 242.0, 21.0, 0.0,
+                    'ES', 4000, 4000
+                )
                 """.trimIndent()
             )
         )
