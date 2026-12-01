@@ -45,6 +45,19 @@ import java.util.*
 import javax.inject.Inject
 
 
+/**
+ * La reseña in-app se gana con una exportación real, no con la vista previa.
+ * [preview] abre el informe con `ACTION_VIEW`; no crea ni comparte un archivo
+ * con el usuario y no debe hacer elegible la reseña.
+ */
+internal suspend fun recordReportExportForReview(
+    tracker: com.gastos.domain.review.InAppReviewTracker?,
+    preview: Boolean
+) {
+    if (preview) return
+    runCatching { tracker?.recordExportCompleted() }
+}
+
 data class BackupUiState(
     val sheetsRecoveryLoading: Boolean = false,
     val sheetsRecoverySnapshots: List<SheetsRecoveryInfo>? = null,
@@ -683,9 +696,7 @@ class BackupViewModel @Inject constructor(
                     }
                     context.startActivity((if (preview) intent else Intent.createChooser(intent, context.getString(R.string.share_chooser))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                if (!preview) {
-                    runCatching { inAppReviewTracker?.recordExportCompleted() }
-                }
+                recordReportExportForReview(inAppReviewTracker, preview)
                 _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger?.stats) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(exportResult = null) }

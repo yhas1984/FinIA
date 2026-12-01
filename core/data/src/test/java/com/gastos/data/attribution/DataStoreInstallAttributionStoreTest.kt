@@ -56,10 +56,45 @@ class DataStoreInstallAttributionStoreTest {
     }
 
     @Test
-    fun `does not retry gateway after null result on first boot`() = runTest {
+    fun `retries after a transient null and persists attribution on the next boot`() = runTest {
         val dataStore = PreferenceDataStoreFactory.create(
             scope = backgroundScope,
-            produceFile = { File(tmp.newFolder(), "attribution_null.preferences_pb") }
+            produceFile = { File(tmp.newFolder(), "attribution_retry.preferences_pb") }
+        )
+        val store = DataStoreInstallAttributionStore(dataStore)
+        var gatewayCalls = 0
+        val gateway = object : InstallReferrerGateway {
+            override suspend fun fetchOnce(timeoutMs: Long): InstallAttribution? {
+                gatewayCalls++
+                if (gatewayCalls == 1) return null
+                return InstallAttribution(
+                    source = "finkit",
+                    medium = "finkit_web",
+                    campaign = FinKitCampaign.CUOTA_AUTONOMOS,
+                    content = "iva__result_android",
+                    clickTimestampSeconds = 100L,
+                    installBeginTimestampSeconds = 200L,
+                    isFromFinKitEcosystem = true,
+                    origin = "x"
+                )
+            }
+        }
+
+        // Primer arranque: Play Install Referrer no responde (null/timeout).
+        assertNull(store.captureOnceIfNeeded(gateway))
+        // Segundo arranque: debe reintentar, no dar la instalación por cerrada.
+        val retried = store.captureOnceIfNeeded(gateway)
+
+        assertEquals(2, gatewayCalls)
+        assertNotNull(retried)
+        assertEquals(FinKitCampaign.CUOTA_AUTONOMOS, store.attribution.first()?.campaign)
+    }
+
+    @Test
+    fun `stops retrying after the bounded attempts without a definitive answer`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { File(tmp.newFolder(), "attribution_cap.preferences_pb") }
         )
         val store = DataStoreInstallAttributionStore(dataStore)
         var gatewayCalls = 0
@@ -70,8 +105,10 @@ class DataStoreInstallAttributionStoreTest {
             }
         }
 
-        assertNull(store.captureOnceIfNeeded(emptyGateway))
-        assertNull(store.captureOnceIfNeeded(emptyGateway))
-        assertEquals(1, gatewayCalls)
+        repeat(5) { assertNull(store.captureOnceIfNeeded(emptyGateway)) }
+
+        // Reintenta, pero sin bucle infinito: el one-shot se cierra tras el tope.
+        assertEquals(DataStoreInstallAttributionStore.MAX_ATTEMPTS, gatewayCalls)
+        assertNull(store.attribution.first())
     }
 }

@@ -30,30 +30,52 @@ object SafeLog {
 
     /** Misma firma que `Log.i` pero solo imprime si `BuildConfig.DEBUG`. */
     fun i(tag: String, message: String) {
-        if (BuildConfig.DEBUG) Log.i(tag, message)
+        if (SafeLogPolicy.infoEnabled(BuildConfig.DEBUG)) Log.i(tag, message)
     }
 
-    /** Misma firma que `Log.w` (siempre imprime, para errores sin payload). */
-    fun w(tag: String, message: String) = Log.w(tag, message)
+    /**
+     * Misma firma que `Log.w`. En release se registra solo el aviso genérico:
+     * el mensaje puede llevar metadatos de la consulta del usuario.
+     */
+    fun w(tag: String, message: String): Int = runCatching {
+        Log.w(tag, SafeLogPolicy.warnMessage(message, BuildConfig.DEBUG))
+    }.getOrDefault(0)
 
-    /** Incluye la traza completa solo en debug; producción conserva solo el tipo. */
+    /** Incluye la traza completa solo en debug; producción conserva solo el aviso. */
     fun w(tag: String, message: String, throwable: Throwable) {
-        if (BuildConfig.DEBUG) {
-            Log.w(tag, message, throwable)
-        } else {
-            Log.w(tag, "$message (${throwable::class.java.simpleName})")
+        runCatching {
+            if (BuildConfig.DEBUG) {
+                Log.w(tag, message, throwable)
+            } else {
+                Log.w(tag, SafeLogPolicy.RELEASE_WARNING)
+            }
         }
     }
 
     /** Misma firma que `Log.e` (siempre imprime, para errores sin payload). */
-    fun e(tag: String, message: String) = Log.e(tag, message)
+    fun e(tag: String, message: String): Int = runCatching {
+        Log.e(tag, message)
+    }.getOrDefault(0)
 
     /** Incluye la traza completa solo en debug; producción conserva solo el tipo. */
     fun e(tag: String, message: String, throwable: Throwable) {
-        if (BuildConfig.DEBUG) {
-            Log.e(tag, message, throwable)
-        } else {
-            Log.e(tag, "$message (${throwable::class.java.simpleName})")
+        runCatching {
+            if (BuildConfig.DEBUG) {
+                Log.e(tag, message, throwable)
+            } else {
+                Log.e(tag, "$message (${throwable::class.java.simpleName})")
+            }
         }
     }
+}
+
+/** Política pura de log para poder verificarla en JVM sin `android.util.Log`. */
+internal object SafeLogPolicy {
+    /** Texto genérico que sustituye al mensaje en release para no filtrar payloads. */
+    const val RELEASE_WARNING = "aviso"
+
+    fun warnMessage(message: String, isDebug: Boolean): String =
+        if (isDebug) message else RELEASE_WARNING
+
+    fun infoEnabled(isDebug: Boolean): Boolean = isDebug
 }

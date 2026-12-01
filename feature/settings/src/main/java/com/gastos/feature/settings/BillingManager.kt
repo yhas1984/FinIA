@@ -32,14 +32,32 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class BillingManager @Inject constructor(
+class BillingManager internal constructor(
     @ApplicationContext private val context: Context,
     private val acknowledgeScheduler: BillingAcknowledgeScheduler,
-    private val entitlementClient: BillingEntitlementClient
+    private val entitlementClient: BillingEntitlementClient,
+    private val prefs: BillingPreferences
 ) : PurchasesUpdatedListener, BillingClientStateListener, PremiumStatusProvider {
+
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        acknowledgeScheduler: BillingAcknowledgeScheduler,
+        entitlementClient: BillingEntitlementClient
+    ) : this(
+        context,
+        acknowledgeScheduler,
+        entitlementClient,
+        openBillingPreferences(
+            openEncrypted = { createEncryptedBillingPreferences(context) },
+            legacy = SharedPreferencesBillingPreferences(
+                context.getSharedPreferences(LEGACY_BILLING_PREFS, Context.MODE_PRIVATE)
+            ),
+            fallback = ::InMemoryBillingPreferences
+        )
+    )
+
     companion object {
         private const val TAG = "BillingManager"
-        private const val PREFS_NAME = "finai_billing"
         private const val KEY_IS_PREMIUM = "is_premium"
         private const val KEY_PLAY_PREMIUM = "play_premium"
         private const val KEY_DEBUG_PREMIUM = "debug_premium"
@@ -79,7 +97,6 @@ class BillingManager @Inject constructor(
         }
     }
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val isDebugBuild: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     private val legacyPremium = prefs.getBoolean(KEY_IS_PREMIUM, false)
     private var playEntitled: Boolean = prefs.getBoolean(KEY_PLAY_PREMIUM, legacyPremium) &&
@@ -282,8 +299,12 @@ class BillingManager @Inject constructor(
                         if (!isCurrentVerification(generation, purchase.purchaseToken)) return@launch
                         when (result) {
                             is EntitlementVerification.Valid -> {
-                                prefs.edit().putString(KEY_SIGNED_GRANT, result.token)
-                                    .putString(KEY_GRANT_SUBJECT, result.purchaseHash).apply()
+                                prefs.putAll(
+                                    mapOf(
+                                        KEY_SIGNED_GRANT to result.token,
+                                        KEY_GRANT_SUBJECT to result.purchaseHash
+                                    )
+                                )
                                 setPlayEntitled(true, verified = true)
                             }
                             EntitlementVerification.Revoked -> revokePremium()
@@ -347,7 +368,7 @@ class BillingManager @Inject constructor(
     }
 
     private fun revokePremium() {
-        prefs.edit().remove(KEY_SIGNED_GRANT).remove(KEY_GRANT_SUBJECT).remove(KEY_LAST_VERIFIED_AT).apply()
+        prefs.removeAll(setOf(KEY_SIGNED_GRANT, KEY_GRANT_SUBJECT, KEY_LAST_VERIFIED_AT))
         invalidateVerification()
         clearAckRetryState()
         setPendingPurchase(false)
@@ -379,28 +400,31 @@ class BillingManager @Inject constructor(
 
     private fun setPlayEntitled(value: Boolean, verified: Boolean) {
         playEntitled = value
-        val editor = prefs.edit()
-            .putBoolean(KEY_PLAY_PREMIUM, value)
-            .putBoolean(KEY_IS_PREMIUM, value)
+        val values = mutableMapOf<String, Any>(
+            KEY_PLAY_PREMIUM to value,
+            KEY_IS_PREMIUM to value
+        )
         if (verified && value) {
-            editor.putLong(KEY_LAST_VERIFIED_AT, System.currentTimeMillis())
+            values[KEY_LAST_VERIFIED_AT] = System.currentTimeMillis()
         }
-        editor.apply()
+        prefs.putAll(values)
         refreshPremiumState()
     }
 
     private fun setPendingPurchase(value: Boolean) {
-        prefs.edit().putBoolean(KEY_HAS_PENDING_PURCHASE, value).apply()
+        prefs.putAll(mapOf(KEY_HAS_PENDING_PURCHASE to value))
         _hasPendingPurchase.value = value
         refreshBillingNotice(hasFailure = false)
     }
 
     private fun scheduleAckRetry(token: String, attempt: Int, nextAt: Long) {
-        prefs.edit()
-            .putString(KEY_ACK_TOKEN, token)
-            .putInt(KEY_ACK_ATTEMPT, attempt)
-            .putLong(KEY_ACK_NEXT_AT, nextAt)
-            .apply()
+        prefs.putAll(
+            mapOf(
+                KEY_ACK_TOKEN to token,
+                KEY_ACK_ATTEMPT to attempt,
+                KEY_ACK_NEXT_AT to nextAt
+            )
+        )
         _billingNotice.value = "La compra está activa, pero Google Play aún no la ha confirmado. FinAI lo reintentará automáticamente."
         acknowledgeScheduler.schedule(nextAt - System.currentTimeMillis())
     }
@@ -453,11 +477,7 @@ class BillingManager @Inject constructor(
     }
 
     private fun clearAckRetryState() {
-        prefs.edit()
-            .remove(KEY_ACK_TOKEN)
-            .remove(KEY_ACK_ATTEMPT)
-            .remove(KEY_ACK_NEXT_AT)
-            .apply()
+        prefs.removeAll(setOf(KEY_ACK_TOKEN, KEY_ACK_ATTEMPT, KEY_ACK_NEXT_AT))
     }
 
     private fun refreshBillingNotice(hasFailure: Boolean) {
@@ -469,14 +489,14 @@ class BillingManager @Inject constructor(
     }
 
     private fun updateLastSyncAt() {
-        prefs.edit().putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis()).apply()
+        prefs.putAll(mapOf(KEY_LAST_SYNC_AT to System.currentTimeMillis()))
     }
 
     private fun lastVerifiedAt(): Long? = prefs.getLong(KEY_LAST_VERIFIED_AT, 0L).takeIf { it > 0L }
 
     private fun setDebugOverride(value: Boolean) {
         debugOverride = value
-        prefs.edit().putBoolean(KEY_DEBUG_PREMIUM, value).apply()
+        prefs.putAll(mapOf(KEY_DEBUG_PREMIUM to value))
         refreshPremiumState()
     }
 
