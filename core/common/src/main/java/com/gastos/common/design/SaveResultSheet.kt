@@ -11,6 +11,7 @@ import com.gastos.domain.model.formatMoney
 
 sealed interface FirstSaveEvent {
     data class FirstExpense(
+        val invoiceId: Long = 0L,
         val provider: String,
         val total: Double,
         val currency: String,
@@ -31,7 +32,7 @@ sealed interface FirstSaveEvent {
 fun SaveResultSheet(
     event: FirstSaveEvent,
     onExportForAdvisor: (Long) -> Unit,
-    onAddVat: () -> Unit,
+    onAddVat: (Long) -> Unit,
     onViewSummary: () -> Unit,
     onContinueRegistering: () -> Unit,
     onDismiss: () -> Unit
@@ -61,7 +62,7 @@ fun SaveResultSheet(
                     Button(
                         onClick = {
                             onDismiss()
-                            if (hasVat) onExportForAdvisor(event.dateMillis) else onAddVat()
+                            if (hasVat) onExportForAdvisor(event.dateMillis) else onAddVat(event.invoiceId)
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {

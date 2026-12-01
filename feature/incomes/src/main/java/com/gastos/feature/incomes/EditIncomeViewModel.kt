@@ -249,7 +249,13 @@ class EditIncomeViewModel @Inject constructor(
     fun selectIrpfPreset(percent: Double) {
         if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
         val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
-        _form.update { it.copy(irpfPercent = formatted, manualAmountAdjusted = false) }
+        _form.update { current ->
+            current.copy(
+                irpfPercent = formatted,
+                taxes = current.taxes.filter { it.effect != TaxEffect.WITHHOLDING },
+                manualAmountAdjusted = false
+            )
+        }
     }
 
     fun updateMonto(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(monto = value) } }
@@ -401,7 +407,12 @@ class EditIncomeViewModel @Inject constructor(
                             taxes = parsedTaxes, taxesComplete = if (parsedTaxes.isNotEmpty()) true else null,
                             taxBase = taxTotals?.base ?: original?.evidence?.document?.taxBase,
                             vatAmount = taxTotals?.charges ?: original?.evidence?.document?.vatAmount,
-                            withholdingAmount = taxTotals?.withholding ?: original?.evidence?.document?.withholdingAmount,
+                            withholdingAmount = when {
+                                irpf <= 0.0 -> null
+                                taxTotals?.withholding != null -> taxTotals.withholding
+                                original?.irpfPercent == irpf -> original.evidence?.document?.withholdingAmount
+                                else -> withholding
+                            },
                             vatPercent = if (parsedTaxes.isNotEmpty()) DocumentTaxes.singleRate(parsedTaxes) else iva, withholdingPercent = irpf
                         )
                     ).let { edited -> com.gastos.domain.model.DocumentProvenance.markManual(original?.evidence, edited.document).copy(distinctFrom = distinctFrom).let { evidence ->

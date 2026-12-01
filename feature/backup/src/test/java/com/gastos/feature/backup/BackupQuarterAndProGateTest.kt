@@ -1,0 +1,186 @@
+package com.gastos.feature.backup
+
+import android.content.Context
+import android.net.Uri
+import com.gastos.domain.model.Invoice
+import com.gastos.domain.model.InvoiceType
+import com.gastos.repository.BackupDataRepository
+import com.gastos.repository.CountryFiscalConfigRepository
+import com.gastos.repository.CurrencyPreference
+import com.gastos.repository.ManualEntryDefaults
+import com.gastos.repository.ManualEntryDefaultsProvider
+import com.gastos.repository.PremiumStatusProvider
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.math.BigDecimal
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BackupQuarterAndProGateTest {
+
+    private val dispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setup() {}
+
+    @After
+    fun tearDown() {}
+
+    @Test
+    fun `ticket without VAT is excluded from VatSummaryCalculator`() {
+        val period = VatPeriodCalculator.quarter(2026, 4)
+        val ticket = Invoice(
+            id = 1L,
+            fecha = period.startInclusive + 1_000L,
+            proveedor = "Parking",
+            tipo = InvoiceType.GASTO,
+            moneda = "EUR",
+            total = 50.0,
+            baseImponible = null,
+            cuotaIva = null,
+            ivaPercent = null
+        )
+        val summary = VatSummaryCalculator.summary(
+            period = period,
+            currency = "EUR",
+            invoices = listOf(ticket),
+            incomes = emptyList(),
+            fiscalConfig = null
+        )
+        assertEquals(0, summary.input.documents)
+        assertEquals(0, BigDecimal.ZERO.compareTo(summary.input.base))
+        assertEquals(0, BigDecimal.ZERO.compareTo(summary.input.quota))
+        assertEquals(1, summary.excluded[VatExclusion.MISSING_TAX_DATA])
+    }
+
+    private fun createVm(
+        context: Context,
+        reportWriter: FinancialReportWriter = mockk(relaxed = true),
+        fiscalWriter: FiscalSummaryWriter = mockk(relaxed = true),
+        isPro: Boolean = false
+    ): BackupViewModel {
+        val snapshots = mockk<BackupDataRepository>(relaxed = true)
+        coEvery { snapshots.financialSnapshot() } returns mockk(relaxed = true)
+        val premiumStatus = mockk<PremiumStatusProvider>()
+        every { premiumStatus.isPremium } returns MutableStateFlow(isPro)
+        val currencyPref = mockk<CurrencyPreference>()
+        every { currencyPref.defaultCurrency } returns MutableStateFlow("EUR")
+        val fiscalRepo = mockk<CountryFiscalConfigRepository>(relaxed = true)
+        coEvery { fiscalRepo.getConfigByCountry(any()) } returns null
+        val defaults = mockk<ManualEntryDefaultsProvider>()
+        coEvery { defaults.manualEntryDefaults() } returns ManualEntryDefaults("EUR", "ES")
+
+        val sheetsExport = mockk<SheetsExportService>(relaxed = true) {
+            every { getLastSignedInAccount() } returns null
+            every { isSignedIn() } returns false
+            every { appearance } returns MutableStateFlow(SheetsAppearanceState())
+        }
+        val sheetsSync = mockk<SheetsSyncManager>(relaxed = true) {
+            every { operations } returns MutableStateFlow(emptyList())
+        }
+
+        val cloudPrefs = mockk<CloudBackupPreferences>(relaxed = true) {
+            every { status() } returns CloudBackupStatus(false, null, null)
+            every { statusFlow } returns MutableStateFlow(CloudBackupStatus(false, null, null))
+        }
+
+        return BackupViewModel(
+            context = context,
+            backupArchiveService = mockk(relaxed = true),
+            cloudBackupService = mockk(relaxed = true),
+            cloudBackupScheduler = mockk(relaxed = true),
+            cloudBackupPreferences = cloudPrefs,
+            restoreCoordinator = BackupRestoreCoordinator(),
+            sheetsExportService = sheetsExport,
+            sheetsSyncManager = sheetsSync,
+            invoiceDriveService = mockk(relaxed = true),
+            invoiceRepository = mockk(relaxed = true),
+            incomeRepository = mockk(relaxed = true),
+            productRepository = mockk(relaxed = true),
+            premiumStatus = premiumStatus,
+            exchangeRateProvider = mockk(relaxed = true),
+            currencyPreference = currencyPref,
+            reportWriter = reportWriter,
+            fiscalSummaryWriter = fiscalWriter,
+            fiscalConfigRepository = fiscalRepo,
+            manualEntryDefaults = defaults,
+            snapshots = snapshots
+        )
+    }
+
+    @Test
+    fun `exportToCsv blocks non-Pro user without generating ledger`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val context = mockk<Context>(relaxed = true)
+            every { context.getString(R.string.fiscal_premium_required) } returns "Pro requerido"
+            val reportWriter = mockk<FinancialReportWriter>(relaxed = true)
+
+            val vm = createVm(context = context, reportWriter = reportWriter, isPro = false)
+            val store = androidx.lifecycle.ViewModelStore().apply { put("vm", vm) }
+            try {
+                advanceUntilIdle()
+
+                vm.exportToCsv(context, mockk<Uri>(relaxed = true))
+                advanceUntilIdle()
+
+                assertFalse(vm.uiState.value.exportResult?.success ?: true)
+                coVerify(exactly = 0) { reportWriter.generateLedger(any(), any()) }
+            } finally {
+                store.clear()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `setFiscalQuarter followed by exportFiscalSummary exports the requested quarter`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val context = mockk<Context>(relaxed = true)
+            val fiscalWriter = mockk<FiscalSummaryWriter>(relaxed = true)
+            val tempFile = File.createTempFile("vat_test", ".pdf")
+            tempFile.deleteOnExit()
+            coEvery { fiscalWriter.generate(any(), any(), any(), any()) } returns tempFile
+
+            val vm = createVm(context = context, fiscalWriter = fiscalWriter, isPro = false)
+            val store = androidx.lifecycle.ViewModelStore().apply { put("vm", vm) }
+            try {
+                advanceUntilIdle()
+
+                vm.setFiscalQuarter(2025, 1)
+                vm.exportFiscalSummary(mockk<Uri>(relaxed = true), ReportFormat.PDF)
+                advanceUntilIdle()
+
+                coVerify(exactly = 1) {
+                    fiscalWriter.generate(
+                        summary = match { it.period.year == 2025 },
+                        labels = any(),
+                        format = ReportFormat.PDF,
+                        fiscalConfig = any()
+                    )
+                }
+            } finally {
+                store.clear()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}

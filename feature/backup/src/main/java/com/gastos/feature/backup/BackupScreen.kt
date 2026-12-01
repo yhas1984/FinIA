@@ -125,12 +125,17 @@ fun BackupScreen(
                     ReportFormat.entries.forEach { format ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = reportFormat == format, onClick = { reportFormat = format })
-                            Text(format.name)
+                            Text(if (format == ReportFormat.CSV && !uiState.isPremium) "${format.name} (Pro)" else format.name)
                         }
                     }
                 }
             }, confirmButton = {
                 TextButton(onClick = {
+                    if (reportFormat == ReportFormat.CSV && !uiState.isPremium) {
+                        showReportDialog = false
+                        onNavigateToPremium()
+                        return@TextButton
+                    }
                     viewModel.reportFilter = reportFilter
                     viewModel.reportDetail = reportDetail
                     showReportDialog = false
@@ -138,7 +143,17 @@ fun BackupScreen(
                     if (reportFormat == ReportFormat.CSV) exportCsvLauncher.launch(name) else exportPdfLauncher.launch(name)
                 }, enabled = reportFilterValid) { Text(stringResource(R.string.save_report)) }
             }, dismissButton = {
-                TextButton(onClick = { viewModel.reportFilter = reportFilter; viewModel.reportDetail = reportDetail; showReportDialog = false; viewModel.shareReport(context, reportFormat) }, enabled = reportFilterValid) { Text(stringResource(R.string.share_report)) }
+                TextButton(onClick = {
+                    if (reportFormat == ReportFormat.CSV && !uiState.isPremium) {
+                        showReportDialog = false
+                        onNavigateToPremium()
+                        return@TextButton
+                    }
+                    viewModel.reportFilter = reportFilter
+                    viewModel.reportDetail = reportDetail
+                    showReportDialog = false
+                    viewModel.shareReport(context, reportFormat)
+                }, enabled = reportFilterValid) { Text(stringResource(R.string.share_report)) }
             })
     }
     uiState.sheetsRecoverySnapshots?.let { snapshots ->

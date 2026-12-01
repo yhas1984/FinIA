@@ -42,7 +42,8 @@ data class EditInvoiceUiState(
     val invoice: Invoice? = null,
     val availableCategories: List<String> = TransactionCategories.defaultExpenseCategories,
     val availableSubcategories: List<String> = emptyList(),
-    val error: String? = null
+    val error: String? = null,
+    val lastSavedInvoiceId: Long? = null
 ) {
     val isSaving: Boolean get() = saveState == SaveState.Saving
     val saveResult: String? get() = (saveState as? SaveState.Error)?.message
@@ -253,7 +254,7 @@ class EditInvoiceViewModel @Inject constructor(
                             paisCodigo = defaults.country,
                             entryKind = if (isAutonomo) ExpenseEntryKind.FACTURA_RECIBIDA else ExpenseEntryKind.TICKET,
                             vatEnabled = isAutonomo,
-                            ivaPercent = if (isAutonomo) "21" else "0",
+                            ivaPercent = if (isAutonomo) "21" else "",
                             irpfPercent = "0"
                         )
                     }
@@ -377,10 +378,30 @@ class EditInvoiceViewModel @Inject constructor(
             when (kind) {
                 ExpenseEntryKind.FACTURA_RECIBIDA -> {
                     val vat = if (!current.vatEnabled || current.ivaPercent == "0" || current.ivaPercent.isBlank()) "21" else current.ivaPercent
-                    current.copy(entryKind = kind, vatEnabled = true, ivaPercent = vat)
+                    current.copy(
+                        entryKind = kind,
+                        vatEnabled = true,
+                        ivaPercent = vat,
+                        taxes = emptyList(),
+                        withheldAmountRead = null,
+                        withheldRateRead = null,
+                        baseImponible = "",
+                        cuotaIva = "",
+                        manualAmountAdjusted = false
+                    )
                 }
                 ExpenseEntryKind.TICKET -> {
-                    current.copy(entryKind = kind, vatEnabled = false, ivaPercent = "0", baseImponible = "", cuotaIva = "")
+                    current.copy(
+                        entryKind = kind,
+                        vatEnabled = false,
+                        ivaPercent = "",
+                        taxes = emptyList(),
+                        withheldAmountRead = null,
+                        withheldRateRead = null,
+                        baseImponible = "",
+                        cuotaIva = "",
+                        manualAmountAdjusted = false
+                    )
                 }
             }
         }
@@ -390,10 +411,28 @@ class EditInvoiceViewModel @Inject constructor(
     fun selectVatPreset(percent: Double?, locale: Locale) {
         _form.update { current ->
             if (percent == null) {
-                current.copy(vatEnabled = false, ivaPercent = "0", baseImponible = "", cuotaIva = "")
+                current.copy(
+                    vatEnabled = false,
+                    ivaPercent = "",
+                    taxes = emptyList(),
+                    withheldAmountRead = null,
+                    withheldRateRead = null,
+                    baseImponible = "",
+                    cuotaIva = "",
+                    manualAmountAdjusted = false
+                )
             } else {
                 val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
-                current.copy(vatEnabled = true, ivaPercent = formatted)
+                current.copy(
+                    vatEnabled = true,
+                    ivaPercent = formatted,
+                    taxes = emptyList(),
+                    withheldAmountRead = null,
+                    withheldRateRead = null,
+                    baseImponible = "",
+                    cuotaIva = "",
+                    manualAmountAdjusted = false
+                )
             }
         }
         recalcBreakdownFromTotal(locale)
@@ -401,12 +440,26 @@ class EditInvoiceViewModel @Inject constructor(
 
     fun selectIrpfPreset(percent: Double, locale: Locale) {
         val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
-        _form.update { it.copy(irpfPercent = formatted) }
+        _form.update {
+            it.copy(
+                irpfPercent = formatted,
+                taxes = emptyList(),
+                withheldAmountRead = null,
+                withheldRateRead = null,
+                baseImponible = "",
+                cuotaIva = "",
+                manualAmountAdjusted = false
+            )
+        }
         recalcBreakdownFromTotal(locale)
     }
 
     private fun recalcBreakdownFromTotal(locale: Locale) {
         val current = _form.value
+        if (!current.vatEnabled) {
+            _form.update { it.copy(baseImponible = "", cuotaIva = "") }
+            return
+        }
         val fiscal = current.recalcFiscal(locale) ?: return
         _form.update {
             it.copy(
@@ -516,8 +569,12 @@ class EditInvoiceViewModel @Inject constructor(
                 }
                 ?.let { only -> fiscal.baseImponible?.let { base -> listOf(only.copy(base = base)) } }
                 ?: parsedTaxes
+            val vatDisabled = !form.vatEnabled && form.taxes.isEmpty()
+            val effectiveBase = if (vatDisabled) null else fiscal.baseImponible
+            val effectiveVatAmount = if (vatDisabled) null else fiscal.ivaAmount
+            val effectiveVatPercent = if (vatDisabled) null else fiscal.ivaPercent
             val legacyMixed: Boolean = originalInvoice?.evidence?.document?.lines?.mapNotNull { it.vatPercent }?.distinct()?.size?.let { it > 1 } == true
-            val rate: Double? = fiscal.ivaPercent.takeUnless { legacyMixed && form.taxes.isEmpty() }
+            val rate: Double? = if (vatDisabled) null else fiscal.ivaPercent.takeUnless { legacyMixed && form.taxes.isEmpty() }
             val fiscalValuesAreConsistent = when {
                 form.manualAmountAdjusted -> true
                 form.taxes.isNotEmpty() -> parsedTaxes.size == form.taxes.size
@@ -571,7 +628,7 @@ class EditInvoiceViewModel @Inject constructor(
                             issuerTaxId = form.nifEmisor.takeIf(String::isNotBlank), recipientTaxId = form.nifReceptor.takeIf(String::isNotBlank),
                             country = form.paisCodigo, currency = currency, total = if (form.manualAmountAdjusted) original?.evidence?.document?.total else fiscal.total,
                             taxes = storedTaxes, taxesComplete = if (storedTaxes.isNotEmpty()) true else null,
-                            taxBase = fiscal.baseImponible, vatAmount = fiscal.ivaAmount, vatPercent = fiscal.ivaPercent, withholdingPercent = fiscal.irpfPercent,
+                            taxBase = effectiveBase, vatAmount = effectiveVatAmount, vatPercent = effectiveVatPercent, withholdingPercent = fiscal.irpfPercent,
                             withholdingAmount = when {
                                 fiscal.irpfAmount > 0.0 && storesBase -> fiscal.irpfAmount
                                 // Sin retención calculada, conservar solo el importe original si el
@@ -595,17 +652,17 @@ class EditInvoiceViewModel @Inject constructor(
                     moneda = currency,
                     total = fiscal.total,
                     numeroFactura = form.numeroFactura.trim().takeIf { it.isNotBlank() },
-                    baseImponible = if (!storesBase) {
+                    baseImponible = if (vatDisabled || !storesBase) {
                         null
                     } else {
-                        fiscal.baseImponible
+                        effectiveBase
                     },
-                    cuotaIva = if (!totalChanged && form.taxes.isEmpty() && original != null && form.cuotaIva.isBlank()) {
+                    cuotaIva = if (vatDisabled || (!totalChanged && form.taxes.isEmpty() && original != null && form.cuotaIva.isBlank())) {
                         null
                     } else {
-                        fiscal.ivaAmount
+                        effectiveVatAmount
                     },
-                    ivaPercent = fiscal.ivaPercent,
+                    ivaPercent = effectiveVatPercent,
                     irpfPercent = fiscal.irpfPercent,
                     paisCodigo = form.paisCodigo,
                     nifEmisor = form.nifEmisor.trim().takeIf { it.isNotBlank() },
@@ -628,7 +685,7 @@ class EditInvoiceViewModel @Inject constructor(
                 }
                 originalInvoice = saved
                 _form.update { it.copy(id = saved.id) }
-                _uiState.update { it.copy(saveState = SaveState.Success) }
+                _uiState.update { it.copy(saveState = SaveState.Success, lastSavedInvoiceId = saved.id) }
                 // Startup reconciliation recovers a commit interrupted before enqueue.
                 try {
                     val products = productRepository.getProductsByInvoiceId(saved.id).first()

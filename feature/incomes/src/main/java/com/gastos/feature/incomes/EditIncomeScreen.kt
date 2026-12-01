@@ -40,9 +40,9 @@ import java.util.*
 fun EditIncomeScreen(
     incomeId: Long,
     onNavigateBack: () -> Unit,
+    viewModel: EditIncomeViewModel = hiltViewModel(),
     initialDateMillis: Long? = null,
-    onSaved: (concept: String, amount: Double, currency: String, irpfPercent: Double) -> Unit = { _, _, _, _ -> },
-    viewModel: EditIncomeViewModel = hiltViewModel()
+    onSaved: (concept: String, amount: Double, currency: String, irpfPercent: Double) -> Unit = { _, _, _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val form by viewModel.form.collectAsStateWithLifecycle()

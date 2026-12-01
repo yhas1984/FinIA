@@ -1,13 +1,21 @@
 package com.gastos.feature.invoices
 
 import android.content.Context
+import com.gastos.domain.model.DocumentEvidence
+import com.gastos.domain.model.DocumentTax
+import com.gastos.domain.model.Invoice
+import com.gastos.domain.model.InvoiceType
 import com.gastos.domain.model.ProfileMode
+import com.gastos.domain.model.ScannedDocument
+import com.gastos.domain.model.TaxEffect
+import com.gastos.domain.model.TaxTreatment
 import com.gastos.feature.backup.SheetsSyncManager
 import com.gastos.repository.InvoiceRepository
 import com.gastos.repository.ManualEntryDefaults
 import com.gastos.repository.ManualEntryDefaultsProvider
 import com.gastos.repository.ProductRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +29,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,11 +50,15 @@ class EditInvoiceProfileModeTest {
         Dispatchers.resetMain()
     }
 
-    private fun createVm(profileMode: ProfileMode): EditInvoiceViewModel {
+    private fun createVm(
+        profileMode: ProfileMode,
+        invoiceRepo: InvoiceRepository = mockk<InvoiceRepository>(relaxed = true).also {
+            every { it.getAllInvoices() } returns flowOf(emptyList())
+        }
+    ): EditInvoiceViewModel {
         val context = mockk<Context>(relaxed = true)
-        val invoiceRepo = mockk<InvoiceRepository>(relaxed = true)
-        every { invoiceRepo.getAllInvoices() } returns flowOf(emptyList())
         val productRepo = mockk<ProductRepository>(relaxed = true)
+        every { productRepo.getProductsByInvoiceId(any()) } returns flowOf(emptyList())
         val sheets = mockk<SheetsSyncManager>(relaxed = true)
         val defaultsProvider = mockk<ManualEntryDefaultsProvider>()
         coEvery { defaultsProvider.manualEntryDefaults() } returns ManualEntryDefaults("EUR", "ES", profileMode)
@@ -70,14 +83,85 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
-    fun `personal profile defaults to Ticket without VAT`() = runTest(dispatcher) {
-        val vm = createVm(ProfileMode.PERSONAL)
+    fun `personal profile defaults to Ticket without VAT and saves null VAT`() = runTest(dispatcher) {
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 42L
+
+        val vm = createVm(ProfileMode.PERSONAL, repo)
         vm.prepareDefaults()
         advanceUntilIdle()
 
         assertEquals(ExpenseEntryKind.TICKET, vm.form.value.entryKind)
         assertFalse(vm.form.value.vatEnabled)
-        assertEquals("0", vm.form.value.ivaPercent)
+        assertEquals("", vm.form.value.ivaPercent)
+
+        vm.updateTotal("50")
+        vm.updateProveedor("Parking")
+        vm.saveInvoice(Locale.forLanguageTag("es-ES"))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            repo.insertInvoice(match {
+                it.ivaPercent == null &&
+                    it.baseImponible == null &&
+                    it.cuotaIva == null &&
+                    it.taxes.isEmpty() &&
+                    it.total == 50.0
+            })
+        }
+    }
+
+    @Test
+    fun `selecting VAT and IRPF chips clears stale tax rows on existing invoice`() = runTest(dispatcher) {
+        val existing = Invoice(
+            id = 7L,
+            fecha = 1_700_000_000_000L,
+            proveedor = "Gestoria",
+            tipo = InvoiceType.GASTO,
+            moneda = "EUR",
+            total = 106.0,
+            baseImponible = 100.0,
+            cuotaIva = 21.0,
+            ivaPercent = 21.0,
+            irpfPercent = 15.0,
+            taxes = listOf(
+                DocumentTax("IVA", 21.0, 100.0, 21.0, TaxTreatment.TAXABLE, TaxEffect.CHARGE),
+                DocumentTax("IRPF", 15.0, 100.0, 15.0, TaxTreatment.TAXABLE, TaxEffect.WITHHOLDING)
+            ),
+            evidence = DocumentEvidence(
+                ScannedDocument(
+                    total = 106.0,
+                    taxBase = 100.0,
+                    vatAmount = 21.0,
+                    vatPercent = 21.0,
+                    withholdingAmount = 15.0,
+                    withholdingPercent = 15.0
+                )
+            )
+        )
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(listOf(existing))
+        coEvery { repo.getInvoiceById(7L) } returns existing
+
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        val es = Locale.forLanguageTag("es-ES")
+        vm.loadInvoice(7L, es)
+        advanceUntilIdle()
+
+        vm.selectVatPreset(10.0, es)
+        vm.selectIrpfPreset(0.0, es)
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            repo.updateInvoice(match {
+                it.taxes.isEmpty() &&
+                    it.ivaPercent == 10.0 &&
+                    it.irpfPercent == 0.0 &&
+                    it.evidence?.document?.withholdingAmount == null
+            })
+        }
     }
 
     @Test
@@ -94,5 +178,7 @@ class EditInvoiceProfileModeTest {
         vm.selectEntryKind(ExpenseEntryKind.TICKET, Locale.forLanguageTag("es-ES"))
         assertEquals(ExpenseEntryKind.TICKET, vm.form.value.entryKind)
         assertFalse(vm.form.value.vatEnabled)
+        assertEquals("", vm.form.value.ivaPercent)
+        assertNull(vm.form.value.recalcFiscal(Locale.forLanguageTag("es-ES"))?.ivaPercent)
     }
 }

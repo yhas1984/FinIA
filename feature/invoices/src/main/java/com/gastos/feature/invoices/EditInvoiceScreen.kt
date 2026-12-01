@@ -41,10 +41,10 @@ import java.util.*
 fun EditInvoiceScreen(
     invoiceId: Long,
     onNavigateBack: () -> Unit,
+    viewModel: EditInvoiceViewModel = hiltViewModel(),
     initialDateMillis: Long? = null,
-    onSaved: (provider: String, total: Double, currency: String, vatPercent: Double?, dateMillis: Long) -> Unit = { _, _, _, _, _ -> },
-    onScanWithAi: () -> Unit = {},
-    viewModel: EditInvoiceViewModel = hiltViewModel()
+    onSaved: (savedId: Long, provider: String, total: Double, currency: String, vatPercent: Double?, dateMillis: Long) -> Unit = { _, _, _, _, _, _ -> },
+    onScanWithAi: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val form by viewModel.form.collectAsStateWithLifecycle()
@@ -85,7 +85,8 @@ fun EditInvoiceScreen(
         if (uiState.saveState == SaveState.Success) {
             val totalVal = LocalizedNumbers.parse(form.total, locale) ?: 0.0
             val vatVal = if (form.vatEnabled) LocalizedNumbers.parse(form.ivaPercent, locale) else null
-            onSaved(form.proveedor.ifBlank { "Sin proveedor" }, totalVal, form.moneda, vatVal, form.fecha)
+            val savedId = uiState.lastSavedInvoiceId ?: invoiceId
+            onSaved(savedId, form.proveedor.ifBlank { "Sin proveedor" }, totalVal, form.moneda, vatVal, form.fecha)
             viewModel.clearSaveResult()
             onNavigateBack()
         }

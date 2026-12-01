@@ -80,6 +80,8 @@ data class BackupUiState(
     val restoreState: BackupRestoreState = BackupRestoreState.Idle,
     val error: String? = null,
     val fiscalSummary: FiscalSummary? = null,
+    val isFiscalLoading: Boolean = false,
+    val fiscalError: Boolean = false,
     val fiscalYear: Int = 0,
     /** Mes o trimestre según el periodo del país; en un país mensual es el mes. */
     val fiscalMonthOrQuarter: Int = 0,
@@ -643,6 +645,10 @@ class BackupViewModel @Inject constructor(
 
     private fun exportReport(context: Context, destination: Uri?, format: ReportFormat, preview: Boolean = false) {
         if (_uiState.value.isExporting) return
+        if (!preview && format == ReportFormat.CSV && !premiumStatus.isPremium.value) {
+            _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
+            return
+        }
         _uiState.update { it.copy(isExporting = true, exportResult = null, reportProgress = 0f, ledgerStats = null) }
         reportJob = viewModelScope.launch {
             var temporary: File? = null
@@ -705,7 +711,7 @@ class BackupViewModel @Inject constructor(
     }
 
     fun setFiscalPeriod(year: Int, monthOrQuarter: Int) {
-        _uiState.update { it.copy(fiscalYear = year, fiscalMonthOrQuarter = monthOrQuarter) }
+        _uiState.update { it.copy(fiscalYear = year, fiscalMonthOrQuarter = monthOrQuarter, isFiscalLoading = true, fiscalError = false) }
         refreshFiscalSummary()
     }
 
@@ -715,7 +721,6 @@ class BackupViewModel @Inject constructor(
     }
 
     fun shareExpenseLedgerCsv(onExportGenerated: () -> Unit = {}) {
-        val summary = _uiState.value.fiscalSummary ?: return
         if (_uiState.value.isExporting) return
         if (!premiumStatus.isPremium.value) {
             _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
@@ -724,6 +729,8 @@ class BackupViewModel @Inject constructor(
         _uiState.update { it.copy(isExporting = true, exportResult = null, ledgerStats = null) }
         reportJob = viewModelScope.launch {
             try {
+                fiscalRefreshJob?.join()
+                val summary = _uiState.value.fiscalSummary ?: throw IllegalStateException(context.getString(R.string.fiscal_empty))
                 val filter = com.gastos.domain.model.ReportFilter(
                     startInclusive = summary.period.startInclusive,
                     endExclusive = summary.period.endExclusive,
@@ -773,8 +780,12 @@ class BackupViewModel @Inject constructor(
         }
     }
 
+    private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
+
     fun refreshFiscalSummary() {
-        viewModelScope.launch {
+        fiscalRefreshJob?.cancel()
+        _uiState.update { it.copy(isFiscalLoading = true, fiscalError = false) }
+        fiscalRefreshJob = viewModelScope.launch {
             try {
                 val calendar = Calendar.getInstance()
                 val year = _uiState.value.fiscalYear.takeIf { it > 0 } ?: calendar.get(Calendar.YEAR)
@@ -802,6 +813,8 @@ class BackupViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         fiscalSummary = summary,
+                        isFiscalLoading = false,
+                        fiscalError = false,
                         fiscalYear = year,
                         fiscalMonthOrQuarter = selector,
                         fiscalConfig = config,
@@ -811,8 +824,8 @@ class BackupViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // El resumen es informativo: si no se puede calcular, se deja vacío sin romper la pantalla.
-                _uiState.update { it.copy(fiscalSummary = null) }
+                // El resumen es informativo: si no se puede calcular, se marca error con reintento.
+                _uiState.update { it.copy(fiscalSummary = null, isFiscalLoading = false, fiscalError = true) }
             }
         }
     }
@@ -843,8 +856,10 @@ class BackupViewModel @Inject constructor(
         reportJob = viewModelScope.launch {
             var temporary: File? = null
             try {
+                fiscalRefreshJob?.join()
                 val summary = _uiState.value.fiscalSummary ?: run {
                     refreshFiscalSummary()
+                    fiscalRefreshJob?.join()
                     _uiState.value.fiscalSummary
                 } ?: throw IllegalStateException(context.getString(R.string.fiscal_empty))
                 val file = fiscalSummaryWriter.generate(

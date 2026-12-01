@@ -47,7 +47,8 @@ data class QuarterVatUiState(
     val availableYears: List<Int> = emptyList(),
     val isLoading: Boolean = false,
     val hasError: Boolean = false,
-    val isOfflineWithPendingConversion: Boolean = false
+    val isOfflineWithPendingConversion: Boolean = false,
+    val expensesWithoutVatInQuarter: Int? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -65,6 +66,7 @@ fun QuarterVatCard(
     val locale = LocalLocale.current.platformLocale
     val isLargeFont = LocalDensity.current.fontScale >= 1.5f
     val totalDocs = state.outputDocuments + state.inputDocuments
+    val missingVatCount = state.expensesWithoutVatInQuarter ?: expensesWithoutVatCount
 
     Card(
         modifier = Modifier
@@ -169,14 +171,14 @@ fun QuarterVatCard(
                         Text("Reintentar")
                     }
                 }
-                totalDocs == 0 && expensesWithoutVatCount > 0 -> {
+                totalDocs == 0 && missingVatCount > 0 -> {
                     Text(
                         text = "Aún no hay IVA registrado",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Tienes $expensesWithoutVatCount gastos sin IVA. Añádelo para ver el trimestre.",
+                        text = "Tienes $missingVatCount gastos sin IVA. Añádelo para ver el trimestre.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

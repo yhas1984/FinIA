@@ -63,11 +63,25 @@ fun SettingsScreen(
     var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
     var notificationDeniedOnce by rememberSaveable { mutableStateOf(false) }
     var showNotificationPrePrompt by rememberSaveable { mutableStateOf(false) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                notificationsGranted = hasNotificationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         notificationsGranted = granted
-        if (!granted) notificationDeniedOnce = true
+        if (granted) {
+            viewModel.updateRemindersEnabled(true)
+        } else {
+            notificationDeniedOnce = true
+        }
     }
 
     var showApiKeyDialog by rememberSaveable { mutableStateOf(false) }
@@ -724,9 +738,10 @@ fun SettingsScreen(
         NotificationPrePrompt(
             onAllow = {
                 showNotificationPrePrompt = false
-                viewModel.updateRemindersEnabled(true)
                 if (Build.VERSION.SDK_INT >= 33) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    viewModel.updateRemindersEnabled(true)
                 }
             },
             onDismiss = { showNotificationPrePrompt = false }

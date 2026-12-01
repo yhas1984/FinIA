@@ -4,10 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -152,6 +150,8 @@ class MainActivity : ComponentActivity() {
                     if (event == Lifecycle.Event.ON_RESUME) {
                         settingsViewModel.onAppResumed()
                         this@MainActivity.reviveWalletCapture()
+                    } else if (event == Lifecycle.Event.ON_PAUSE) {
+                        settingsViewModel.onAppPaused()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -230,17 +230,26 @@ fun FinAIApp(
         .collectAsStateWithLifecycle(initialValue = null)
 
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showExportSheet by remember { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
-    var welcomeShownHandled by remember { mutableStateOf(false) }
+    var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var restorePassword by remember { mutableStateOf("") }
 
     val restoreBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            navController.navigate("backup/${com.gastos.feature.backup.DataPage.COPIES.name}") { launchSingleTop = true }
+            backupModel.inspectManualBackup(context, uri)
+        }
+    }
+
+    LaunchedEffect(backupState.exportResult) {
+        val result = backupState.exportResult
+        if (result != null && !result.success) {
+            snackbarHostState.showSnackbar(result.message)
         }
     }
 
@@ -291,7 +300,14 @@ fun FinAIApp(
     val currentDestination = navBackStackEntry?.destination
     val showBottomBar = currentDestination?.route in screens.map { it.route }
 
-    val quarterVatUiState = remember(backupState.fiscalSummary, dashboardState.availableYears, backupState.fiscalYear, backupState.fiscalMonthOrQuarter) {
+    val quarterVatUiState = remember(
+        backupState.fiscalSummary,
+        backupState.isFiscalLoading,
+        backupState.fiscalError,
+        dashboardState.availableYears,
+        backupState.fiscalYear,
+        backupState.fiscalMonthOrQuarter
+    ) {
         val summary = backupState.fiscalSummary
         val currentCal = java.util.Calendar.getInstance()
         val year = backupState.fiscalYear.takeIf { it > 0 } ?: currentCal.get(java.util.Calendar.YEAR)
@@ -302,7 +318,9 @@ fun FinAIApp(
                 year = year,
                 quarter = quarter,
                 currency = defaultCurrency,
-                availableYears = dashboardState.availableYears
+                availableYears = dashboardState.availableYears,
+                isLoading = backupState.isFiscalLoading,
+                hasError = backupState.fiscalError
             )
         } else {
             com.gastos.feature.dashboard.QuarterVatUiState(
@@ -322,7 +340,10 @@ fun FinAIApp(
                 totalExcluded = summary.totalExcluded,
                 currency = summary.currency,
                 isQuarterly = summary.period.type.name == "QUARTERLY",
-                availableYears = dashboardState.availableYears
+                availableYears = dashboardState.availableYears,
+                isLoading = backupState.isFiscalLoading,
+                hasError = backupState.fiscalError,
+                expensesWithoutVatInQuarter = summary.excluded[com.gastos.feature.backup.VatExclusion.MISSING_TAX_DATA] ?: 0
             )
         }
     }
@@ -367,15 +388,26 @@ fun FinAIApp(
                 modifier = Modifier.padding(innerPadding)
             ) {
             composable(Routes.WELCOME) {
+                val welcomeRestoreState = when {
+                    backupState.restoreState is com.gastos.feature.backup.BackupRestoreState.Running ->
+                        com.gastos.ui.welcome.WelcomeRestoreState.Restoring
+                    backupState.backupResult?.success == true ->
+                        com.gastos.ui.welcome.WelcomeRestoreState.Success
+                    backupState.backupResult?.success == false ->
+                        com.gastos.ui.welcome.WelcomeRestoreState.Error(backupState.backupResult?.message.orEmpty())
+                    backupState.error != null ->
+                        com.gastos.ui.welcome.WelcomeRestoreState.Error(backupState.error.orEmpty())
+                    else -> com.gastos.ui.welcome.WelcomeRestoreState.Idle
+                }
                 com.gastos.ui.welcome.WelcomeScreen(
                     campaign = attribution?.campaign,
+                    restoreState = welcomeRestoreState,
                     onRegisterFirstExpense = {
                         settingsModel.markOnboardingSeen()
                         navController.popBackStack()
                         navController.navigate("edit_invoice/0") { launchSingleTop = true }
                     },
                     onRestoreBackup = {
-                        settingsModel.markOnboardingSeen()
                         restoreBackupLauncher.launch(arrayOf("*/*"))
                     },
                     onViewSummaryAfterRestore = {
@@ -558,10 +590,11 @@ fun FinAIApp(
                     invoiceId = invoiceId,
                     initialDateMillis = dateMillis,
                     onNavigateBack = { navController.popBackStack() },
-                    onSaved = { provider, total, currency, vatPercent, date ->
+                    onSaved = { savedId, provider, total, currency, vatPercent, date ->
                         if (!settingsState.settings.firstExpenseSavedShown) {
                             settingsModel.markFirstExpenseSavedShown()
                             activeFirstSave = com.gastos.common.design.FirstSaveEvent.FirstExpense(
+                                invoiceId = savedId,
                                 provider = provider,
                                 total = total,
                                 currency = currency,
@@ -628,10 +661,54 @@ fun FinAIApp(
         com.gastos.common.design.SaveResultSheet(
             event = event,
             onExportForAdvisor = { dateMillis -> openExportForDate(dateMillis) },
-            onAddVat = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
+            onAddVat = { id -> navController.navigate("edit_invoice/$id") { launchSingleTop = true } },
             onViewSummary = { navController.navigate(Screen.Dashboard.route) { launchSingleTop = true } },
             onContinueRegistering = {},
             onDismiss = { activeFirstSave = null }
+        )
+    }
+
+    // Diálogo de contraseña para restaurar copia .finai desde Welcome o Inicio
+    backupState.pendingRestore?.let { pending ->
+        AlertDialog(
+            onDismissRequest = {
+                restorePassword = ""
+                backupModel.dismissRestore()
+            },
+            title = { Text("Restaurar copia .finai") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${pending.preview.invoiceCount} gastos · ${pending.preview.incomeCount} ingresos",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = restorePassword,
+                        onValueChange = { restorePassword = it },
+                        label = { Text("Contraseña de la copia") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val pwd = restorePassword
+                        restorePassword = ""
+                        backupModel.restorePendingBackup(context, pwd)
+                    },
+                    enabled = restorePassword.isNotBlank() && !backupState.isRestoring
+                ) { Text("Restaurar") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    restorePassword = ""
+                    backupModel.dismissRestore()
+                }) { Text("Cancelar") }
+            }
         )
     }
 
@@ -640,6 +717,7 @@ fun FinAIApp(
         com.gastos.feature.backup.ExportAdvisorSheet(
             summary = backupState.fiscalSummary,
             isPro = settingsState.isPremium,
+            isFiscalLoading = backupState.isFiscalLoading,
             isExporting = backupState.isExporting,
             errorMessage = backupState.exportResult?.takeIf { !it.success }?.message,
             onExportSummaryPdf = {
@@ -661,6 +739,7 @@ fun FinAIApp(
             onShareOtherReport = {
                 navController.navigate("backup/${com.gastos.feature.backup.DataPage.REPORTS.name}") { launchSingleTop = true }
             },
+            onRetryFiscal = { backupModel.refreshFiscalSummary() },
             onCancelExport = backupModel::cancelReport,
             onDismiss = { showExportSheet = false }
         )

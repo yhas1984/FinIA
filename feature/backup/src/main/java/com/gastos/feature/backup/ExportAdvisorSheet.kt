@@ -30,6 +30,7 @@ enum class AdvisorExportDocument {
 fun ExportAdvisorSheet(
     summary: FiscalSummary?,
     isPro: Boolean,
+    isFiscalLoading: Boolean = false,
     isExporting: Boolean,
     errorMessage: String?,
     onExportSummaryPdf: () -> Unit,
@@ -39,6 +40,7 @@ fun ExportAdvisorSheet(
     onReviewExcluded: () -> Unit,
     onRegisterExpense: () -> Unit,
     onShareOtherReport: () -> Unit,
+    onRetryFiscal: () -> Unit = {},
     onCancelExport: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -74,7 +76,24 @@ fun ExportAdvisorSheet(
                 )
             }
 
-            if (isEmpty) {
+            if (isFiscalLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "Calculando resumen del trimestre…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (summary == null) {
+                Text(
+                    text = "No pudimos calcular el trimestre.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedButton(
+                    onClick = onRetryFiscal,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Reintentar") }
+            } else if (isEmpty) {
                 Text(
                     text = "No hay documentos en este trimestre.",
                     style = MaterialTheme.typography.bodyMedium,

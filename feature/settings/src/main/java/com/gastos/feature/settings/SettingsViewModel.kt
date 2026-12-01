@@ -63,6 +63,7 @@ class SettingsViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+    private var isForeground: Boolean = false
     private val apiKeySession = ApiKeyValidationSession(viewModelScope, aiService::validateApiKey,
         settingsRepository::updateGeminiApiKey) { validating, result ->
         _uiState.update { it.copy(isApiKeyValidating = validating, apiKeyValidation = result) }
@@ -124,10 +125,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             // Refresca el UI con cada cambio de settings...
             settingsRepository.settings.collect { settings ->
+                val isPro = billingManager.isPremium.value
                 _uiState.update {
                     it.copy(
-                        settings = settings.copy(isPro = billingManager.isPremium.value),
-                        isLoading = false
+                        settings = settings.copy(isPro = isPro),
+                        isLoading = false,
+                        showPostExportPaywall = it.showPostExportPaywall ||
+                            (isForeground && settings.pendingPaywall && !settings.paywallShown && !isPro)
                     )
                 }
             }
@@ -279,11 +283,16 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun onAppResumed() {
+        isForeground = true
         billingManager.onAppResumed()
         val state = _uiState.value
         if (state.settings.pendingPaywall && !state.settings.paywallShown && !state.isPremium) {
             _uiState.update { it.copy(showPostExportPaywall = true) }
         }
+    }
+
+    fun onAppPaused() {
+        isForeground = false
     }
 
     fun dismissPostExportPaywall() {
