@@ -15,7 +15,7 @@
     <string name="sign_in_google">Iniciar sesión con Google</string>
     <string name="automatic_drive_backup">Backup automático en Drive</string>
     <string name="automatic_drive_backup_description">Copia cifrada diaria de datos y referencias de Drive, sin fotografías, con cinco versiones recuperables.</string>
-    <string name="unlock_premium_backup">Desbloquear backup Premium</string>
+    <string name="unlock_premium_backup">Desbloquear FinAI Pro</string>
     <string name="connect_google">Conectar Google</string>
     <string name="daily_backup">Copia diaria</string>
     <string name="daily_backup_help">Solo con red y batería suficiente</string>
@@ -68,7 +68,7 @@
     <string name="google_sign_in">Iniciar sesión con Google</string>
     <string name="drive_backup_section">Backup automático en Drive</string>
     <string name="drive_backup_description">Copia cifrada diaria de datos y referencias de Drive, sin fotografías, con cinco versiones recuperables.</string>
-    <string name="unlock_premium_backup_action">Desbloquear backup Premium</string>
+    <string name="unlock_premium_backup_action">Desbloquear FinAI Pro</string>
     <string name="connect_google_action">Conectar Google</string>
     <string name="daily_backup_status">Copia diaria</string>
     <string name="daily_backup_status_help">Solo con red y batería suficiente</string>
@@ -273,6 +273,6 @@
     <string name="fiscal_disclaimer_generic">Resumen informativo a partir de tus documentos. No es una autoliquidación ni sustituye a la declaración oficial de tu país: no aplica regímenes especiales. Comprueba los datos con tu contador antes de presentar.</string>
     <string name="fiscal_export_pdf">Compartir resumen (PDF)</string>
     <string name="fiscal_export_csv">Compartir resumen (CSV)</string>
-    <string name="fiscal_premium_required">El CSV es una función Premium. El PDF de tu trimestre es gratis.</string>
-    <string name="premium_feature_locked">Incluido en Premium</string>
+    <string name="fiscal_premium_required">El CSV es una función Pro. El PDF de tu trimestre es gratis.</string>
+    <string name="premium_feature_locked">Incluido en Pro</string>
 </resources>

@@ -227,4 +227,34 @@ class BackupQuarterAndProGateTest {
         assertEquals(3, summary.excluded[VatExclusion.MISSING_TAX_DATA])
         assertEquals(1, summary.excludedExpenseMissingVat)
     }
+
+    @Test
+    fun `formatExportSummarySubtitle shows total equals included plus excluded`() {
+        val period = VatPeriodCalculator.quarter(2026, 4)
+        val inside = (period.startInclusive + period.endExclusive) / 2
+        val includedExpense = Invoice(
+            id = 1L, fecha = inside, proveedor = "Gestoria", tipo = InvoiceType.GASTO,
+            moneda = "EUR", total = 106.0, baseImponible = 100.0, cuotaIva = 21.0, ivaPercent = 21.0, irpfPercent = 15.0
+        )
+        val ticket = Invoice(
+            id = 2L, fecha = inside, proveedor = "Ticket", tipo = InvoiceType.GASTO,
+            moneda = "EUR", total = 50.0, ivaPercent = null
+        )
+        val foreign = Invoice(
+            id = 3L, fecha = inside, proveedor = "USD", tipo = InvoiceType.GASTO,
+            moneda = "USD", total = 100.0, ivaPercent = 21.0
+        )
+
+        val summaryMixed = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(includedExpense, ticket, foreign), incomes = emptyList()
+        )
+        assertEquals("T4 2026 · 3 documentos (1 incluido · 2 excluidos)", formatExportSummarySubtitle(summaryMixed))
+
+        val summarySingle = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(includedExpense), incomes = emptyList()
+        )
+        assertEquals("T4 2026 · 1 documento", formatExportSummarySubtitle(summarySingle))
+    }
 }

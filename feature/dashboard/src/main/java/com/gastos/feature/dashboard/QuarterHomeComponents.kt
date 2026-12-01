@@ -64,7 +64,7 @@ fun QuarterVatCard(
     onRetry: () -> Unit
 ) {
     val locale = LocalLocale.current.platformLocale
-    val isLargeFont = LocalDensity.current.fontScale >= 1.5f
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
     val totalDocs = state.outputDocuments + state.inputDocuments
     val missingVatCount = state.expensesWithoutVatInQuarter ?: expensesWithoutVatCount
 
@@ -406,7 +406,11 @@ fun VatQualityBanner(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "$excludedCount documentos no incluidos en el cálculo",
+                text = if (excludedCount == 1) {
+                    "1 documento no incluido en el cálculo"
+                } else {
+                    "$excludedCount documentos no incluidos en el cálculo"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.weight(1f)
@@ -450,9 +454,10 @@ fun QuarterPickerSheet(
             )
 
             // Todos los años con datos
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 years.forEach { yr ->
                     FilterChip(
@@ -470,24 +475,50 @@ fun QuarterPickerSheet(
             ) {
                 (1..4).forEach { q ->
                     val isSelected = pickedYear == selectedYear && q == selectedQuarter
-                    FilledTonalButton(
+                    val isCurrent = pickedYear == currentYear && q == currentQuarter
+                    OutlinedButton(
                         onClick = {
                             onSelectQuarter(pickedYear, q)
                             onDismiss()
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp),
+                            .heightIn(min = 52.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        border = BorderStroke(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        ),
                         colors = if (isSelected) {
-                            ButtonDefaults.filledTonalButtonColors(
+                            ButtonDefaults.outlinedButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         } else {
-                            ButtonDefaults.filledTonalButtonColors()
+                            ButtonDefaults.outlinedButtonColors()
                         }
                     ) {
-                        Text("T$q")
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text("T$q")
+                            }
+                            if (isCurrent) {
+                                Text(
+                                    text = "Actual",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -300,6 +300,22 @@ fun FinAIApp(
     val currentDestination = navBackStackEntry?.destination
     val showBottomBar = currentDestination?.route in screens.map { it.route }
 
+    LaunchedEffect(
+        currentDestination?.route,
+        dashboardState.totalFacturas,
+        dashboardState.totalIngresosCount,
+        dashboardState.totalGastosMes,
+        dashboardState.totalIngresosMes,
+        dashboardState.availableYears
+    ) {
+        if (currentDestination?.route?.startsWith("edit_") == true) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+        }
+        if (currentDestination?.route == Screen.Dashboard.route) {
+            backupModel.refreshFiscalSummary()
+        }
+    }
+
     val quarterVatUiState = remember(
         backupState.fiscalSummary,
         backupState.isFiscalLoading,
@@ -681,8 +697,10 @@ fun FinAIApp(
             title = { Text("Restaurar copia .finai") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val expLabel = if (pending.preview.invoiceCount == 1) "1 gasto" else "${pending.preview.invoiceCount} gastos"
+                    val incLabel = if (pending.preview.incomeCount == 1) "1 ingreso" else "${pending.preview.incomeCount} ingresos"
                     Text(
-                        text = "${pending.preview.invoiceCount} gastos · ${pending.preview.incomeCount} ingresos",
+                        text = "$expLabel · $incLabel",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -37,9 +37,9 @@ data class VatPeriod(
     val startInclusive: Long,
     val endExclusive: Long
 ) {
-    /** Etiqueta legible: «1T 2026», «3/2026» o «2026». */
+    /** Etiqueta legible: «T1 2026», «3/2026» o «2026». */
     fun label(): String = when (type) {
-        VatPeriodType.QUARTERLY -> "${quarter ?: 0}T $year"
+        VatPeriodType.QUARTERLY -> "T${quarter ?: 0} $year"
         VatPeriodType.MONTHLY -> "$month/$year"
         VatPeriodType.ANNUAL -> "$year"
     }

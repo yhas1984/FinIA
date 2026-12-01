@@ -85,7 +85,7 @@
     <string name="settings_exchange_rates_loading">Actualizando…</string>
     <string name="settings_exchange_rates_status">%1$d monedas · actualizado %2$s</string>
     <string name="settings_exchange_rates_empty">Sin tasas todavía. Pulsa para descargar.</string>
-    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_title">FinAI Pro</string>
     <string name="settings_premium_chip">Pro</string>
     <string name="settings_premium_enabled">Funciones premium activadas ✓</string>
     <string name="settings_premium_pitch">Automatiza lo que hoy haces a mano: el libro de facturas recibidas con NIF en Google Sheets, tu copia cifrada en Drive y chat con memoria.</string>

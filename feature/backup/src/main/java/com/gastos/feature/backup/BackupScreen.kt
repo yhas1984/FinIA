@@ -640,7 +640,7 @@ fun BackupScreen(
                         Text(
                             text = when {
                                 isAnnual -> "$year"
-                                isQuarterly -> (((selector - 1) / 3) + 1).toString() + "T " + year
+                                isQuarterly -> "T" + (((selector - 1) / 3) + 1) + " " + year
                                 else -> selector.toString().padStart(2, '0') + "/" + year
                             },
                             style = MaterialTheme.typography.titleSmall,
@@ -657,10 +657,6 @@ fun BackupScreen(
                             }
                         }) { Text("›") }
                     }
-                    TextButton(
-                        onClick = onNavigateToRegionalSettings,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
-                    ) { Text(stringResource(R.string.fiscal_change_country_currency)) }
                     if (countryUnverified) {
                         Text(
                             text = stringResource(R.string.fiscal_declaration_period) + ":",

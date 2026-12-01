@@ -48,13 +48,7 @@ fun PremiumScreen(
                 modifier = Modifier.size(48.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.settings_premium_pitch),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             if (uiState.isPremium) {
                 // S09.2 Estado activo: sin párrafo de venta repetido
@@ -150,12 +144,6 @@ fun PremiumScreen(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "Cierra el trimestre y entrégalo a tu gestoría. Pago único.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = price ?: "Consultando precio…",
                             style = MaterialTheme.typography.headlineSmall,

@@ -73,7 +73,7 @@ fun ExportAdvisorSheet(
             )
             if (summary != null) {
                 Text(
-                    text = "${summary.period.label()} · $totalDocs documentos · $excludedCount incidencias",
+                    text = formatExportSummarySubtitle(summary),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -171,7 +171,11 @@ fun ExportAdvisorSheet(
                         ) {
                             Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
                             Text(
-                                text = "$excludedCount documentos no entran en el cálculo.",
+                                text = if (excludedCount == 1) {
+                                    "1 documento no entra en el cálculo."
+                                } else {
+                                    "$excludedCount documentos no entran en el cálculo."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.weight(1f)
@@ -256,6 +260,20 @@ fun ExportAdvisorSheet(
                 Text("Compartir otro informe")
             }
         }
+    }
+}
+
+internal fun formatExportSummarySubtitle(summary: FiscalSummary): String {
+    val included = summary.output.documents + summary.input.documents
+    val excluded = summary.totalExcluded
+    val total = included + excluded
+    val totalLabel = if (total == 1) "1 documento" else "$total documentos"
+    val includedLabel = if (included == 1) "1 incluido" else "$included incluidos"
+    val excludedLabel = if (excluded == 1) "1 excluido" else "$excluded excluidos"
+    return if (excluded > 0) {
+        "${summary.period.label()} · $totalLabel ($includedLabel · $excludedLabel)"
+    } else {
+        "${summary.period.label()} · $totalLabel"
     }
 }
 
