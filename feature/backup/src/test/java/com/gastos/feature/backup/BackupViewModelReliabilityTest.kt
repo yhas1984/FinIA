@@ -33,14 +33,17 @@ class BackupViewModelReliabilityTest {
             val model = BackupViewModel(context,mockk(relaxed=true),cloud,mockk(relaxed=true),preferences,
                 BackupRestoreCoordinator(),export,sync,mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),
                 mockk { every { isPremium } returns MutableStateFlow(false) }, mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true))
-            advanceUntilIdle()
-            model.createCloudBackupNow()
-            advanceUntilIdle()
-            assertTrue(model.uiState.value.backupResult!!.success)
-            assertEquals(123L,model.uiState.value.cloudBackupStatus.lastSuccessAt)
-            assertNotNull(model.uiState.value.cloudListError)
-            assertNull(model.uiState.value.error)
-            verify(exactly=0) { preferences.recordError(any(), any()) }
+            val store = androidx.lifecycle.ViewModelStore().apply { put("vm", model) }
+            try {
+                advanceUntilIdle()
+                model.createCloudBackupNow()
+                advanceUntilIdle()
+                assertTrue(model.uiState.value.backupResult!!.success)
+                assertEquals(123L,model.uiState.value.cloudBackupStatus.lastSuccessAt)
+                assertNotNull(model.uiState.value.cloudListError)
+                assertNull(model.uiState.value.error)
+                verify(exactly=0) { preferences.recordError(any(), any()) }
+            } finally { store.clear() }
         } finally { Dispatchers.resetMain() }
     }
     @Test fun `linked workbook opens immediately and a double tap waits for one remote sync`() = runTest {
@@ -65,22 +68,25 @@ class BackupViewModelReliabilityTest {
             val model = BackupViewModel(mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),prefs,
                 BackupRestoreCoordinator(),export,sync,mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),
                 mockk { every { isPremium } returns MutableStateFlow(false) },mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true))
-            advanceUntilIdle()
-            model.clearSheetsResult()
-            assertEquals("https://docs.google.com/spreadsheets/d/existing-book/edit",model.uiState.value.sheetsUrl)
-            assertTrue(model.uiState.value.hasSheetLink)
-            coVerify(exactly=0) { export.exportToSheets(any(),any(),any(),any(),any()) }
-            coEvery { sync.syncChanges() } coAnswers { kotlinx.coroutines.delay(1_000); 0 }
-            model.exportToSheets()
-            model.exportToSheets()
-            runCurrent()
-            assertTrue(model.uiState.value.isExportingSheets)
-            assertFalse(model.uiState.value.sheetsSynced)
-            advanceUntilIdle()
-            assertFalse(model.uiState.value.isExportingSheets)
-            assertTrue(model.uiState.value.sheetsSynced)
-            coVerify(exactly=1) { sync.syncChanges() }
-            coVerify(exactly=0) { export.exportToSheets(any(),any(),any(),any(),any()) }
+            val store = androidx.lifecycle.ViewModelStore().apply { put("vm", model) }
+            try {
+                advanceUntilIdle()
+                model.clearSheetsResult()
+                assertEquals("https://docs.google.com/spreadsheets/d/existing-book/edit",model.uiState.value.sheetsUrl)
+                assertTrue(model.uiState.value.hasSheetLink)
+                coVerify(exactly=0) { export.exportToSheets(any(),any(),any(),any(),any()) }
+                coEvery { sync.syncChanges() } coAnswers { kotlinx.coroutines.delay(1_000); 0 }
+                model.exportToSheets()
+                model.exportToSheets()
+                runCurrent()
+                assertTrue(model.uiState.value.isExportingSheets)
+                assertFalse(model.uiState.value.sheetsSynced)
+                advanceUntilIdle()
+                assertFalse(model.uiState.value.isExportingSheets)
+                assertTrue(model.uiState.value.sheetsSynced)
+                coVerify(exactly=1) { sync.syncChanges() }
+                coVerify(exactly=0) { export.exportToSheets(any(),any(),any(),any(),any()) }
+            } finally { store.clear() }
         } finally { Dispatchers.resetMain() }
     }
 
