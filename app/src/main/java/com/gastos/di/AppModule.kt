@@ -331,6 +331,11 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
+        com.gastos.local.database.PreMigrationDatabaseBackup.backupIfNeeded(
+            context = context,
+            databaseName = AppDatabase.DATABASE_NAME,
+            targetVersion = AppDatabase.DATABASE_VERSION
+        )
         return Room.databaseBuilder(
             context,
             AppDatabase::class.java,
