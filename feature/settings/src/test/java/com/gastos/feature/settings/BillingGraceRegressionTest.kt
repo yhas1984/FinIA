@@ -16,6 +16,7 @@ class BillingGraceRegressionTest {
     private val values = mutableMapOf<String, Any>()
     private val managers = mutableListOf<BillingManager>()
     private lateinit var context: Context
+    private lateinit var prefs: SharedPreferences
     private lateinit var client: BillingEntitlementClient
     private val ok = mockk<BillingResult> { every { responseCode } returns BillingClient.BillingResponseCode.OK }
 
@@ -27,7 +28,7 @@ class BillingGraceRegressionTest {
         every { editor.putInt(any(), any()) } answers { values[firstArg()] = secondArg<Int>(); editor }
         every { editor.putString(any(), any()) } answers { secondArg<String?>()?.let { values[firstArg()] = it }; editor }
         every { editor.remove(any()) } answers { values.remove(firstArg<String>()); editor }
-        val prefs = mockk<SharedPreferences> {
+        prefs = mockk<SharedPreferences> {
             every { getBoolean(any(), any()) } answers { values[firstArg()] as? Boolean ?: secondArg() }
             every { getLong(any(), any()) } answers { values[firstArg()] as? Long ?: secondArg() }
             every { getInt(any(), any()) } answers { values[firstArg()] as? Int ?: secondArg() }
@@ -68,7 +69,12 @@ class BillingGraceRegressionTest {
     private fun billingTest(block: suspend TestScope.() -> Unit) = runTest(dispatcher) {
         try { block() } finally { stopManagers() }
     }
-    private fun manager() = BillingManager(context, mockk(relaxed=true), client).also { managers += it }
+    private fun manager() = BillingManager(
+        context,
+        mockk(relaxed=true),
+        client,
+        SharedPreferencesBillingPreferences(prefs)
+    ).also { managers += it }
     private fun purchase(token: String) = mockk<Purchase> {
         every { purchaseState } returns Purchase.PurchaseState.PURCHASED
         every { purchaseToken } returns token

@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
+import com.gastos.extension.SafeLog
 import com.gastos.review.ReviewLaunchCoordinator
 import com.gastos.review.ReviewLaunchHandler
 import com.google.android.play.core.review.ReviewManagerFactory
@@ -121,7 +122,7 @@ class MainActivity : ComponentActivity() {
             if (WalletNotificationService.connectedAt > 0L) return
             val component = android.content.ComponentName(this, WalletNotificationService::class.java)
             android.service.notification.NotificationListenerService.requestRebind(component)
-            android.util.Log.i("FinAI", "WalletNotificationService rebind solicitado (captura de pagos viva)")
+            SafeLog.i("FinAI", "WalletNotificationService rebind solicitado (captura de pagos viva)")
         } catch (_: Exception) {
             // Best-effort: nunca debe afectar a la app.
         }

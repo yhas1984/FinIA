@@ -315,7 +315,7 @@ class AIService @Inject constructor(
             // UNA vez para que la corrija (mejor eso que contestar con el periodo equivocado).
             val errores = QuerySpecValidator.validate(responseText, hoy)
             if (errores.isNotEmpty()) {
-                SafeLog.w(TAG, "Consulta inválida (" + errores.joinToString() + "); se pide corrección")
+                SafeLog.d(TAG, "Consulta inválida (" + errores.joinToString() + "); se pide corrección")
                 val corregida = pedirConsulta(query, hoy, errores)
                 if (corregida.isNotBlank() && QuerySpecValidator.validate(corregida, hoy).isEmpty()) {
                     responseText = corregida
