@@ -1233,7 +1233,7 @@ class ChatbotViewModel @Inject constructor(
                         if (periodoDeLaPregunta == null && rangoDelModelo == null && periodoDelModelo == null) {
                             SafeLog.w(TAG, "Periodo no reconocido en la consulta; se usa el mes en curso")
                         } else if (periodo != periodoDelModelo) {
-                            SafeLog.w(TAG, "Periodo resuelto localmente: ${periodoDelModelo ?: "?"} -> $periodo")
+                            SafeLog.d(TAG, "Periodo resuelto localmente: ${periodoDelModelo ?: "?"} -> $periodo")
                         }
                         val categoria = json.optString("categoria", json.optString("category", "")).takeIf { it.isNotEmpty() && it != "null" }
                         val subcategoria = json.optString("subcategoria", json.optString("subcategory", "")).takeIf { it.isNotEmpty() && it != "null" }

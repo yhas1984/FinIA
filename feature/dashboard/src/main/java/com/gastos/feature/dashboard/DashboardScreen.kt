@@ -381,7 +381,8 @@ private fun DashboardWidgetContent(
             },
             onDayClick = onDayClick,
             onPreviousMonth = onPreviousMonth,
-            onNextMonth = onNextMonth
+            onNextMonth = onNextMonth,
+            formatAmount = fmt
         )
         DashboardWidget.WEEKLY_CHART.id -> WeeklyChartWidget(uiState = uiState)
         DashboardWidget.WEEKLY_TOTALS.id -> WeeklyTotalsWidget(uiState = uiState, fmt = fmt)

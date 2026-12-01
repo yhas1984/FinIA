@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -33,8 +34,14 @@ class DataStoreInstallAttributionStore internal constructor(
 
     private val captureMutex = Mutex()
 
+    internal companion object {
+        /** Tope de reintentos entre arranques cuando Play no da una respuesta definitiva. */
+        const val MAX_ATTEMPTS = 3
+    }
+
     private object Keys {
         val CHECKED = booleanPreferencesKey("install_referrer_checked")
+        val ATTEMPTS = intPreferencesKey("install_referrer_attempts")
         val SOURCE = stringPreferencesKey("install_referrer_source")
         val MEDIUM = stringPreferencesKey("install_referrer_medium")
         val CAMPAIGN = stringPreferencesKey("install_referrer_campaign")
@@ -61,8 +68,10 @@ class DataStoreInstallAttributionStore internal constructor(
             }.getOrNull()
 
             dataStore.edit { prefs ->
-                prefs[Keys.CHECKED] = true
                 if (fetched != null) {
+                    // Respuesta definitiva: se cierra el one-shot con el dato.
+                    prefs[Keys.CHECKED] = true
+                    prefs.remove(Keys.ATTEMPTS)
                     fetched.source?.let { prefs[Keys.SOURCE] = it }
                     fetched.medium?.let { prefs[Keys.MEDIUM] = it }
                     prefs[Keys.CAMPAIGN] = fetched.campaign.slug
@@ -71,6 +80,16 @@ class DataStoreInstallAttributionStore internal constructor(
                     prefs[Keys.CLICK_SEC] = fetched.clickTimestampSeconds
                     prefs[Keys.INSTALL_BEGIN_SEC] = fetched.installBeginTimestampSeconds
                     prefs[Keys.IS_FINKIT] = fetched.isFromFinKitEcosystem
+                } else {
+                    // null = timeout, SERVICIO no disponible o error transitorio:
+                    // se reintenta en el siguiente arranque, con un tope para no
+                    // consultar Play en cada apertura para siempre.
+                    val attempts = (prefs[Keys.ATTEMPTS] ?: 0) + 1
+                    prefs[Keys.ATTEMPTS] = attempts
+                    if (attempts >= MAX_ATTEMPTS) {
+                        prefs[Keys.CHECKED] = true
+                        prefs.remove(Keys.ATTEMPTS)
+                    }
                 }
             }
             fetched
