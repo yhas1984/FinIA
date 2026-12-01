@@ -124,7 +124,7 @@ class AutomationIntegrationTest {
             val changed = db.invoiceDao().getInvoiceById(id)!!.toDomain()
             assertEquals(120.0, changed.total, 0.0)
             assertTrue(changed.manualAmountAdjusted)
-            assertEquals(taxes, changed.taxes)
+            assertEquals(listOf(DocumentTax("IVA", 10.0, 109.09, 10.91, TaxTreatment.TAXABLE)), changed.taxes)
             assertEquals(1, db.chatMessageDao().getAllMessages().size)
             assertEquals(1, db.automationDao().records("SYNC").size)
             store.undo("qa-undo", "qa-op")

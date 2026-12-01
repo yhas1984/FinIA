@@ -70,17 +70,24 @@ class AIServiceInvoiceParsingTest {
         json.getJSONArray("productos").getJSONObject(0).remove("iva_percent")
         assertEquals(21.0, evidence(parse(json)).document.lines.single().vatPercent!!, 0.0)
         json.getJSONArray("productos").getJSONObject(0).put("iva_percent", 150)
-        assertTrue(parse(json) is DocumentReadResult.Ready)
-        assertEquals(150.0, evidence(parse(json)).document.lines.single().vatPercent!!, 0.0)
+        val invalidVat = parse(json) as DocumentReadResult.NeedsReview
+        assertTrue(invalidVat.issues.any { it.field == "lines.0.vatPercent" && it.reason == ReviewReason.INVALID })
     }
 
-    @Test fun `missing date and unfamiliar currency do not block or overwrite extracted fields`() {
-        val json = source().put("fecha", "").put("moneda", "XYZ")
-        val result = parse(json) as DocumentReadResult.Ready
-        assertNull(result.evidence.document.date)
-        assertEquals("XYZ", result.evidence.document.currency)
-        assertEquals(121.0, result.evidence.toInvoice("id", "photo", 123L).first.total, 0.0)
-        assertEquals(123L, result.evidence.toInvoice("id", "photo", 123L).first.fecha)
+    @Test fun `missing date does not block while unsupported currency or non-positive total requires review`() {
+        val missingDate = source().put("fecha", "")
+        val dateResult = parse(missingDate) as DocumentReadResult.Ready
+        assertNull(dateResult.evidence.document.date)
+
+        val badCurrency = source().put("moneda", "XYZ")
+        val currencyResult = parse(badCurrency) as DocumentReadResult.NeedsReview
+        assertEquals("XYZ", currencyResult.evidence.document.currency)
+        assertTrue(currencyResult.issues.any { it.field == "currency" && it.reason == ReviewReason.INVALID })
+
+        for (badTotal in listOf(0, -5)) {
+            val badTotalResult = parse(source().put("total", badTotal)) as DocumentReadResult.NeedsReview
+            assertTrue(badTotalResult.issues.any { it.field == "total" && it.reason == ReviewReason.INVALID })
+        }
     }
 
     @Test fun `missing or malformed product rows are never omitted`() {

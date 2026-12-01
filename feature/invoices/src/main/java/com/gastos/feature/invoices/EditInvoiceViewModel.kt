@@ -159,7 +159,18 @@ data class EditInvoiceForm(
             val neto: Double = if (totalCarriesWithholding) total else total - withheld
             return FiscalBreakdown(total, DocumentTaxes.singleRate(parsed), irpf, result.base, result.charges, withheld, neto)
         }
-        val withholdingDeducted: Boolean = withheldAmountRead != null
+        val manualIrpfNet: Boolean = withheldAmountRead == null && irpf > 0.0 && when {
+            enteredBase != null && enteredCuota != null ->
+                abs(enteredBase + enteredCuota - enteredBase * irpf / 100.0 - total) <= FISCAL_TOLERANCE
+            enteredBase != null && iva != null ->
+                abs(enteredBase * (1.0 + iva / 100.0 - irpf / 100.0) - total) <= FISCAL_TOLERANCE
+            enteredCuota != null && iva != null && iva > 0.0 -> {
+                val inferredBase = enteredCuota * 100.0 / iva
+                abs(inferredBase + enteredCuota - inferredBase * irpf / 100.0 - total) <= FISCAL_TOLERANCE
+            }
+            else -> false
+        }
+        val withholdingDeducted: Boolean = withheldAmountRead != null || manualIrpfNet
         val base: Double? = enteredBase ?: iva?.let { total / (1.0 + it / 100.0 - if (withholdingDeducted) irpf / 100.0 else 0.0) }
         if (base != null && !base.isFinite()) return null
         val irpfAmount: Double = if (withholdingDeducted && withheldRateRead == irpf) withheldAmountRead!! else (base?.times(irpf / 100.0) ?: 0.0)
@@ -340,7 +351,13 @@ class EditInvoiceViewModel @Inject constructor(
     fun updateProveedor(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(proveedor = value) } }
     fun updateFecha(value: Long) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(fecha = value) } }
     fun updateMoneda(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(moneda = value) } }
-    fun updateTotal(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(total = value) } }
+    fun updateTotal(value: String) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update { current ->
+            if (value == current.total || current.taxes.isNotEmpty()) current.copy(total = value)
+            else current.copy(total = value, baseImponible = "", cuotaIva = "", manualAmountAdjusted = false)
+        }
+    }
     fun updateNumeroFactura(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(numeroFactura = value) } }
     fun updateBaseImponible(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(baseImponible = value, manualAmountAdjusted = false) } }
     fun updateCuotaIva(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(cuotaIva = value, manualAmountAdjusted = false) } }
@@ -417,7 +434,8 @@ class EditInvoiceViewModel @Inject constructor(
             }
             val enteredBase = LocalizedNumbers.parse(form.baseImponible, locale)
             val enteredCuota = LocalizedNumbers.parse(form.cuotaIva, locale)
-            val withholding = if (form.withheldAmountRead != null) fiscal.irpfAmount else 0.0
+            val totalCarriesManualIrpf = fiscal.irpfAmount > 0.0 && abs(fiscal.totalNeto - fiscal.total) <= FISCAL_TOLERANCE
+            val withholding = if (form.withheldAmountRead != null || totalCarriesManualIrpf) fiscal.irpfAmount else 0.0
             val parsedTaxes: List<DocumentTax> = TaxFormRow.parseAll(form.taxes, locale, form.moneda) ?: emptyList()
             // Una única fila sin cuota con la base vacía (el usuario acaba de cambiar el
             // tratamiento) se guarda con la base del documento. Con la base vieja —100 en un
@@ -469,7 +487,8 @@ class EditInvoiceViewModel @Inject constructor(
                 // Una factura antigua sin base guardada conserva base null si el campo sigue vacío;
                 // en ese caso tampoco se inventa un importe de retención: al reabrir se recalcula
                 // desde el porcentaje, que sí queda persistido.
-                val storesBase: Boolean = !(form.taxes.isEmpty() && original != null && form.baseImponible.isBlank())
+                val totalChanged: Boolean = original != null && kotlin.math.abs(original.total - fiscal.total) > 0.005
+                val storesBase: Boolean = totalChanged || !(form.taxes.isEmpty() && original != null && form.baseImponible.isBlank())
                 val invoice = Invoice(
                     categoryId = original?.categoryId, subcategoryId = original?.subcategoryId,
                     sourceMimeType = original?.sourceMimeType, sourceName = original?.sourceName,
@@ -513,7 +532,7 @@ class EditInvoiceViewModel @Inject constructor(
                     } else {
                         fiscal.baseImponible
                     },
-                    cuotaIva = if (form.taxes.isEmpty() && original != null && form.cuotaIva.isBlank()) {
+                    cuotaIva = if (!totalChanged && form.taxes.isEmpty() && original != null && form.cuotaIva.isBlank()) {
                         null
                     } else {
                         fiscal.ivaAmount

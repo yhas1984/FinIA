@@ -115,24 +115,15 @@ class FinancialReportWriterLedgerTest {
             assertTrue(lines.first().endsWith("\"dato_fiscal\""))
             assertTrue(lines.all { it.split(';').size == 20 })
 
-            // 3 de la mixta + 1 calculada + 1 documentada + 1 calculada desde una entrada incompleta.
-            assertEquals(7, lines.size) // cabecera + 6 filas
+            // 3 de la mixta + 1 documentada; sin desglose (200, 201, 205) e incoherente (202) se excluyen.
+            assertEquals(5, lines.size) // cabecera + 4 filas
             assertEquals(3, lines.count { it.contains("145") })
-            assertEquals(1, lines.count { it.contains("200") })
+            assertEquals(0, lines.count { it.contains("200") })
             assertEquals(1, lines.count { it.contains("203") })
-            assertEquals(1, lines.count { it.contains("205") })
+            assertEquals(0, lines.count { it.contains("205") })
             assertTrue(lines.none { it.contains("204") })
             assertTrue(lines.none { it.contains("Filtros") })
             assertTrue(lines.none { it.contains("Total Gastos") })
-
-            val calculatedLine = lines.single { it.contains("200") }
-            assertTrue(calculatedLine.endsWith("\"calculado\""))
-            assertTrue(calculatedLine.contains("\"100,00\""))
-            assertTrue(calculatedLine.contains("\"21,00\""))
-
-            val incompleteLine = lines.single { it.contains("205") }
-            assertTrue(incompleteLine.endsWith("\"calculado\""))
-            assertTrue(incompleteLine.contains("\"100,00\""))
 
             val mixedLines = lines.filter { it.contains("145") }
             assertTrue(mixedLines.all { it.endsWith("\"documento\"") })
@@ -140,12 +131,64 @@ class FinancialReportWriterLedgerTest {
             assertTrue(mixedLines.any { it.contains("\"10,00\"") })
             assertTrue(mixedLines.any { it.contains("\"4,00\"") })
 
-            assertEquals(4, result.stats.includedInvoices)
-            assertEquals(2, result.stats.excludedInvoices)
-            assertEquals(listOf(201L, 202L), result.stats.excludedIds)
+            assertEquals(2, result.stats.includedInvoices)
+            assertEquals(4, result.stats.excludedInvoices)
+            assertEquals(listOf(200L, 201L, 202L, 205L), result.stats.excludedIds)
             assertEquals(4, result.stats.documentRows)
-            assertEquals(2, result.stats.calculatedRows)
-            assertEquals(2, result.stats.calculatedInvoices)
+            assertEquals(0, result.stats.calculatedRows)
+            assertEquals(0, result.stats.calculatedInvoices)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `libro incluye factura con retencion IRPF y total neto y no inventa base si falta desglose`() = runTest {
+        val root = Files.createTempDirectory("finai-ledger-irpf").toFile()
+        try {
+            val netWithholding = invoice(id = 301, total = 106.0, base = 100.0, quota = 21.0, rate = 21.0)
+                .copy(irpfPercent = 15.0)
+            val missingBreakdownWithIrpf = invoice(id = 302, total = 106.0, base = null, quota = null, rate = 21.0)
+                .copy(irpfPercent = 15.0)
+            val filter = ReportFilter(
+                startInclusive = LocalDate.of(2026, 10, 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                endExclusive = LocalDate.of(2027, 1, 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            )
+            val result = writer(root, listOf(netWithholding, missingBreakdownWithIrpf)).generateLedger(filter) {}
+            val lines = result.file.readText().removePrefix("\uFEFF").lines().filter { it.isNotBlank() }
+            assertEquals(2, lines.size)
+            assertTrue(lines[1].contains("301"))
+            assertTrue(lines[1].contains("\"100,00\""))
+            assertTrue(lines[1].contains("\"21,00\""))
+            assertEquals(listOf(302L), result.stats.excludedIds)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `csv libro y resumen de iva coinciden cuando un gasto tiene base y cuota nulas`() = runTest {
+        val root = Files.createTempDirectory("finai-csv-vat").toFile()
+        try {
+            val documented = invoice(id = 401, total = 121.0, base = 100.0, quota = 21.0, rate = 21.0)
+            val editedNullBreakdown = invoice(id = 402, total = 242.0, base = null, quota = null, rate = 21.0)
+            val start = LocalDate.of(2026, 10, 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val end = LocalDate.of(2027, 1, 1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val filter = ReportFilter(startInclusive = start, endExclusive = end)
+            val ledger = writer(root, listOf(documented, editedNullBreakdown)).generateLedger(filter) {}
+            val period = VatPeriodCalculator.quarter(2026, 4, java.util.TimeZone.getDefault())
+            val summary = VatSummaryCalculator.summary(
+                period = period, currency = "EUR",
+                invoices = listOf(documented, editedNullBreakdown),
+                incomes = emptyList()
+            )
+            assertEquals(1, ledger.stats.includedInvoices)
+            assertEquals(listOf(402L), ledger.stats.excludedIds)
+            assertEquals(1, summary.input.documents)
+            assertEquals(java.math.BigDecimal("100.00"), summary.input.base)
+            assertEquals(java.math.BigDecimal("21.00"), summary.input.quota)
+            assertEquals(java.math.BigDecimal("-21.00"), summary.result)
+            assertEquals(1, summary.excluded[VatExclusion.MISSING_TAX_DATA])
         } finally {
             root.deleteRecursively()
         }

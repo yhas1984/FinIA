@@ -2,6 +2,7 @@
 <resources>
     <string name="capture_processing">Leyendo documento…</string>
     <string name="capture_amount_unreadable">No se ha podido leer el importe. Vuelve a intentar la lectura con una foto más clara.</string>
+    <string name="capture_validation_blocked">El documento tiene datos inválidos (importe ≤ 0, IVA &gt; 100 % o moneda no soportada). Revisa o reintenta la lectura.</string>
     <string name="capture_read_failed">No se pudo leer el documento</string>
     <string name="capture_retry_explanation">La fotografía está guardada. Puedes reintentar ahora o volver más tarde.</string>
     <string name="capture_retry">Reintentar lectura</string>

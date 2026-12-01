@@ -379,4 +379,84 @@ class FiscalSummaryTest {
         assertEquals(BigDecimal.ZERO.setScale(2), summary.result)
         assertTrue(summary.output.lines.isEmpty())
     }
+
+    @Test
+    fun `ingresos manuales con iva 21 y 0 entran en el resumen y el exento queda fuera`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val manual21 = Income(
+            fecha = date(2026, 1, 15), concepto = "Consultoría", monto = 121.0,
+            moneda = "EUR", ivaPercent = 21.0, taxes = emptyList()
+        )
+        val manual0 = Income(
+            fecha = date(2026, 1, 20), concepto = "Formación 0%", monto = 500.0,
+            moneda = "EUR", ivaPercent = 0.0, taxes = emptyList()
+        )
+        val exempt = Income(
+            fecha = date(2026, 1, 25), concepto = "Exento", monto = 300.0,
+            moneda = "EUR", ivaPercent = 0.0,
+            taxes = listOf(tax(0.0, 300.0, 0.0, TaxTreatment.EXEMPT))
+        )
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR", invoices = emptyList(),
+            incomes = listOf(manual21, manual0, exempt), fiscalConfig = esConfig
+        )
+        assertEquals(2, summary.output.documents)
+        assertEquals(BigDecimal("600.00"), summary.output.base)
+        assertEquals(BigDecimal("21.00"), summary.output.quota)
+        assertEquals(1, summary.excluded[VatExclusion.EXEMPT])
+    }
+
+    @Test
+    fun `retencion irpf manual en factura e ingreso llega al resumen sin doble conteo`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val manualExpense = expense(date(2026, 1, 10), 100.0, 21.0).copy(irpfPercent = 15.0)
+        val manualIncome = Income(
+            fecha = date(2026, 1, 15), concepto = "Proyecto", monto = 121.0,
+            moneda = "EUR", ivaPercent = 21.0, irpfPercent = 15.0, taxes = emptyList()
+        )
+        val withExplicitWithholding = income(
+            date(2026, 1, 20), 1050.0,
+            listOf(
+                tax(21.0, 1000.0, 210.0),
+                DocumentTax(name = "IRPF", rate = 15.0, base = 1000.0, amount = 150.0,
+                    treatment = TaxTreatment.TAXABLE, effect = TaxEffect.WITHHOLDING)
+            )
+        ).copy(irpfPercent = 15.0)
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(manualExpense),
+            incomes = listOf(manualIncome, withExplicitWithholding),
+            fiscalConfig = esConfig
+        )
+        assertEquals(BigDecimal("15.00"), summary.irpfPaid)
+        assertEquals(BigDecimal("165.00"), summary.irpfWithheld)
+    }
+
+    @Test
+    fun `impuesto con importe sin tipo o cuota nula excluye el documento en vez de sumar parcial`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val missingRateRow = Invoice(
+            fecha = date(2026, 1, 10), proveedor = "A", tipo = InvoiceType.GASTO, total = 142.0,
+            taxes = listOf(
+                tax(21.0, 100.0, 21.0),
+                DocumentTax(name = "IVA", rate = null, base = null, amount = 21.0, treatment = TaxTreatment.TAXABLE)
+            )
+        )
+        val missingAmountRow = Invoice(
+            fecha = date(2026, 1, 12), proveedor = "B", tipo = InvoiceType.GASTO, total = 121.0,
+            taxes = listOf(
+                tax(21.0, 100.0, 21.0),
+                DocumentTax(name = "IVA", rate = 10.0, base = 50.0, amount = null, treatment = TaxTreatment.TAXABLE)
+            )
+        )
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(missingRateRow, missingAmountRow),
+            incomes = emptyList(), fiscalConfig = esConfig
+        )
+        assertEquals(0, summary.input.documents)
+        assertEquals(BigDecimal("0.00"), summary.input.quota)
+        assertEquals(1, summary.excluded[VatExclusion.MISSING_RATE])
+        assertEquals(1, summary.excluded[VatExclusion.MISSING_TAX_DATA])
+    }
 }
