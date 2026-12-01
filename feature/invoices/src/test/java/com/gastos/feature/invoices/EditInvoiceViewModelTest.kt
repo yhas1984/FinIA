@@ -452,4 +452,53 @@ class EditInvoiceViewModelTest {
         assertEquals(200.0, captured.captured.baseImponible ?: 0.0, 0.001)
         assertEquals(42.0, captured.captured.cuotaIva ?: 0.0, 0.001)
     }
+
+    @Test
+    fun `guardar factura manual con retencion IRPF y total neto 106 permite guardar y persiste desglose`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val captured = slot<Invoice>()
+        coEvery { repo.insertInvoice(capture(captured)) } returns 77L
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { products.getProductsByInvoiceId(77L) } returns flowOf(emptyList())
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Proveedor IRPF Neto")
+        vm.updateTotal("106")
+        vm.updateIvaPercent("21")
+        vm.updateIrpfPercent("15")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        assertEquals(com.gastos.common.SaveState.Success, vm.uiState.value.saveState)
+        val saved = captured.captured
+        assertEquals(106.0, saved.total, 0.001)
+        assertEquals(100.0, saved.baseImponible ?: 0.0, 0.001)
+        assertEquals(21.0, saved.cuotaIva ?: 0.0, 0.001)
+        assertEquals(15.0, saved.irpfPercent, 0.001)
+        assertEquals(15.0, saved.evidence?.document?.withholdingAmount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `guardar factura manual con IRPF y total inconsistente sigue rechazandose`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Proveedor Invalido")
+        vm.updateTotal("999")
+        vm.updateIvaPercent("21")
+        vm.updateIrpfPercent("15")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.saveState is com.gastos.common.SaveState.Error)
+    }
 }
