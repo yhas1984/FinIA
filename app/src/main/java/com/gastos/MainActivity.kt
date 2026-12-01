@@ -19,8 +19,16 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gastos.domain.attribution.InstallAttributionStore
+import com.gastos.domain.attribution.InstallReferrerGateway
+import com.gastos.domain.review.InAppReviewTracker
+import com.gastos.review.ReviewLaunchCoordinator
+import com.gastos.review.ReviewLaunchHandler
+import com.google.android.play.core.review.ReviewManagerFactory
+import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -49,7 +57,23 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var installAttributionStore: InstallAttributionStore
+    @Inject lateinit var installReferrerGateway: InstallReferrerGateway
+    @Inject lateinit var inAppReviewTracker: InAppReviewTracker
+
     private var importedDocument by mutableStateOf<android.net.Uri?>(null)
+
+    /**
+     * Guard de proceso (compartido entre recreaciones de la activity) para no lanzar la review dos
+     * veces al rotar antes de que se escriba `markReviewAsked()`. Se libera solo si la petición falla.
+     */
+    private val reviewLaunchCoordinator = ReviewLaunchCoordinator.process
+
+    /**
+     * Cablea el `Task` de `launchReviewFlow` al guard: solo marca la reseña como pedida si el
+     * `Task` termina con éxito (el fallo puede ser asíncrono); si falla, libera el guard.
+     */
+    private val reviewLaunchHandler = ReviewLaunchHandler(reviewLaunchCoordinator)
     private fun receiveDocument(intent: android.content.Intent?) {
         if (intent?.action == android.content.Intent.ACTION_SEND && (intent.type == "application/pdf" || intent.type?.startsWith("image/") == true)) {
             @Suppress("DEPRECATION")
@@ -103,8 +127,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun launchInAppReviewIfEligible() {
+        if (!reviewLaunchCoordinator.tryAcquire()) return
+        val manager = runCatching { ReviewManagerFactory.create(this) }.getOrNull()
+        if (manager == null) {
+            reviewLaunchCoordinator.release()
+            return
+        }
+        runCatching {
+            manager.requestReviewFlow().addOnCompleteListener { request ->
+                if (!request.isSuccessful) {
+                    reviewLaunchCoordinator.release()
+                    return@addOnCompleteListener
+                }
+                reviewLaunchHandler.launch(
+                    launchAction = { manager.launchReviewFlow(this@MainActivity, request.result) },
+                    onMarkAsked = {
+                        lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
+                    }
+                )
+            }
+        }.onFailure {
+            reviewLaunchCoordinator.release()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
+        }
         requestNotificationPermissionOnce()
         if (savedInstanceState == null) receiveDocument(intent)
         else importedDocument = savedInstanceState.getString("pending_document")?.let(android.net.Uri::parse)
@@ -112,7 +164,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel()
             val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+            val isReviewEligible by inAppReviewTracker.isEligibleForReview.collectAsStateWithLifecycle(initialValue = false)
             val lifecycleOwner = LocalLifecycleOwner.current
+
+            LaunchedEffect(isReviewEligible) {
+                if (isReviewEligible) {
+                    launchInAppReviewIfEligible()
+                }
+            }
 
             DisposableEffect(lifecycleOwner, settingsViewModel) {
                 val observer = LifecycleEventObserver { _, event ->

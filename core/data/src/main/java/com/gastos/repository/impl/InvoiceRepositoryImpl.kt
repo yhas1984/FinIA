@@ -13,6 +13,8 @@ import com.gastos.domain.model.Product
 import com.gastos.repository.InvoiceRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import com.gastos.domain.review.InAppReviewTracker
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,8 +22,15 @@ import javax.inject.Singleton
 class InvoiceRepositoryImpl @Inject constructor(
     private val invoiceDao: InvoiceDao,
     private val productDao: ProductDao,
-    private val database: AppDatabase
+    private val database: AppDatabase,
+    private val reviewTracker: InAppReviewTracker?
 ) : InvoiceRepository {
+
+    constructor(
+        invoiceDao: InvoiceDao,
+        productDao: ProductDao,
+        database: AppDatabase
+    ) : this(invoiceDao, productDao, database, null)
 
     override fun observeListEntries(): Flow<List<com.gastos.domain.model.MovementListEntry>> =
         invoiceDao.observeListEntries(InvoiceType.GASTO).map { rows -> rows.map { it.toListEntry(income = false) } }
@@ -44,17 +53,20 @@ class InvoiceRepositoryImpl @Inject constructor(
     override suspend fun insertInvoice(invoice: Invoice): Long =
         insertInvoiceWithProducts(invoice, emptyList())
 
-    override suspend fun insertInvoiceWithProducts(invoice: Invoice, products: List<Product>): Long =
-        database.withTransaction {
+    override suspend fun insertInvoiceWithProducts(invoice: Invoice, products: List<Product>): Long {
+        val invoiceId = database.withTransaction {
             DocumentGuard(database).check(invoice.documentIdentity())
-            val invoiceId = invoiceDao.insertInvoice(
+            val id = invoiceDao.insertInvoice(
                 com.gastos.storage.CategoryCatalog(database).assign(invoice).toEntity().copy(updatedAt = System.currentTimeMillis())
             )
             if (products.isNotEmpty()) {
-                productDao.insertProducts(products.map { it.copy(invoiceId = invoiceId).toEntity() })
+                productDao.insertProducts(products.map { it.copy(invoiceId = id).toEntity() })
             }
-            invoiceId
+            id
         }
+        runCatching { reviewTracker?.recordEntryCreated(LocalDate.now().toEpochDay()) }
+        return invoiceId
+    }
 
     override suspend fun updateInvoice(invoice: Invoice) {
         database.withTransaction {
