@@ -22,8 +22,10 @@ class OnboardingConfigTest {
     }
 
     @Test
-    fun `defaults keep account optional and movements local`() {
-        assertTrue(OnboardingConfig.ACCOUNT_OPTIONAL)
+    fun `defaults keep account required but not enforced during phase A`() {
+        assertTrue(OnboardingConfig.ACCOUNT_REQUIRED)
+        assertFalse(OnboardingConfig.ACCOUNT_ENFORCEMENT_ACTIVE)
+        assertFalse(OnboardingConfig.isAccountGateActive())
         assertTrue(OnboardingConfig.MOVEMENTS_LOCAL_ONLY)
         assertTrue(OnboardingConfig.DELETE_ACCOUNT_INCLUDES_LOCAL_DATA_OPTION)
         assertFalse(OnboardingConfig.DELETE_LOCAL_DATA_CHECKED_BY_DEFAULT)

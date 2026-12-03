@@ -79,7 +79,7 @@ fun ProfileModeSelectionScreen(
                         text = if (selected == null) {
                             "Sin selección. Elige Particular o Autónomo."
                         } else {
-                            "Sin cuenta. Tus movimientos se quedan en este móvil."
+                            "La cuenta será obligatoria cuando el registro esté disponible."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -96,7 +96,7 @@ fun ProfileModeSelectionScreen(
                             text = if (selected == null) {
                                 "Elige un perfil para continuar"
                             } else {
-                                "Continuar sin cuenta"
+                                "Continuar"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )

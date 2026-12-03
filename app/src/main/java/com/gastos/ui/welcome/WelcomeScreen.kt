@@ -47,7 +47,7 @@ fun welcomeCopyFor(campaign: FinKitCampaign?): WelcomeCampaignCopy = when (campa
     )
     else -> WelcomeCampaignCopy(
         title = "Gastos, IVA e IRPF en tu móvil.",
-        subtitle = "Sin cuenta y sin conexión para registrar. Registra en segundos y exporta cuando lo necesites.",
+        subtitle = "Registro sin conexión: apunta en segundos y exporta cuando lo necesites.",
         contextLabel = "Registro offline"
     )
 }
@@ -97,7 +97,7 @@ fun WelcomeScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Sin cuenta · Registro sin conexión",
+                    text = "Registro sin conexión",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
