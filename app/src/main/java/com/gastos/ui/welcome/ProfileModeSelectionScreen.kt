@@ -55,8 +55,7 @@ import com.gastos.domain.onboarding.OnboardingConfig
 fun ProfileModeSelectionScreen(
     onSelectMode: (UserProfileMode) -> Unit,
     onRestoreBackup: () -> Unit = {},
-    campaign: String? = null,
-    onAccountRequired: (UserProfileMode) -> Unit = {}
+    campaign: String? = null
 ) {
     var selected by rememberSaveable { mutableStateOf<UserProfileMode?>(null) }
     var userTouchedSelection by rememberSaveable { mutableStateOf(false) }
@@ -86,21 +85,13 @@ fun ProfileModeSelectionScreen(
                         text = if (selected == null) {
                             "Sin selección. Elige Particular o Autónomo."
                         } else {
-                            "La cuenta será obligatoria cuando el registro esté disponible."
+                            "Sin cuenta. Tus movimientos se quedan en este móvil."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Button(
-                        onClick = {
-                            selected?.let { mode ->
-                                when (OnboardingConfig.nextStep(profileSelected = true, hasAccount = false)) {
-                                    OnboardingConfig.NextStep.HOME -> onSelectMode(mode)
-                                    OnboardingConfig.NextStep.REGISTER -> onAccountRequired(mode)
-                                    OnboardingConfig.NextStep.PROFILE -> Unit
-                                }
-                            }
-                        },
+                        onClick = { selected?.let(onSelectMode) },
                         enabled = selected != null,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -111,7 +102,7 @@ fun ProfileModeSelectionScreen(
                             text = if (selected == null) {
                                 "Elige un perfil para continuar"
                             } else {
-                                "Continuar"
+                                "Continuar sin cuenta"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )

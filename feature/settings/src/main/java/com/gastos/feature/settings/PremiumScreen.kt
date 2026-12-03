@@ -198,8 +198,14 @@ fun PremiumScreen(
 
                 Button(
                     onClick = {
-                        (context as? android.app.Activity)?.let { activity ->
-                            viewModel.purchasePremium(activity)
+                        if (com.gastos.domain.onboarding.OnboardingConfig.requiresAccountForPremium()) {
+                            // TODO(Fase B): con auth real, abrir el registro y volver a esta compra
+                            // cuando OnboardingConfig.premiumNextStep(...) == REGISTER. Solo Premium
+                            // pedirá cuenta; el uso gratuito seguirá sin ella.
+                        } else {
+                            (context as? android.app.Activity)?.let { activity ->
+                                viewModel.purchasePremium(activity)
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),

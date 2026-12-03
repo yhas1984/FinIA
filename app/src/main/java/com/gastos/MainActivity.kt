@@ -250,7 +250,6 @@ fun FinAIApp(
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var showAccountGateInfo by remember { mutableStateOf(false) }
     var restorePassword by remember { mutableStateOf("") }
 
     val restoreBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -419,27 +418,8 @@ fun FinAIApp(
                 settingsModel.markOnboardingSeen()
             },
             onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
-            campaign = campaign,
-            onAccountRequired = { showAccountGateInfo = true }
+            campaign = campaign
         )
-        if (showAccountGateInfo) {
-            AlertDialog(
-                onDismissRequest = { showAccountGateInfo = false },
-                title = { Text("Cuenta obligatoria") },
-                text = {
-                    Text(
-                        "El registro con cuenta es obligatorio para usar FinAI, pero todavía no está " +
-                            "disponible. Podrás crearla aquí mismo en la próxima actualización."
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = { showAccountGateInfo = false },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text("Entendido") }
-                }
-            )
-        }
     } else {
     Scaffold(
         modifier = Modifier.fillMaxSize(),

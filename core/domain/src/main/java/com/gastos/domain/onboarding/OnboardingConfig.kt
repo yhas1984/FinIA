@@ -2,28 +2,24 @@ package com.gastos.domain.onboarding
 
 /**
  * Valores por defecto del onboarding/cuenta (spec v4.1, plan de fases y decisión del usuario
- * del 4-dic-2026: registro obligatorio).
+ * del 4-dic-2026: uso gratuito sin cuenta; cuenta obligatoria solo para Premium).
  *
  * Único punto de configuración para cambiar el comportamiento sin tocar pantallas.
- * Fase A (UI sin backend) usa estos valores; Fase B (Firebase Auth) los reutiliza tal cual.
  */
 object OnboardingConfig {
 
-    /** Siguiente paso del embudo de entrada; lo consume un único punto de decisión. */
-    enum class NextStep { PROFILE, REGISTER, HOME }
+    /** El uso gratuito vuelve a ser sin cuenta: no se pide cuenta al arrancar ni al registrar. */
+    const val ACCOUNT_REQUIRED_FOR_FREE_USE: Boolean = false
+
+    /** Premium sí exigirá cuenta cuando exista auth real (Fase B). */
+    const val ACCOUNT_REQUIRED_FOR_PREMIUM: Boolean = true
 
     /**
-     * Decisión de producto: la cuenta será obligatoria cuando exista el registro real.
-     * En Fase A no hay auth todavía, así que la puerta permanece preparada pero no activa.
+     * Interruptor de aplicación del gate de Premium. Se pondrá a `true` en Fase B, cuando
+     * Google y correo/contraseña funcionen. Mientras sea `false`, comprar/activar Pro no pide
+     * cuenta y nadie se queda atrapado en una pantalla de registro que aún no existe.
      */
-    const val ACCOUNT_REQUIRED: Boolean = true
-
-    /**
-     * Interruptor de aplicación del bloqueo. Se pondrá a `true` en Fase B, cuando Google y
-     * correo/contraseña funcionen. Mientras sea `false`, nadie puede quedarse atrapado en una
-     * pantalla de registro que aún no existe.
-     */
-    const val ACCOUNT_ENFORCEMENT_ACTIVE: Boolean = false
+    const val PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE: Boolean = false
 
     /** Los movimientos económicos viven solo en Room; la cuenta guardará perfil y compra. */
     const val MOVEMENTS_LOCAL_ONLY: Boolean = true
@@ -49,22 +45,25 @@ object OnboardingConfig {
         return slug in AUTONOMO_PRESELECT_CAMPAIGNS
     }
 
-    /** El bloqueo por cuenta solo se aplica cuando el registro real está disponible (Fase B). */
-    fun isAccountGateActive(): Boolean = ACCOUNT_REQUIRED && ACCOUNT_ENFORCEMENT_ACTIVE
+    /** Pasos de la compra/activación de Premium; el registro solo se exige en Fase B. */
+    enum class PremiumStep { PURCHASE, REGISTER, ACTIVATE }
 
     /**
-     * Decisión única de entrada a la app. En Fase A ([enforcementActive] = false) el selector
-     * entra directamente al Inicio; en Fase B, sin cuenta, devuelve [NextStep.REGISTER].
-     * Permite probar el gate sin Compose ni auth real.
+     * Gate único de Premium. En Fase A ([enforcementActive] = false) comprar y activar no piden
+     * cuenta; en Fase B, con Premium pero sin sesión, devuelve [PremiumStep.REGISTER].
      */
-    fun nextStep(
-        profileSelected: Boolean,
+    fun premiumNextStep(
+        hasPremium: Boolean,
         hasAccount: Boolean,
-        accountRequired: Boolean = ACCOUNT_REQUIRED,
-        enforcementActive: Boolean = ACCOUNT_ENFORCEMENT_ACTIVE
-    ): NextStep = when {
-        !profileSelected -> NextStep.PROFILE
-        accountRequired && enforcementActive && !hasAccount -> NextStep.REGISTER
-        else -> NextStep.HOME
+        accountRequiredForPremium: Boolean = ACCOUNT_REQUIRED_FOR_PREMIUM,
+        enforcementActive: Boolean = PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE
+    ): PremiumStep = when {
+        !hasPremium -> PremiumStep.PURCHASE
+        accountRequiredForPremium && enforcementActive && !hasAccount -> PremiumStep.REGISTER
+        else -> PremiumStep.ACTIVATE
     }
+
+    /** ¿Hay que pedir cuenta antes de comprar/activar Pro ahora mismo? (Fase A: no). */
+    fun requiresAccountForPremium(): Boolean =
+        ACCOUNT_REQUIRED_FOR_PREMIUM && PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE
 }

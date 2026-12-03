@@ -1,5 +1,6 @@
 package com.gastos.domain.onboarding
 
+import com.gastos.domain.attribution.FinKitCampaign
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,10 +24,17 @@ class OnboardingConfigTest {
     }
 
     @Test
-    fun `defaults keep account required but not enforced during phase A`() {
-        assertTrue(OnboardingConfig.ACCOUNT_REQUIRED)
-        assertFalse(OnboardingConfig.ACCOUNT_ENFORCEMENT_ACTIVE)
-        assertFalse(OnboardingConfig.isAccountGateActive())
+    fun `attribution slug from install referrer drives preselection`() {
+        assertTrue(OnboardingConfig.shouldPreselectAutonomo(FinKitCampaign.IVA.slug))
+        assertFalse(OnboardingConfig.shouldPreselectAutonomo(FinKitCampaign.HIPOTECA.slug))
+    }
+
+    @Test
+    fun `free use never requires account and phase A premium gate is inactive`() {
+        assertFalse(OnboardingConfig.ACCOUNT_REQUIRED_FOR_FREE_USE)
+        assertTrue(OnboardingConfig.ACCOUNT_REQUIRED_FOR_PREMIUM)
+        assertFalse(OnboardingConfig.PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE)
+        assertFalse(OnboardingConfig.requiresAccountForPremium())
         assertTrue(OnboardingConfig.MOVEMENTS_LOCAL_ONLY)
         assertTrue(OnboardingConfig.DELETE_ACCOUNT_INCLUDES_LOCAL_DATA_OPTION)
         assertFalse(OnboardingConfig.DELETE_LOCAL_DATA_CHECKED_BY_DEFAULT)
@@ -35,46 +43,45 @@ class OnboardingConfigTest {
     }
 
     @Test
-    fun `phase A without profile stays on profile step`() {
+    fun `phase A premium steps do not ask for an account`() {
         assertEquals(
-            OnboardingConfig.NextStep.PROFILE,
-            OnboardingConfig.nextStep(profileSelected = false, hasAccount = false)
+            OnboardingConfig.PremiumStep.PURCHASE,
+            OnboardingConfig.premiumNextStep(hasPremium = false, hasAccount = false)
+        )
+        assertEquals(
+            OnboardingConfig.PremiumStep.ACTIVATE,
+            OnboardingConfig.premiumNextStep(hasPremium = true, hasAccount = false)
         )
     }
 
     @Test
-    fun `phase A enters home without account because gate is inactive`() {
+    fun `phase B premium gate asks for account only when buying or activating premium`() {
         assertEquals(
-            OnboardingConfig.NextStep.HOME,
-            OnboardingConfig.nextStep(profileSelected = true, hasAccount = false)
-        )
-    }
-
-    @Test
-    fun `phase B gate blocks entry without account and allows it with account`() {
-        assertEquals(
-            OnboardingConfig.NextStep.REGISTER,
-            OnboardingConfig.nextStep(
-                profileSelected = true,
+            OnboardingConfig.PremiumStep.PURCHASE,
+            OnboardingConfig.premiumNextStep(
+                hasPremium = false,
                 hasAccount = false,
-                accountRequired = true,
+                accountRequiredForPremium = true,
                 enforcementActive = true
             )
         )
         assertEquals(
-            OnboardingConfig.NextStep.HOME,
-            OnboardingConfig.nextStep(
-                profileSelected = true,
-                hasAccount = true,
-                accountRequired = true,
+            OnboardingConfig.PremiumStep.REGISTER,
+            OnboardingConfig.premiumNextStep(
+                hasPremium = true,
+                hasAccount = false,
+                accountRequiredForPremium = true,
                 enforcementActive = true
             )
         )
-    }
-
-    @Test
-    fun `attribution slug from install referrer drives preselection`() {
-        assertTrue(OnboardingConfig.shouldPreselectAutonomo(com.gastos.domain.attribution.FinKitCampaign.IVA.slug))
-        assertFalse(OnboardingConfig.shouldPreselectAutonomo(com.gastos.domain.attribution.FinKitCampaign.HIPOTECA.slug))
+        assertEquals(
+            OnboardingConfig.PremiumStep.ACTIVATE,
+            OnboardingConfig.premiumNextStep(
+                hasPremium = true,
+                hasAccount = true,
+                accountRequiredForPremium = true,
+                enforcementActive = true
+            )
+        )
     }
 }

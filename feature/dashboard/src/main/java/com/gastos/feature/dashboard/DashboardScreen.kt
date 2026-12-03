@@ -368,8 +368,8 @@ fun DashboardScreen(
             title = { Text("Cuenta · próximamente") },
             text = {
                 Text(
-                    "La cuenta será obligatoria y todavía no está disponible. " +
-                        "Hasta entonces puedes seguir usando FinAI. Tus movimientos se quedan en este móvil."
+                    "La cuenta todavía no está disponible. Guardará tu perfil y tu compra de FinAI Pro; " +
+                        "el uso gratuito sigue sin cuenta y tus movimientos se quedan en este móvil."
                 )
             },
             confirmButton = {
