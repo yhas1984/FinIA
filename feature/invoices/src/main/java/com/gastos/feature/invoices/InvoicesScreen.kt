@@ -33,6 +33,7 @@ fun InvoicesScreen(
     onNavigateToEdit: (Long) -> Unit,
     onOpenMovement: ((MovementReference) -> Unit)? = null,
     onExportForAdvisor: (Long?) -> Unit = {},
+    isAutonomo: Boolean = true,
     viewModel: InvoicesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -63,7 +64,7 @@ fun InvoicesScreen(
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Search, contentDescription = "Buscar")
                 }
-                if (uiState.isAutonomo) {
+                if (isAutonomo && uiState.isAutonomo) {
                     IconButton(onClick = { onExportForAdvisor(uiState.periodStart) }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
                     }

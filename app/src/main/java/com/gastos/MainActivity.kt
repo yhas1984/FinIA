@@ -267,9 +267,16 @@ fun FinAIApp(
         }
     }
 
-    // S01: Bienvenida contextual en primer arranque sin movimientos ni onboarding_seen
+    val screens = listOf(Screen.Dashboard, Screen.Invoices, Screen.Incomes)
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+    val showBottomBar = currentDestination?.route in screens.map { it.route }
+
+    // S01: Bienvenida contextual en primer arranque sin movimientos ni onboarding_seen (solo cuando NavHost está montado)
     LaunchedEffect(
         settingsState.isLoading,
+        selectedProfileMode,
+        currentDestination?.route,
         settingsState.settings.onboardingSeen,
         dashboardState.isLoading,
         dashboardState.totalFacturas,
@@ -277,6 +284,8 @@ fun FinAIApp(
     ) {
         if (!welcomeShownHandled &&
             !settingsState.isLoading &&
+            selectedProfileMode != null &&
+            currentDestination != null &&
             !dashboardState.isLoading &&
             !settingsState.settings.onboardingSeen &&
             dashboardState.totalFacturas == 0 &&
@@ -308,11 +317,7 @@ fun FinAIApp(
         showExportSheet = true
     }
 
-    LaunchedEffect(importedDocument) { if (importedDocument != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
-    val screens = listOf(Screen.Dashboard, Screen.Invoices, Screen.Incomes)
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentDestination = navBackStackEntry?.destination
-    val showBottomBar = currentDestination?.route in screens.map { it.route }
+    LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
     val floatingButton = when (currentDestination?.route) {
         Screen.Dashboard.route -> FloatingButtonSpec(
@@ -508,6 +513,7 @@ fun FinAIApp(
             }
             composable(Screen.Invoices.route) {
                 InvoicesScreen(
+                    isAutonomo = isAutonomo,
                     onNavigateToEdit = { id -> navController.navigate("edit_invoice/$id") { launchSingleTop = true } },
                     onOpenMovement = ::openMovement,
                     onExportForAdvisor = { startMillis -> openExportForDate(startMillis) }
@@ -515,6 +521,7 @@ fun FinAIApp(
             }
             composable(Screen.Incomes.route) {
                 IncomesScreen(
+                    isAutonomo = isAutonomo,
                     onNavigateToEdit = { id -> navController.navigate("edit_income/$id") { launchSingleTop = true } },
                     onOpenMovement = ::openMovement,
                     onExportForAdvisor = { startMillis -> openExportForDate(startMillis) }
