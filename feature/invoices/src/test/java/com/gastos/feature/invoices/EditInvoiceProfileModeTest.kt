@@ -269,4 +269,35 @@ class EditInvoiceProfileModeTest {
             })
         }
     }
+
+    @Test
+    fun `UserProfileModePreference hides fiscal layer in PARTICULAR and restores it in AUTONOMO`() = runTest(dispatcher) {
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val defaultsProvider = mockk<ManualEntryDefaultsProvider>()
+        coEvery { defaultsProvider.manualEntryDefaults() } returns ManualEntryDefaults("EUR", "ES", ProfileMode.PERSONAL)
+        val modeFlow = kotlinx.coroutines.flow.MutableStateFlow<com.gastos.domain.model.UserProfileMode?>(
+            com.gastos.domain.model.UserProfileMode.PARTICULAR
+        )
+        val pref = object : com.gastos.repository.UserProfileModePreference {
+            override val userProfileMode = modeFlow
+        }
+
+        val vm = EditInvoiceViewModel(
+            context = mockk(relaxed = true),
+            invoiceRepository = repo,
+            productRepository = mockk(relaxed = true),
+            sheetsSyncManager = mockk(relaxed = true),
+            catalog = null,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(),
+            entryDefaults = defaultsProvider,
+            userProfileModePreference = pref
+        )
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isAutonomo)
+
+        modeFlow.value = com.gastos.domain.model.UserProfileMode.AUTONOMO
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isAutonomo)
+    }
 }

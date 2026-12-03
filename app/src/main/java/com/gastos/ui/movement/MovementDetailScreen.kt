@@ -22,7 +22,12 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 
 @Composable
-fun MovementDetailScreen(onBack: () -> Unit, onEdit: (Boolean, Long) -> Unit, model: MovementDetailViewModel = hiltViewModel()) {
+fun MovementDetailScreen(
+    onBack: () -> Unit,
+    onEdit: (Boolean, Long) -> Unit,
+    isAutonomo: Boolean = true,
+    model: MovementDetailViewModel = hiltViewModel()
+) {
     val state by model.uiState.collectAsStateWithLifecycle()
     val locale = LocalLocale.current.platformLocale
     LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
@@ -34,16 +39,16 @@ fun MovementDetailScreen(onBack: () -> Unit, onEdit: (Boolean, Long) -> Unit, mo
             val date = DateFormat.getDateInstance(DateFormat.SHORT, locale) as? SimpleDateFormat ?: SimpleDateFormat("yyyy-MM-dd", locale)
             state.invoice?.let { value ->
                 InvoiceDetailContent(value, date, onDelete = model::delete, onEdit = { if (!state.busy) onEdit(false, value.id) },
-                    onRetryDrive = model::retryImage, isPremium = state.premium, isUploadingToDrive = state.busy, enabled = !state.busy)
+                    onRetryDrive = model::retryImage, isPremium = state.premium, isUploadingToDrive = state.busy, enabled = !state.busy, isAutonomo = isAutonomo)
                 value.notas?.takeIf(String::isNotBlank)?.let { EssentialSection(stringResource(com.gastos.common.R.string.essential_notes)) { Text(it) } }
             }
             state.income?.let { value ->
-                IncomeDetailContent(value, date, onDelete = model::delete, onEdit = { if (!state.busy) onEdit(true, value.id) }, enabled = !state.busy)
+                IncomeDetailContent(value, date, onDelete = model::delete, onEdit = { if (!state.busy) onEdit(true, value.id) }, enabled = !state.busy, isAutonomo = isAutonomo)
                 val doc = value.evidence?.document
-                val identity = listOf(
+                val identity = listOfNotNull(
                     com.gastos.common.R.string.essential_document_number to doc?.number,
-                    com.gastos.common.R.string.essential_issuer_tax_id to doc?.issuerTaxId,
-                    com.gastos.common.R.string.essential_recipient_tax_id to doc?.recipientTaxId,
+                    if (isAutonomo) com.gastos.common.R.string.essential_issuer_tax_id to doc?.issuerTaxId else null,
+                    if (isAutonomo) com.gastos.common.R.string.essential_recipient_tax_id to doc?.recipientTaxId else null,
                     com.gastos.common.R.string.essential_worker to doc?.workerId,
                     com.gastos.common.R.string.essential_payroll_reference to doc?.payrollReference,
                     com.gastos.common.R.string.essential_pay_period to doc?.payPeriod,
@@ -91,7 +96,7 @@ fun MovementDetailScreen(onBack: () -> Unit, onEdit: (Boolean, Long) -> Unit, mo
                         Column(Modifier.weight(1f)) { Text(product.descripcion); Text("${NumberFormat.getNumberInstance(locale).format(product.cantidad)} × ${formatMoney(product.precioUnitario, state.invoice?.moneda ?: state.income?.moneda ?: "EUR", locale)}", style = MaterialTheme.typography.bodySmall) }
                         Text(formatMoney(product.subtotal, state.invoice?.moneda ?: state.income?.moneda ?: "EUR", locale), Modifier.widthIn(max = 150.dp))
                     }
-                    com.gastos.common.TaxBreakdownSummary(product.taxes, state.invoice?.moneda ?: state.income?.moneda ?: "EUR")
+                    if (isAutonomo) com.gastos.common.TaxBreakdownSummary(product.taxes, state.invoice?.moneda ?: state.income?.moneda ?: "EUR")
                 }
             }
             if (state.invoice == null && state.income == null) Text(stringResource(com.gastos.common.R.string.essential_missing))

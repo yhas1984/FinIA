@@ -164,6 +164,8 @@ class MainActivity : ComponentActivity() {
                     importedDocument = importedDocument,
                     onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },
                     defaultCurrency = uiState.settings.defaultCurrency,
+                    floatingButtonPositions = uiState.floatingButtonPositions,
+                    onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
                     settingsModel = settingsViewModel,
                     installAttributionStore = installAttributionStore
                 )
@@ -193,6 +195,13 @@ sealed class Screen(@StringRes val titleRes: Int, val route: String, val selecte
     )
 }
 
+private data class FloatingButtonSpec(
+    val id: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val contentDescription: String,
+    val onClick: () -> Unit
+)
+
 // Rutas sin bottom bar
 object Routes {
     const val WELCOME = "welcome"
@@ -217,6 +226,8 @@ fun FinAIApp(
     importedDocument: android.net.Uri? = null,
     onImportConsumed: () -> Unit = {},
     defaultCurrency: String = "EUR",
+    floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
+    onFloatingButtonPositionChanged: (String, FloatingButtonPosition) -> Unit = { _, _ -> },
     settingsModel: SettingsViewModel = hiltViewModel(),
     installAttributionStore: InstallAttributionStore? = null
 ) {
@@ -233,6 +244,18 @@ fun FinAIApp(
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val selectedProfileMode = settingsState.settings.userProfileMode
+    val isAutonomo = selectedProfileMode != UserProfileMode.PARTICULAR
+
+    if (!settingsState.isLoading && selectedProfileMode == null) {
+        com.gastos.ui.welcome.ProfileModeSelectionScreen(
+            onSelectMode = { mode ->
+                settingsModel.updateUserProfileMode(mode)
+                settingsModel.markOnboardingSeen()
+            }
+        )
+        return
+    }
     var showExportSheet by remember { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
@@ -300,6 +323,28 @@ fun FinAIApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val showBottomBar = currentDestination?.route in screens.map { it.route }
+
+    val floatingButton = when (currentDestination?.route) {
+        Screen.Dashboard.route -> FloatingButtonSpec(
+            id = FloatingButtonIds.DASHBOARD_AI,
+            icon = Icons.Filled.SmartToy,
+            contentDescription = stringResource(R.string.open_ai_assistant),
+            onClick = { navController.navigate(Routes.CHATBOT) }
+        )
+        Screen.Invoices.route -> FloatingButtonSpec(
+            id = FloatingButtonIds.EXPENSES_ADD,
+            icon = Icons.Filled.Add,
+            contentDescription = stringResource(R.string.new_expense),
+            onClick = { navController.navigate("edit_invoice/0") { launchSingleTop = true } }
+        )
+        Screen.Incomes.route -> FloatingButtonSpec(
+            id = FloatingButtonIds.INCOMES_ADD,
+            icon = Icons.Filled.Add,
+            contentDescription = stringResource(R.string.new_income),
+            onClick = { navController.navigate("edit_income/0") { launchSingleTop = true } }
+        )
+        else -> null
+    }
 
     LaunchedEffect(
         currentDestination?.route,
@@ -446,19 +491,14 @@ fun FinAIApp(
                 DashboardScreen(
                     viewModel = dashboardModel,
                     defaultCurrency = defaultCurrency,
+                    isAutonomo = isAutonomo,
                     quarterVatState = quarterVatUiState,
-                    isPro = settingsState.isPremium,
-                    calendarRowEnabled = settingsState.settings.calendarRowEnabled,
                     onSelectQuarter = { yr, q -> backupModel.setFiscalQuarter(yr, q) },
                     onOpenVatDetail = { navController.navigate(Routes.QUARTER_DETAIL) { launchSingleTop = true } },
                     onExportForAdvisor = { openExportForDate(null) },
                     onRetryVat = { backupModel.refreshFiscalSummary() },
                     onRegisterExpense = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
-                    onRegisterIncome = { navController.navigate("edit_income/0") { launchSingleTop = true } },
-                    onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
                     onReviewExpenses = { navController.navigate(Screen.Invoices.route) { launchSingleTop = true } },
-                    onOpenCalendar = { navController.navigate(Routes.CALENDAR) { launchSingleTop = true } },
-                    onToggleCalendarRow = settingsModel::updateCalendarRowEnabled,
                     onNavigateToChat = { navController.navigate(Routes.CHATBOT) },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                     onNavigateToBackup = {
@@ -531,9 +571,13 @@ fun FinAIApp(
                 )
             }
             composable(Routes.MOVEMENT) {
-                MovementDetailScreen(onBack = { navController.popBackStack() }, onEdit = { income, id ->
-                    navController.navigate(if (income) "edit_income/$id" else "edit_invoice/$id")
-                })
+                MovementDetailScreen(
+                    onBack = { navController.popBackStack() },
+                    onEdit = { income, id ->
+                        navController.navigate(if (income) "edit_income/$id" else "edit_invoice/$id")
+                    },
+                    isAutonomo = isAutonomo
+                )
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen(
@@ -561,8 +605,6 @@ fun FinAIApp(
                 DashboardScreen(
                     viewModel = dashboardModel,
                     defaultCurrency = defaultCurrency,
-                    calendarRowEnabled = settingsState.settings.calendarRowEnabled,
-                    onToggleCalendarRow = settingsModel::updateCalendarRowEnabled,
                     customizationOnly = true,
                     onNavigateBack = { navController.popBackStack() }
                 )
@@ -669,6 +711,20 @@ fun FinAIApp(
                     }
                 )
             }
+            }
+
+            floatingButton?.let { spec ->
+                MovableFloatingActionButton(
+                    id = spec.id,
+                    position = floatingButtonPositions[spec.id] ?: FloatingButtonPosition(),
+                    bottomContentPadding = innerPadding.calculateBottomPadding(),
+                    icon = spec.icon,
+                    contentDescription = spec.contentDescription,
+                    onClick = spec.onClick,
+                    onPositionChanged = { position ->
+                        onFloatingButtonPositionChanged(spec.id, position)
+                    }
+                )
             }
         }
     }

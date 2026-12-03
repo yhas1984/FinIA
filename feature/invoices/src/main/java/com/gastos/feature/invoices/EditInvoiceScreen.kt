@@ -187,7 +187,8 @@ fun EditInvoiceScreen(
                 )
             }
 
-            // 3. FiscalRow visible bajo Total (IVA + IRPF + resumen Base/IVA)
+            // 3. FiscalRow visible bajo Total (IVA + IRPF + resumen Base/IVA) solo en Autónomo
+            if (uiState.isAutonomo) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("IVA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -250,6 +251,7 @@ fun EditInvoiceScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
             }
 
             // 4. Proveedor (opcional con confirmación)
@@ -410,10 +412,13 @@ fun EditInvoiceScreen(
 
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_document_data), ManualSection.DOCUMENT, uiState.fieldErrors, uiState.validationAttempt) {
                 ManualTextField(form.numeroFactura, viewModel::updateNumeroFactura, stringResource(R.string.invoice_number))
-                ManualTextField(form.nifEmisor, viewModel::updateNifEmisor, stringResource(R.string.issuer_tax_id))
-                ManualTextField(form.nifReceptor, viewModel::updateNifReceptor, stringResource(R.string.receiver_tax_id))
-                ManualChoice(form.paisCodigo, stringResource(com.gastos.common.R.string.manual_country), com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES, viewModel::updatePaisCodigo)
+                if (uiState.isAutonomo) {
+                    ManualTextField(form.nifEmisor, viewModel::updateNifEmisor, stringResource(R.string.issuer_tax_id))
+                    ManualTextField(form.nifReceptor, viewModel::updateNifReceptor, stringResource(R.string.receiver_tax_id))
+                    ManualChoice(form.paisCodigo, stringResource(com.gastos.common.R.string.manual_country), com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES, viewModel::updatePaisCodigo)
+                }
             }
+            if (uiState.isAutonomo) {
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_taxes), ManualSection.TAXES, uiState.fieldErrors, uiState.validationAttempt,
                 summary = manualTaxSummary(form.taxes, form.ivaPercent, locale)) {
                 if (form.taxes.isEmpty()) ManualTextField(form.ivaPercent, viewModel::updateIvaPercent, stringResource(R.string.vat_percent),
@@ -433,6 +438,7 @@ fun EditInvoiceScreen(
                     fiscal.ivaAmount?.let { Text(stringResource(com.gastos.common.R.string.taxes_total, LocalizedNumbers.format(it, locale), form.moneda), style = MaterialTheme.typography.bodySmall) }
                     if (fiscal.irpfAmount > 0) Text(stringResource(R.string.irpf_breakdown, LocalizedNumbers.format(fiscal.irpfAmount, locale), form.moneda), style = MaterialTheme.typography.bodySmall)
                 }
+            }
             }
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_notes), ManualSection.NOTES, uiState.fieldErrors, uiState.validationAttempt) {
                 OutlinedTextField(form.notas, viewModel::updateNotas, shape = EssentialLayout.fieldShape, colors = essentialFieldColors(), enabled = !uiState.isSaving, label = { Text(stringResource(R.string.notes_optional)) }, modifier = Modifier.fillMaxWidth(), minLines = 3)

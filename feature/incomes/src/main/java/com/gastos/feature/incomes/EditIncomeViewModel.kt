@@ -38,6 +38,7 @@ data class EditIncomeUiState(
     val income: Income? = null,
     val availableCategories: List<String> = TransactionCategories.defaultIncomeCategories,
     val availableSubcategories: List<String> = emptyList(),
+    val isAutonomo: Boolean = true,
     val error: String? = null
 ) {
     val isSaving: Boolean get() = saveState == SaveState.Saving
@@ -80,7 +81,8 @@ class EditIncomeViewModel @Inject constructor(
     private val sheetsSyncManager: SheetsSyncManager,
     private val catalog: com.gastos.storage.CategoryCatalog? = null,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null
+    private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null,
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditIncomeUiState(defaultsReady = entryDefaults == null || savedStateHandle.get<Boolean>("defaultsReady") == true, fieldErrors = savedStateHandle.get<java.util.HashMap<String, String>>("fieldErrors").orEmpty().mapKeys { ManualField.valueOf(it.key) }, saveState = savedStateHandle.get<String>("saveError")?.let(SaveState::Error) ?: SaveState.Idle))
@@ -111,6 +113,13 @@ class EditIncomeViewModel @Inject constructor(
         viewModelScope.launch { _form.collect { if (_uiState.value.defaultsReady || restoredDraft || it.id != 0L) savedStateHandle["draft"] = it } }
         viewModelScope.launch { _uiState.collect { savedStateHandle["saveError"] = it.saveResult; savedStateHandle["fieldErrors"] = java.util.HashMap(it.fieldErrors.mapKeys { entry -> entry.key.name }) } }
         catalog?.let { source -> viewModelScope.launch { source.initialize(); source.categories.collect { catalogValues = it; refreshCatalog() } } }
+        userProfileModePreference?.let { pref ->
+            viewModelScope.launch {
+                pref.userProfileMode.collect { mode ->
+                    _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                }
+            }
+        }
         loadAvailableCategories()
     }
 
@@ -121,13 +130,20 @@ class EditIncomeViewModel @Inject constructor(
             _uiState.update { it.copy(error = null) }
             try {
                 val defaults = entryDefaults?.manualEntryDefaults()
+                val isAutonomoMode = defaults?.profileMode != com.gastos.domain.model.ProfileMode.PERSONAL
                 if (!restoredDraft && _form.value.id == 0L && defaults != null) {
                     _form.update { it.copy(moneda = defaults.currency, paisCodigo = defaults.country) }
                     rememberBaseline()
                 }
                 savedStateHandle["draft"] = _form.value
                 savedStateHandle["defaultsReady"] = true
-                _uiState.update { it.copy(defaultsReady = true, error = null) }
+                _uiState.update {
+                    it.copy(
+                        defaultsReady = true,
+                        isAutonomo = userProfileModePreference?.userProfileMode?.value?.let { m -> m != com.gastos.domain.model.UserProfileMode.PARTICULAR } ?: isAutonomoMode,
+                        error = null
+                    )
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { _uiState.update { it.copy(error = failure.message ?: context.getString(com.gastos.common.R.string.manual_preferences_failed)) } }
         }

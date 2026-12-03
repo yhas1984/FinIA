@@ -62,8 +62,10 @@ fun IncomesScreen(
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Search, contentDescription = "Buscar")
                 }
-                IconButton(onClick = { onExportForAdvisor(uiState.periodStart) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                if (uiState.isAutonomo) {
+                    IconButton(onClick = { onExportForAdvisor(uiState.periodStart) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                    }
                 }
                 IconButton(onClick = { onNavigateToEdit(0L) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Add, contentDescription = "Nuevo ingreso")
@@ -281,7 +283,8 @@ fun IncomeDetailContent(
     dateFormat: SimpleDateFormat,
     onDelete: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    isAutonomo: Boolean = true
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var deleteRemoteImage by remember { mutableStateOf(false) }
@@ -300,7 +303,7 @@ fun IncomeDetailContent(
 
             if (income.manualAmountAdjusted) Text(stringResource(com.gastos.data.R.string.amount_manually_adjusted), style = MaterialTheme.typography.bodySmall)
             if (income.origin.startsWith("WALLET")) Text("Google Wallet", style = MaterialTheme.typography.labelSmall)
-            com.gastos.common.TaxBreakdownSummary(income.taxes, income.moneda)
+            if (isAutonomo) com.gastos.common.TaxBreakdownSummary(income.taxes, income.moneda)
             if (income.evidence?.document?.payroll?.dateBasis == com.gastos.domain.model.PayrollDateBasis.PERIOD_END) {
                 Text(stringResource(com.gastos.data.R.string.document_chat_period_date),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

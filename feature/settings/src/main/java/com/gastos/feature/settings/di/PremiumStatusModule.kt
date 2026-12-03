@@ -30,6 +30,9 @@ object PremiumStatusModule {
     fun provideManualEntryDefaults(repo: SettingsRepository): com.gastos.repository.ManualEntryDefaultsProvider = repo
 
     @Provides
+    fun provideUserProfileModePreference(repo: SettingsRepository): com.gastos.repository.UserProfileModePreference = repo
+
+    @Provides
     fun provideAiIncludedFeatureFlag(): com.gastos.domain.onboarding.AiIncludedFeatureFlag =
         com.gastos.domain.onboarding.DefaultAiIncludedFeatureFlag
 }

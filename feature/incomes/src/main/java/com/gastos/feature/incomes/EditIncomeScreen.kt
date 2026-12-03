@@ -155,7 +155,8 @@ fun EditIncomeScreen(
             ManualTextField(form.concepto, viewModel::updateConcepto, conceptLabel,
                 ManualField.CONCEPT, uiState.fieldErrors, uiState.validationAttempt)
 
-            // IRPF visible en S04b
+            // IRPF visible en S04b solo en Autónomo
+            if (uiState.isAutonomo) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("IRPF", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -177,6 +178,7 @@ fun EditIncomeScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
             }
             // Fecha
             OutlinedTextField(
@@ -347,15 +349,22 @@ fun EditIncomeScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                ManualTextField(form.issuerTaxId, { viewModel.updateDocumentField("issuerTaxId", it) }, "NIF del cliente")
+                if (uiState.isAutonomo) {
+                    ManualTextField(form.issuerTaxId, { viewModel.updateDocumentField("issuerTaxId", it) }, "NIF del cliente")
+                }
             }
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_document_data), ManualSection.DOCUMENT, uiState.fieldErrors, uiState.validationAttempt) {
                 ManualTextField(form.fuente, viewModel::updateFuente, stringResource(R.string.source_optional))
-                listOf(Triple("number", form.documentNumber, R.string.document_number), Triple("issuerTaxId", form.issuerTaxId, R.string.document_issuer_tax),
-                    Triple("paymentKind", form.paymentKind, R.string.document_payment_kind)).forEach { (field, value, label) ->
+                listOfNotNull(
+                    Triple("number", form.documentNumber, R.string.document_number),
+                    if (uiState.isAutonomo) Triple("issuerTaxId", form.issuerTaxId, R.string.document_issuer_tax) else null,
+                    Triple("paymentKind", form.paymentKind, R.string.document_payment_kind)
+                ).forEach { (field, value, label) ->
                     ManualTextField(value, { viewModel.updateDocumentField(field, it) }, stringResource(label))
                 }
-                ManualChoice(form.paisCodigo, stringResource(com.gastos.common.R.string.manual_country), com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES, viewModel::updatePaisCodigo)
+                if (uiState.isAutonomo) {
+                    ManualChoice(form.paisCodigo, stringResource(com.gastos.common.R.string.manual_country), com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES, viewModel::updatePaisCodigo)
+                }
             }
             key(form.documentKind) {
                 ManualFormSection(stringResource(com.gastos.common.R.string.essential_payroll), ManualSection.PAYROLL, uiState.fieldErrors, uiState.validationAttempt,
@@ -368,6 +377,7 @@ fun EditIncomeScreen(
                     }
                 }
             }
+            if (uiState.isAutonomo) {
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_taxes), ManualSection.TAXES, uiState.fieldErrors, uiState.validationAttempt,
                 summary = manualTaxSummary(form.taxes, form.ivaPercent, locale)) {
                 if (form.taxes.isEmpty()) ManualTextField(form.ivaPercent, viewModel::updateIvaPercent, stringResource(R.string.vat_percent),
@@ -381,6 +391,7 @@ fun EditIncomeScreen(
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                 }
+            }
             }
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_notes), ManualSection.NOTES, uiState.fieldErrors, uiState.validationAttempt) {
                 OutlinedTextField(form.notas, viewModel::updateNotas, shape = EssentialLayout.fieldShape, colors = essentialFieldColors(), enabled = !uiState.isSaving, label = { Text(stringResource(R.string.notes_optional)) }, modifier = Modifier.fillMaxWidth(), minLines = 3)

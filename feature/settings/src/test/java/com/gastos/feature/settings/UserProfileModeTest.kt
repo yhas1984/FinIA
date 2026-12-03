@@ -1,0 +1,60 @@
+package com.gastos.feature.settings
+
+import android.content.Context
+import com.gastos.domain.model.ProfileMode
+import com.gastos.domain.model.UserProfileMode
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.nio.file.Files
+
+class UserProfileModeTest {
+
+    @Test
+    fun `UserProfileMode fromStored maps null, legacy PERSONAL, PARTICULAR and AUTONOMO`() {
+        assertNull(UserProfileMode.fromStored(null))
+        assertNull(UserProfileMode.fromStored("UNKNOWN"))
+        assertEquals(UserProfileMode.PARTICULAR, UserProfileMode.fromStored("PARTICULAR"))
+        assertEquals(UserProfileMode.PARTICULAR, UserProfileMode.fromStored("PERSONAL"))
+        assertEquals(UserProfileMode.AUTONOMO, UserProfileMode.fromStored("AUTONOMO"))
+    }
+
+    @Test
+    fun `SettingsRepository persists null on fresh install and switches PARTICULAR vs AUTONOMO`() = runBlocking {
+        val tempDir = Files.createTempDirectory("finai-profile-mode-test").toFile()
+        try {
+            val context = mockk<Context>(relaxed = true)
+            every { context.applicationContext } returns context
+            every { context.filesDir } returns tempDir
+
+            val secureStorage = mockk<SecureStorage>(relaxed = true)
+            every { secureStorage.observeString(any()) } returns MutableStateFlow("")
+
+            val repo = SettingsRepository(context, secureStorage)
+
+            // Fresh install: no selection yet
+            assertNull(repo.settings.first().userProfileMode)
+
+            // Select PARTICULAR
+            repo.updateUserProfileMode(UserProfileMode.PARTICULAR)
+            val afterParticular = repo.settings.first()
+            assertEquals(UserProfileMode.PARTICULAR, afterParticular.userProfileMode)
+            assertEquals(ProfileMode.PERSONAL, afterParticular.profileMode)
+            assertEquals(ProfileMode.PERSONAL, repo.manualEntryDefaults().profileMode)
+
+            // Switch to AUTONOMO from Preferences
+            repo.updateUserProfileMode(UserProfileMode.AUTONOMO)
+            val afterAutonomo = repo.settings.first()
+            assertEquals(UserProfileMode.AUTONOMO, afterAutonomo.userProfileMode)
+            assertEquals(ProfileMode.AUTONOMO, afterAutonomo.profileMode)
+            assertEquals(ProfileMode.AUTONOMO, repo.manualEntryDefaults().profileMode)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+}
