@@ -56,6 +56,7 @@ data class InvoicesUiState(
     /** Tasas de cambio vigentes; se usan para convertir cada movimiento a la moneda de visualización. */
     val rates: Map<String, Double> = emptyMap(),
     val isPremium: Boolean = false,
+    val isAutonomo: Boolean = true,
     val uploadingToDrive: Set<Long> = emptySet(),
     val isLoading: Boolean = true,
     val error: String? = null
@@ -74,7 +75,8 @@ class InvoicesViewModel @Inject constructor(
     private val invoiceDriveService: InvoiceDriveService,
     private val invoiceImageStorage: InvoiceImageStorage,
     private val premiumStatus: PremiumStatusProvider,
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
     private val selectedCategoryFilter = savedStateHandle.getStateFlow<String?>("category", null)
@@ -94,6 +96,11 @@ class InvoicesViewModel @Inject constructor(
         viewModelScope.launch {
             premiumStatus.isPremium.collect { premium ->
                 _uiState.update { it.copy(isPremium = premium) }
+            }
+        }
+        viewModelScope.launch {
+            userProfileModePreference?.userProfileMode?.collect { mode ->
+                _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
             }
         }
     }

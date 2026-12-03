@@ -100,7 +100,8 @@ data class BackupUiState(
     val fiscalMonthOrQuarter: Int = 0,
     val fiscalConfig: com.gastos.domain.model.CountryFiscalConfig? = null,
     /** Periodo de declaración elegido por el usuario cuando el país no lo tiene verificado. */
-    val fiscalRequestedPeriod: VatPeriodType = VatPeriodType.MONTHLY
+    val fiscalRequestedPeriod: VatPeriodType = VatPeriodType.MONTHLY,
+    val isAutonomo: Boolean = true
 ) {
     val isRestoring: Boolean
         get() = restoreState is BackupRestoreState.Running
@@ -146,7 +147,8 @@ class BackupViewModel @Inject constructor(
     private val snapshots: com.gastos.repository.BackupDataRepository,
     /** Flujo del país fiscal elegido; al final y opcional para no romper construcciones existentes. */
     private val fiscalCountryPreference: com.gastos.repository.FiscalCountryPreference? = null,
-    private val inAppReviewTracker: com.gastos.domain.review.InAppReviewTracker? = null
+    private val inAppReviewTracker: com.gastos.domain.review.InAppReviewTracker? = null,
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
@@ -155,6 +157,11 @@ class BackupViewModel @Inject constructor(
 
     init {
         refreshFiscalSummary()
+        viewModelScope.launch {
+            userProfileModePreference?.userProfileMode?.collect { mode ->
+                _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+            }
+        }
         // Si el usuario cambia el país fiscal o la moneda, el informe se recalcula solo. Antes se
         // quedaba con el país y la moneda anteriores hasta salir de la pantalla y volver a entrar.
         viewModelScope.launch {

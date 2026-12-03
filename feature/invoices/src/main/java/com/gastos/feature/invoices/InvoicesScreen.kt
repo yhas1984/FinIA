@@ -33,6 +33,7 @@ fun InvoicesScreen(
     onNavigateToEdit: (Long) -> Unit,
     onOpenMovement: ((MovementReference) -> Unit)? = null,
     onExportForAdvisor: (Long?) -> Unit = {},
+    isAutonomo: Boolean = true,
     viewModel: InvoicesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -63,8 +64,10 @@ fun InvoicesScreen(
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Search, contentDescription = "Buscar")
                 }
-                IconButton(onClick = { onExportForAdvisor(uiState.periodStart) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                if (isAutonomo && uiState.isAutonomo) {
+                    IconButton(onClick = { onExportForAdvisor(uiState.periodStart) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                    }
                 }
                 IconButton(onClick = { onNavigateToEdit(0L) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Add, contentDescription = "Nuevo gasto")
@@ -285,7 +288,8 @@ fun InvoiceDetailContent(
     onRetryDrive: () -> Unit,
     isPremium: Boolean,
     isUploadingToDrive: Boolean,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    isAutonomo: Boolean = true
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var deleteRemoteImage by remember { mutableStateOf(false) }
@@ -306,7 +310,7 @@ fun InvoiceDetailContent(
                 amount = invoice.total, currency = invoice.moneda, isIncome = invoice.tipo == InvoiceType.INGRESO
             )
 
-            if (invoice.nifEmisor != null || invoice.nifReceptor != null) {
+            if (isAutonomo && (invoice.nifEmisor != null || invoice.nifReceptor != null)) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -327,12 +331,13 @@ fun InvoiceDetailContent(
                 }
             }
 
-            if (invoice.numeroFactura != null || fiscalLine != null) {
+            if (invoice.numeroFactura != null || (isAutonomo && fiscalLine != null)) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     invoice.numeroFactura?.let {
                         Text(stringResource(R.string.invoice_number_label, it), style = MaterialTheme.typography.bodySmall)
                     }
+                    if (isAutonomo) {
                     fiscalLine?.let { line ->
                         val parts = buildList {
                             line.base?.let { add(stringResource(R.string.invoice_fiscal_base, com.gastos.domain.model.formatMoney(it, invoice.moneda, moneyLocale))) }
@@ -355,12 +360,13 @@ fun InvoiceDetailContent(
                             }
                         }
                     }
+                    }
                 }
             }
 
             if (invoice.manualAmountAdjusted) Text(stringResource(com.gastos.data.R.string.amount_manually_adjusted), style = MaterialTheme.typography.bodySmall)
             if (invoice.origin.startsWith("WALLET")) Text("Google Wallet", style = MaterialTheme.typography.labelSmall)
-            com.gastos.common.TaxBreakdownSummary(invoice.taxes, invoice.moneda)
+            if (isAutonomo) com.gastos.common.TaxBreakdownSummary(invoice.taxes, invoice.moneda)
 
             com.gastos.feature.backup.DocumentImageButton(
                 localUri = invoice.imagenUri, fileId = invoice.driveFileId,

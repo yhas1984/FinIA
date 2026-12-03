@@ -121,9 +121,14 @@ fun SettingsScreen(
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_personalize), stringResource(com.gastos.common.R.string.essential_personalize_hint), Icons.Outlined.DashboardCustomize, onNavigateToPersonalize)
                     // Se muestran los valores actuales en la propia fila: así no hay que entrar
                     // para saber con qué país y moneda está calculando la app.
+                    val isAutonomo = uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
                     EssentialRow(
                         stringResource(com.gastos.common.R.string.essential_preferences),
-                        uiState.settings.defaultCurrency + " · " + com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry),
+                        if (isAutonomo) {
+                            uiState.settings.defaultCurrency + " · " + com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry)
+                        } else {
+                            uiState.settings.defaultCurrency + " · Particular"
+                        },
                         Icons.Outlined.Tune,
                         { onNavigateToSection(SettingsPage.PREFERENCES) }
                     )
@@ -324,41 +329,44 @@ fun SettingsScreen(
                     onValueChange = { viewModel.updateDefaultCurrency(it) }
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                val isAutonomoPrefs = uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
+                if (isAutonomoPrefs) {
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                SettingsDropdown(
-                    label = stringResource(R.string.default_tax_country),
-                    value = uiState.settings.defaultCountry,
-                    options = com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES,
-                    optionLabel = { code: String -> com.gastos.domain.model.fiscalCountryLabel(code) },
-                    onValueChange = { viewModel.updateDefaultCountry(it) }
-                )
-                Text(
-                    text = stringResource(R.string.settings_country_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                    SettingsDropdown(
+                        label = stringResource(R.string.default_tax_country),
+                        value = uiState.settings.defaultCountry,
+                        options = com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES,
+                        optionLabel = { code: String -> com.gastos.domain.model.fiscalCountryLabel(code) },
+                        onValueChange = { viewModel.updateDefaultCountry(it) }
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_country_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
 
-                // Sugerencia, nunca imposición: país y moneda siguen siendo ajustes distintos.
-                val usualCurrency = com.gastos.domain.model.usualCurrencyForCountry(uiState.settings.defaultCountry)
-                if (usualCurrency != null && usualCurrency != uiState.settings.defaultCurrency) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.settings_currency_suggestion,
-                                com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry),
-                                usualCurrency
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { viewModel.updateDefaultCurrency(usualCurrency) }) {
-                            Text(stringResource(R.string.settings_currency_suggestion_apply, usualCurrency))
+                    // Sugerencia, nunca imposición: país y moneda siguen siendo ajustes distintos.
+                    val usualCurrency = com.gastos.domain.model.usualCurrencyForCountry(uiState.settings.defaultCountry)
+                    if (usualCurrency != null && usualCurrency != uiState.settings.defaultCurrency) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_currency_suggestion,
+                                    com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry),
+                                    usualCurrency
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { viewModel.updateDefaultCurrency(usualCurrency) }) {
+                                Text(stringResource(R.string.settings_currency_suggestion_apply, usualCurrency))
+                            }
                         }
                     }
                 }
@@ -432,22 +440,23 @@ fun SettingsScreen(
                 title = "Modo de uso",
                 icon = Icons.Outlined.PersonOutline
             ) {
+                val currentMode = uiState.settings.userProfileMode ?: com.gastos.domain.model.UserProfileMode.AUTONOMO
                 Text(
-                    text = "Define el tipo de gasto por defecto al registrar: Factura recibida (con IVA 21 %) en Autónomo o Ticket en Personal.",
+                    text = "Particular oculta la capa fiscal (IVA, IRPF, trimestre, NIF y exportación para gestoría). Autónomo la muestra al completo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = uiState.settings.profileMode == com.gastos.domain.model.ProfileMode.AUTONOMO,
-                        onClick = { viewModel.updateProfileMode(com.gastos.domain.model.ProfileMode.AUTONOMO) },
-                        label = { Text("Autónomo") }
+                        selected = currentMode == com.gastos.domain.model.UserProfileMode.PARTICULAR,
+                        onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.PARTICULAR) },
+                        label = { Text("Particular") }
                     )
                     FilterChip(
-                        selected = uiState.settings.profileMode == com.gastos.domain.model.ProfileMode.PERSONAL,
-                        onClick = { viewModel.updateProfileMode(com.gastos.domain.model.ProfileMode.PERSONAL) },
-                        label = { Text("Personal") }
+                        selected = currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO,
+                        onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.AUTONOMO) },
+                        label = { Text("Autónomo") }
                     )
                 }
             }

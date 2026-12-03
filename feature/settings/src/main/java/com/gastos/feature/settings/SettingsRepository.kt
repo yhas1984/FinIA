@@ -24,6 +24,7 @@ import com.gastos.repository.FloatingButtonPositionPreference
 import com.gastos.repository.RestorableSettings
 import kotlinx.coroutines.flow.first
 import com.gastos.domain.model.ProfileMode
+import com.gastos.domain.model.UserProfileMode
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,6 +39,7 @@ data class AppSettings(
     val isPro: Boolean = false,
     val remindersEnabled: Boolean = false,
     val remindersPerDay: Int = 1,
+    val userProfileMode: UserProfileMode? = null,
     val profileMode: ProfileMode = ProfileMode.AUTONOMO,
     val onboardingSeen: Boolean = false,
     val firstExpenseSavedShown: Boolean = false,
@@ -56,13 +58,13 @@ class SettingsRepository @Inject constructor(
     com.gastos.repository.ManualEntryDefaultsProvider,
     BackupSettingsProvider,
     DashboardLayoutPreference,
-    FloatingButtonPositionPreference {
+    FloatingButtonPositionPreference,
+    com.gastos.repository.UserProfileModePreference {
 
     override suspend fun manualEntryDefaults(): com.gastos.repository.ManualEntryDefaults {
         val preferences = context.dataStore.data.first()
-        val mode = preferences[Keys.USER_PROFILE_MODE]
-            ?.let { runCatching { ProfileMode.valueOf(it) }.getOrNull() }
-            ?: ProfileMode.AUTONOMO
+        val userMode = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE])
+        val mode = userMode?.toProfileMode() ?: ProfileMode.AUTONOMO
         return com.gastos.repository.ManualEntryDefaults(
             currency = preferences[Keys.DEFAULT_CURRENCY] ?: "EUR",
             country = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
@@ -115,8 +117,8 @@ class SettingsRepository @Inject constructor(
             darkMode = preferences[Keys.DARK_MODE] ?: "system",
             remindersEnabled = preferences[Keys.REMINDERS_ENABLED] ?: false,
             remindersPerDay = (preferences[Keys.REMINDERS_PER_DAY] ?: 1).coerceIn(1, 2),
-            profileMode = preferences[Keys.USER_PROFILE_MODE]
-                ?.let { runCatching { ProfileMode.valueOf(it) }.getOrNull() }
+            userProfileMode = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE]),
+            profileMode = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE])?.toProfileMode()
                 ?: ProfileMode.AUTONOMO,
             onboardingSeen = preferences[Keys.ONBOARDING_SEEN] ?: false,
             firstExpenseSavedShown = preferences[Keys.FIRST_EXPENSE_SAVED_SHOWN] ?: false,
@@ -144,6 +146,10 @@ class SettingsRepository @Inject constructor(
     override val defaultCountry: kotlinx.coroutines.flow.StateFlow<String> =
         settings.map { it.defaultCountry }
             .stateIn(repoScope, SharingStarted.Eagerly, "ES")
+
+    override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
+        settings.map { it.userProfileMode }
+            .stateIn(repoScope, SharingStarted.Eagerly, null)
 
     suspend fun updateGeminiApiKey(apiKey: String) {
         secureStorage.putString(SecureStorage.KEY_GEMINI_API_KEY, apiKey)
@@ -186,10 +192,18 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    suspend fun updateProfileMode(mode: ProfileMode) {
+    suspend fun updateUserProfileMode(mode: UserProfileMode) {
         context.dataStore.edit { preferences ->
             preferences[Keys.USER_PROFILE_MODE] = mode.name
         }
+    }
+
+    suspend fun updateProfileMode(mode: ProfileMode) {
+        val mapped = when (mode) {
+            ProfileMode.PERSONAL -> UserProfileMode.PARTICULAR
+            ProfileMode.AUTONOMO -> UserProfileMode.AUTONOMO
+        }
+        updateUserProfileMode(mapped)
     }
 
     suspend fun markOnboardingSeen() {

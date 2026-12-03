@@ -177,8 +177,9 @@ fun QuarterVatCard(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    val missingLabel = if (missingVatCount == 1) "1 gasto sin IVA" else "$missingVatCount gastos sin IVA"
                     Text(
-                        text = "Tienes $missingVatCount gastos sin IVA. Añádelo para ver el trimestre.",
+                        text = "Tienes $missingLabel. Añádelo para ver el trimestre.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

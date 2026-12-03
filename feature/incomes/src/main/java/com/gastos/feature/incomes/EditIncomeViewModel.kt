@@ -38,6 +38,7 @@ data class EditIncomeUiState(
     val income: Income? = null,
     val availableCategories: List<String> = TransactionCategories.defaultIncomeCategories,
     val availableSubcategories: List<String> = emptyList(),
+    val isAutonomo: Boolean = true,
     val error: String? = null
 ) {
     val isSaving: Boolean get() = saveState == SaveState.Saving
@@ -80,7 +81,8 @@ class EditIncomeViewModel @Inject constructor(
     private val sheetsSyncManager: SheetsSyncManager,
     private val catalog: com.gastos.storage.CategoryCatalog? = null,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null
+    private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null,
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditIncomeUiState(defaultsReady = entryDefaults == null || savedStateHandle.get<Boolean>("defaultsReady") == true, fieldErrors = savedStateHandle.get<java.util.HashMap<String, String>>("fieldErrors").orEmpty().mapKeys { ManualField.valueOf(it.key) }, saveState = savedStateHandle.get<String>("saveError")?.let(SaveState::Error) ?: SaveState.Idle))
@@ -111,6 +113,13 @@ class EditIncomeViewModel @Inject constructor(
         viewModelScope.launch { _form.collect { if (_uiState.value.defaultsReady || restoredDraft || it.id != 0L) savedStateHandle["draft"] = it } }
         viewModelScope.launch { _uiState.collect { savedStateHandle["saveError"] = it.saveResult; savedStateHandle["fieldErrors"] = java.util.HashMap(it.fieldErrors.mapKeys { entry -> entry.key.name }) } }
         catalog?.let { source -> viewModelScope.launch { source.initialize(); source.categories.collect { catalogValues = it; refreshCatalog() } } }
+        userProfileModePreference?.let { pref ->
+            viewModelScope.launch {
+                pref.userProfileMode.collect { mode ->
+                    _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                }
+            }
+        }
         loadAvailableCategories()
     }
 
@@ -121,13 +130,20 @@ class EditIncomeViewModel @Inject constructor(
             _uiState.update { it.copy(error = null) }
             try {
                 val defaults = entryDefaults?.manualEntryDefaults()
+                val isAutonomoMode = defaults?.profileMode != com.gastos.domain.model.ProfileMode.PERSONAL
                 if (!restoredDraft && _form.value.id == 0L && defaults != null) {
                     _form.update { it.copy(moneda = defaults.currency, paisCodigo = defaults.country) }
                     rememberBaseline()
                 }
                 savedStateHandle["draft"] = _form.value
                 savedStateHandle["defaultsReady"] = true
-                _uiState.update { it.copy(defaultsReady = true, error = null) }
+                _uiState.update {
+                    it.copy(
+                        defaultsReady = true,
+                        isAutonomo = userProfileModePreference?.userProfileMode?.value?.let { m -> m != com.gastos.domain.model.UserProfileMode.PARTICULAR } ?: isAutonomoMode,
+                        error = null
+                    )
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { _uiState.update { it.copy(error = failure.message ?: context.getString(com.gastos.common.R.string.manual_preferences_failed)) } }
         }
@@ -314,9 +330,23 @@ class EditIncomeViewModel @Inject constructor(
         if (_uiState.value.saveState == SaveState.Saving || _uiState.value.saveState == SaveState.Success) return
         _uiState.update { it.copy(saveState = SaveState.Saving, duplicates = emptyList(), fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            val form = _form.value
+            val rawForm = _form.value
             val errors = linkedMapOf<ManualField, String>()
-            val enteredAmount = LocalizedNumbers.parse(form.monto, locale)
+            val enteredAmount = LocalizedNumbers.parse(rawForm.monto, locale)
+            val clearStaleFiscalInParticular = !_uiState.value.isAutonomo &&
+                originalIncome != null &&
+                enteredAmount != null &&
+                kotlin.math.abs(originalIncome!!.monto - enteredAmount) > 0.005
+            val form = if (clearStaleFiscalInParticular) {
+                rawForm.copy(
+                    taxes = emptyList(),
+                    taxBase = "",
+                    ivaPercent = "0.0",
+                    irpfPercent = "0.0"
+                )
+            } else {
+                rawForm
+            }
             if (enteredAmount == null || !enteredAmount.isFinite() || enteredAmount <= 0)
                 errors[ManualField.AMOUNT] = context.getString(R.string.validation_amount_positive)
             if (form.concepto.isBlank()) errors[ManualField.CONCEPT] = context.getString(R.string.validation_concept_required)
@@ -405,8 +435,8 @@ class EditIncomeViewModel @Inject constructor(
                             country = form.paisCodigo.takeIf(String::isNotBlank), currency = currency, total = if (form.manualAmountAdjusted) original?.evidence?.document?.total else monto,
                             gross = if (form.manualAmountAdjusted) original?.evidence?.document?.gross else devengado, net = if (form.manualAmountAdjusted) original?.evidence?.document?.net else neto,
                             taxes = parsedTaxes, taxesComplete = if (parsedTaxes.isNotEmpty()) true else null,
-                            taxBase = taxTotals?.base ?: original?.evidence?.document?.taxBase,
-                            vatAmount = taxTotals?.charges ?: original?.evidence?.document?.vatAmount,
+                            taxBase = if (clearStaleFiscalInParticular) null else (taxTotals?.base ?: original?.evidence?.document?.taxBase),
+                            vatAmount = if (clearStaleFiscalInParticular) null else (taxTotals?.charges ?: original?.evidence?.document?.vatAmount),
                             withholdingAmount = when {
                                 irpf <= 0.0 -> null
                                 taxTotals?.withholding != null -> taxTotals.withholding
