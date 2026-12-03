@@ -555,9 +555,27 @@ class EditInvoiceViewModel @Inject constructor(
         if (_uiState.value.saveState == SaveState.Saving || _uiState.value.saveState == SaveState.Success) return
         _uiState.update { it.copy(saveState = SaveState.Saving, duplicates = emptyList(), fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            val form = _form.value
+            val rawForm = _form.value
             val errors = linkedMapOf<ManualField, String>()
-            val enteredAmount = LocalizedNumbers.parse(form.total, locale)
+            val enteredAmount = LocalizedNumbers.parse(rawForm.total, locale)
+            val clearStaleFiscalInParticular = !_uiState.value.isAutonomo &&
+                originalInvoice != null &&
+                enteredAmount != null &&
+                kotlin.math.abs(originalInvoice!!.total - enteredAmount) > 0.005
+            val form = if (clearStaleFiscalInParticular) {
+                rawForm.copy(
+                    taxes = emptyList(),
+                    baseImponible = "",
+                    cuotaIva = "",
+                    ivaPercent = "",
+                    irpfPercent = "0.0",
+                    withheldAmountRead = null,
+                    withheldRateRead = null,
+                    vatEnabled = false
+                )
+            } else {
+                rawForm
+            }
             if (enteredAmount == null || !enteredAmount.isFinite() || enteredAmount <= 0)
                 errors[ManualField.AMOUNT] = context.getString(R.string.validation_total_percentages)
             if (form.proveedor.isBlank()) errors[ManualField.CONCEPT] = context.getString(R.string.validation_provider_required)

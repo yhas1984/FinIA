@@ -25,7 +25,7 @@ class UserProfileModeTest {
     }
 
     @Test
-    fun `SettingsRepository persists null on fresh install and switches PARTICULAR vs AUTONOMO`() = runBlocking {
+    fun `SettingsRepository persists null on fresh install and updates live between PARTICULAR and AUTONOMO`() = runBlocking {
         val tempDir = Files.createTempDirectory("finai-profile-mode-test").toFile()
         try {
             val context = mockk<Context>(relaxed = true)
@@ -53,6 +53,10 @@ class UserProfileModeTest {
             assertEquals(UserProfileMode.AUTONOMO, afterAutonomo.userProfileMode)
             assertEquals(ProfileMode.AUTONOMO, afterAutonomo.profileMode)
             assertEquals(ProfileMode.AUTONOMO, repo.manualEntryDefaults().profileMode)
+
+            // Live switch back to PARTICULAR
+            repo.updateUserProfileMode(UserProfileMode.PARTICULAR)
+            assertEquals(UserProfileMode.PARTICULAR, repo.settings.first().userProfileMode)
         } finally {
             tempDir.deleteRecursively()
         }

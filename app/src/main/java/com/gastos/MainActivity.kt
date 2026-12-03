@@ -246,16 +246,6 @@ fun FinAIApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val selectedProfileMode = settingsState.settings.userProfileMode
     val isAutonomo = selectedProfileMode != UserProfileMode.PARTICULAR
-
-    if (!settingsState.isLoading && selectedProfileMode == null) {
-        com.gastos.ui.welcome.ProfileModeSelectionScreen(
-            onSelectMode = { mode ->
-                settingsModel.updateUserProfileMode(mode)
-                settingsModel.markOnboardingSeen()
-            }
-        )
-        return
-    }
     var showExportSheet by remember { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
@@ -410,6 +400,15 @@ fun FinAIApp(
         }
     }
 
+    if (!settingsState.isLoading && selectedProfileMode == null) {
+        com.gastos.ui.welcome.ProfileModeSelectionScreen(
+            onSelectMode = { mode ->
+                settingsModel.updateUserProfileMode(mode)
+                settingsModel.markOnboardingSeen()
+            },
+            onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) }
+        )
+    } else {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -662,12 +661,16 @@ fun FinAIApp(
                             )
                         } else {
                             scope.launch {
-                                val res = snackbarHostState.showSnackbar(
-                                    message = "Gasto guardado",
-                                    actionLabel = "Exportar para gestoría"
-                                )
-                                if (res == SnackbarResult.ActionPerformed) {
-                                    openExportForDate(date)
+                                if (isAutonomo) {
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "Gasto guardado",
+                                        actionLabel = "Exportar para gestoría"
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        openExportForDate(date)
+                                    }
+                                } else {
+                                    snackbarHostState.showSnackbar(message = "Gasto guardado")
                                 }
                             }
                         }
@@ -728,11 +731,13 @@ fun FinAIApp(
             }
         }
     }
+    }
 
     // S05: Primer gasto/ingreso guardado
     activeFirstSave?.let { event ->
         com.gastos.common.design.SaveResultSheet(
             event = event,
+            isAutonomo = isAutonomo,
             onExportForAdvisor = { dateMillis -> openExportForDate(dateMillis) },
             onAddVat = { id -> navController.navigate("edit_invoice/$id") { launchSingleTop = true } },
             onViewSummary = { navController.navigate(Screen.Dashboard.route) { launchSingleTop = true } },

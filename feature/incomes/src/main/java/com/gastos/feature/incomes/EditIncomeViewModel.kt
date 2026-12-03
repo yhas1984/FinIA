@@ -330,9 +330,23 @@ class EditIncomeViewModel @Inject constructor(
         if (_uiState.value.saveState == SaveState.Saving || _uiState.value.saveState == SaveState.Success) return
         _uiState.update { it.copy(saveState = SaveState.Saving, duplicates = emptyList(), fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            val form = _form.value
+            val rawForm = _form.value
             val errors = linkedMapOf<ManualField, String>()
-            val enteredAmount = LocalizedNumbers.parse(form.monto, locale)
+            val enteredAmount = LocalizedNumbers.parse(rawForm.monto, locale)
+            val clearStaleFiscalInParticular = !_uiState.value.isAutonomo &&
+                originalIncome != null &&
+                enteredAmount != null &&
+                kotlin.math.abs(originalIncome!!.monto - enteredAmount) > 0.005
+            val form = if (clearStaleFiscalInParticular) {
+                rawForm.copy(
+                    taxes = emptyList(),
+                    taxBase = "",
+                    ivaPercent = "0.0",
+                    irpfPercent = "0.0"
+                )
+            } else {
+                rawForm
+            }
             if (enteredAmount == null || !enteredAmount.isFinite() || enteredAmount <= 0)
                 errors[ManualField.AMOUNT] = context.getString(R.string.validation_amount_positive)
             if (form.concepto.isBlank()) errors[ManualField.CONCEPT] = context.getString(R.string.validation_concept_required)
@@ -421,8 +435,8 @@ class EditIncomeViewModel @Inject constructor(
                             country = form.paisCodigo.takeIf(String::isNotBlank), currency = currency, total = if (form.manualAmountAdjusted) original?.evidence?.document?.total else monto,
                             gross = if (form.manualAmountAdjusted) original?.evidence?.document?.gross else devengado, net = if (form.manualAmountAdjusted) original?.evidence?.document?.net else neto,
                             taxes = parsedTaxes, taxesComplete = if (parsedTaxes.isNotEmpty()) true else null,
-                            taxBase = taxTotals?.base ?: original?.evidence?.document?.taxBase,
-                            vatAmount = taxTotals?.charges ?: original?.evidence?.document?.vatAmount,
+                            taxBase = if (clearStaleFiscalInParticular) null else (taxTotals?.base ?: original?.evidence?.document?.taxBase),
+                            vatAmount = if (clearStaleFiscalInParticular) null else (taxTotals?.charges ?: original?.evidence?.document?.vatAmount),
                             withholdingAmount = when {
                                 irpf <= 0.0 -> null
                                 taxTotals?.withholding != null -> taxTotals.withholding
