@@ -288,11 +288,11 @@ fun CalendarDayDetailSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
-            val noMovements = dayData == null || (dayData.gastos == 0.0 && dayData.ingresos == 0.0)
+            val hasAmounts = dayData != null && (dayData.gastos != 0.0 || dayData.ingresos != 0.0)
             MovementList(
                 movements = movements,
                 fmt = fmt,
-                emptyText = if (noMovements) {
+                emptyText = if (!hasAmounts && movements.isEmpty()) {
                     stringResource(R.string.no_movements_day)
                 } else {
                     stringResource(R.string.no_convertible_movements_day)

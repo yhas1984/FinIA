@@ -24,7 +24,16 @@ data class WelcomeCampaignCopy(
     val contextLabel: String
 )
 
-fun welcomeCopyFor(campaign: FinKitCampaign?): WelcomeCampaignCopy = when (campaign) {
+fun welcomeCopyFor(campaign: FinKitCampaign?, isAutonomo: Boolean = true): WelcomeCampaignCopy {
+    // Particular no debe ver promesas fiscales aunque llegue por una campaña de IVA/IRPF.
+    if (!isAutonomo) {
+        return WelcomeCampaignCopy(
+            title = "Tus gastos e ingresos, en orden.",
+            subtitle = "Registro sin conexión: apunta en segundos, mira tu balance y decide con calma.",
+            contextLabel = "Registro offline"
+        )
+    }
+    return when (campaign) {
     FinKitCampaign.IVA -> WelcomeCampaignCopy(
         title = "Tu IVA, cuadrado antes de que llegue el trimestre.",
         subtitle = "Registra base y cuota de cada factura. FinAI te enseña el total y tú decides qué llevar a tu gestoría.",
@@ -50,6 +59,24 @@ fun welcomeCopyFor(campaign: FinKitCampaign?): WelcomeCampaignCopy = when (campa
         subtitle = "Registro sin conexión: apunta en segundos y exporta cuando lo necesites.",
         contextLabel = "Registro offline"
     )
+    }
+}
+
+/**
+ * Beneficios de la bienvenida por modo. Particular no anuncia IVA, IRPF ni NIF.
+ */
+fun welcomeBenefitsFor(isAutonomo: Boolean): List<String> = if (isAutonomo) {
+    listOf(
+        "Registro manual 100 % offline, sin cuotas obligatorias.",
+        "IVA e IRPF cuando los añadas.",
+        "PDF gratis; CSV y libro con NIF en Pro."
+    )
+} else {
+    listOf(
+        "Registro manual 100 % offline, sin cuotas obligatorias.",
+        "Calendario, balance y estadísticas de tu mes.",
+        "Informes en PDF gratis; exporta cuando lo necesites."
+    )
 }
 
 sealed interface WelcomeRestoreState {
@@ -62,6 +89,7 @@ sealed interface WelcomeRestoreState {
 @Composable
 fun WelcomeScreen(
     campaign: FinKitCampaign?,
+    isAutonomo: Boolean = true,
     restoreState: WelcomeRestoreState = WelcomeRestoreState.Idle,
     onRegisterFirstExpense: () -> Unit,
     onRestoreBackup: () -> Unit,
@@ -69,7 +97,7 @@ fun WelcomeScreen(
     onDismiss: () -> Unit,
     onOpenPrivacy: () -> Unit = {}
 ) {
-    val copy = welcomeCopyFor(campaign)
+    val copy = welcomeCopyFor(campaign, isAutonomo)
     val isRestoring = restoreState is WelcomeRestoreState.Restoring
 
     Scaffold(
@@ -144,19 +172,12 @@ fun WelcomeScreen(
             }
 
             // 3 beneficios (heightIn(min = 48.dp), nunca altura fija)
+            val benefits = welcomeBenefitsFor(isAutonomo)
+            val benefitIcons = listOf(Icons.Default.Lock, Icons.Default.CheckCircle, Icons.Default.PictureAsPdf)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                WelcomeBenefitRow(
-                    icon = Icons.Default.Lock,
-                    text = "Registro manual 100 % offline, sin cuotas obligatorias."
-                )
-                WelcomeBenefitRow(
-                    icon = Icons.Default.CheckCircle,
-                    text = "IVA e IRPF cuando los añadas."
-                )
-                WelcomeBenefitRow(
-                    icon = Icons.Default.PictureAsPdf,
-                    text = "PDF gratis; CSV y libro con NIF en Pro."
-                )
+                benefits.forEachIndexed { index, text ->
+                    WelcomeBenefitRow(icon = benefitIcons[index], text = text)
+                }
             }
 
             // Estado de restauración si aplica

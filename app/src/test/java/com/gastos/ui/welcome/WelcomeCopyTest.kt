@@ -2,6 +2,7 @@ package com.gastos.ui.welcome
 
 import com.gastos.domain.attribution.FinKitCampaign
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,5 +23,32 @@ class WelcomeCopyTest {
             welcomeCopyFor(FinKitCampaign.HOME).title,
             welcomeCopyFor(null).title
         )
+    }
+
+    @Test
+    fun `particular copy never promises fiscal features even with an IVA campaign`() {
+        listOf(FinKitCampaign.IVA, FinKitCampaign.IRPF, null).forEach { campaign ->
+            val copy = welcomeCopyFor(campaign, isAutonomo = false)
+            val text = copy.title + " " + copy.subtitle + " " + copy.contextLabel
+            assertFalse(text.contains("IVA", ignoreCase = true))
+            assertFalse(text.contains("IRPF", ignoreCase = true))
+            assertFalse(text.contains("gestoría", ignoreCase = true))
+            assertFalse(text.contains("exporta", ignoreCase = true))
+            assertFalse(text.contains("trimestre", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun `particular benefits avoid fiscal promises`() {
+        val text = welcomeBenefitsFor(isAutonomo = false).joinToString(" ")
+        assertFalse(text.contains("IVA", ignoreCase = true))
+        assertFalse(text.contains("IRPF", ignoreCase = true))
+        assertFalse(text.contains("NIF", ignoreCase = true))
+        assertTrue(welcomeBenefitsFor(isAutonomo = true).any { it.contains("IVA") })
+    }
+
+    @Test
+    fun `autonomo copy keeps fiscal context for IVA campaign`() {
+        assertTrue(welcomeCopyFor(FinKitCampaign.IVA, isAutonomo = true).title.contains("IVA"))
     }
 }

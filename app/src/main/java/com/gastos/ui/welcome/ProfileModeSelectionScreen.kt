@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,14 +55,20 @@ import com.gastos.domain.onboarding.OnboardingConfig
 fun ProfileModeSelectionScreen(
     onSelectMode: (UserProfileMode) -> Unit,
     onRestoreBackup: () -> Unit = {},
-    campaign: String? = null
+    campaign: String? = null,
+    onAccountRequired: (UserProfileMode) -> Unit = {}
 ) {
-    var selected by rememberSaveable {
-        mutableStateOf(
-            if (OnboardingConfig.shouldPreselectAutonomo(campaign)) UserProfileMode.AUTONOMO else null
-        )
-    }
+    var selected by rememberSaveable { mutableStateOf<UserProfileMode?>(null) }
+    var userTouchedSelection by rememberSaveable { mutableStateOf(false) }
     var showComparison by rememberSaveable { mutableStateOf(false) }
+
+    // La atribución del Install Referrer puede llegar después de componer la pantalla.
+    val preselectAutonomo = OnboardingConfig.shouldPreselectAutonomo(campaign)
+    LaunchedEffect(preselectAutonomo) {
+        if (preselectAutonomo && !userTouchedSelection && selected == null) {
+            selected = UserProfileMode.AUTONOMO
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -85,7 +92,15 @@ fun ProfileModeSelectionScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Button(
-                        onClick = { selected?.let(onSelectMode) },
+                        onClick = {
+                            selected?.let { mode ->
+                                when (OnboardingConfig.nextStep(profileSelected = true, hasAccount = false)) {
+                                    OnboardingConfig.NextStep.HOME -> onSelectMode(mode)
+                                    OnboardingConfig.NextStep.REGISTER -> onAccountRequired(mode)
+                                    OnboardingConfig.NextStep.PROFILE -> Unit
+                                }
+                            }
+                        },
                         enabled = selected != null,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -162,7 +177,10 @@ fun ProfileModeSelectionScreen(
                 ),
                 icon = Icons.Outlined.Person,
                 selected = selected == UserProfileMode.PARTICULAR,
-                onClick = { selected = UserProfileMode.PARTICULAR }
+                onClick = {
+                    userTouchedSelection = true
+                    selected = UserProfileMode.PARTICULAR
+                }
             )
 
             ProfileModeOptionCard(
@@ -174,7 +192,10 @@ fun ProfileModeSelectionScreen(
                 ),
                 icon = Icons.Outlined.ReceiptLong,
                 selected = selected == UserProfileMode.AUTONOMO,
-                onClick = { selected = UserProfileMode.AUTONOMO }
+                onClick = {
+                    userTouchedSelection = true
+                    selected = UserProfileMode.AUTONOMO
+                }
             )
         }
     }

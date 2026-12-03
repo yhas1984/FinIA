@@ -250,6 +250,7 @@ fun FinAIApp(
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showAccountGateInfo by remember { mutableStateOf(false) }
     var restorePassword by remember { mutableStateOf("") }
 
     val restoreBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -406,17 +407,39 @@ fun FinAIApp(
     }
 
     if (!settingsState.isLoading && selectedProfileMode == null) {
-        val campaign = remember(context) {
+        // Atribución real de Play Install Referrer (la misma que usa la bienvenida).
+        // El extra del Intent se conserva como fallback documentado para deep links.
+        val intentCampaign = remember(context) {
             (context as? android.app.Activity)?.intent?.getStringExtra("utm_campaign")
         }
+        val campaign = attribution?.campaign?.slug ?: intentCampaign
         com.gastos.ui.welcome.ProfileModeSelectionScreen(
             onSelectMode = { mode ->
                 settingsModel.updateUserProfileMode(mode)
                 settingsModel.markOnboardingSeen()
             },
             onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
-            campaign = campaign
+            campaign = campaign,
+            onAccountRequired = { showAccountGateInfo = true }
         )
+        if (showAccountGateInfo) {
+            AlertDialog(
+                onDismissRequest = { showAccountGateInfo = false },
+                title = { Text("Cuenta obligatoria") },
+                text = {
+                    Text(
+                        "El registro con cuenta es obligatorio para usar FinAI, pero todavía no está " +
+                            "disponible. Podrás crearla aquí mismo en la próxima actualización."
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { showAccountGateInfo = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("Entendido") }
+                }
+            )
+        }
     } else {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -471,6 +494,7 @@ fun FinAIApp(
                 }
                 com.gastos.ui.welcome.WelcomeScreen(
                     campaign = attribution?.campaign,
+                    isAutonomo = isAutonomo,
                     restoreState = welcomeRestoreState,
                     onRegisterFirstExpense = {
                         settingsModel.markOnboardingSeen()
