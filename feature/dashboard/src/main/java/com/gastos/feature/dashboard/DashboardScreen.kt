@@ -84,6 +84,7 @@ fun DashboardScreen(
 
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
     val visibleWidgets = remember(uiState.widgetOrder, uiState.hiddenWidgets, hasLimits, uiState.isEditMode) {
         uiState.widgetOrder.filter { it !in uiState.hiddenWidgets && (it != DashboardWidget.MONTHLY_LIMITS.id || hasLimits || uiState.isEditMode) }
@@ -131,6 +132,9 @@ fun DashboardScreen(
         topBar = { EssentialHeader(stringResource(if (customizationOnly) com.gastos.common.R.string.essential_personalize else R.string.dashboard_header),
             if (customizationOnly) onNavigateBack else null) {
                 if (!customizationOnly) {
+                    IconButton(onClick = { showAccountInfo = true }) {
+                        Icon(Icons.Default.AccountCircle, stringResource(R.string.account_entry))
+                    }
                     IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
                 }
             } }
@@ -160,10 +164,6 @@ fun DashboardScreen(
                 }
             }
 
-            if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
-                Text(stringResource(R.string.dashboard_first_steps), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
-            }
 
             val excluded = uiState.conversions.values.flatMap { it.excluded }.distinctBy { it.id }
             if (excluded.isNotEmpty()) {
@@ -204,6 +204,13 @@ fun DashboardScreen(
                         onRetry = onRetryVat
                     )
                 }
+            }
+
+            // El IVA/trimestre va primero en Autónomo; la ayuda de primeros pasos queda debajo
+            // para que el bloque fiscal se vea sin scroll en 360x804 y 390x844.
+            if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
+                Text(stringResource(R.string.dashboard_first_steps), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
             }
 
             items(
@@ -352,6 +359,25 @@ fun DashboardScreen(
                 showQuarterPicker = false
             },
             onDismiss = { showQuarterPicker = false }
+        )
+    }
+
+    if (showAccountInfo) {
+        AlertDialog(
+            onDismissRequest = { showAccountInfo = false },
+            title = { Text("Cuenta · próximamente") },
+            text = {
+                Text(
+                    "La cuenta será opcional y todavía no está disponible. " +
+                        "Tus movimientos se quedan en este móvil y puedes seguir usando FinAI sin cuenta."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showAccountInfo = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Entendido") }
+            }
         )
     }
 

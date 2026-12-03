@@ -406,12 +406,16 @@ fun FinAIApp(
     }
 
     if (!settingsState.isLoading && selectedProfileMode == null) {
+        val campaign = remember(context) {
+            (context as? android.app.Activity)?.intent?.getStringExtra("utm_campaign")
+        }
         com.gastos.ui.welcome.ProfileModeSelectionScreen(
             onSelectMode = { mode ->
                 settingsModel.updateUserProfileMode(mode)
                 settingsModel.markOnboardingSeen()
             },
-            onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) }
+            onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+            campaign = campaign
         )
     } else {
     Scaffold(

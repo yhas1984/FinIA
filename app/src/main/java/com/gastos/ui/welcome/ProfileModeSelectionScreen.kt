@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,12 +21,15 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,16 +38,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gastos.domain.model.UserProfileMode
+import com.gastos.domain.onboarding.OnboardingConfig
 
+/**
+ * Selector de perfil v4.1: sin selección por defecto, CTA deshabilitada hasta elegir y
+ * preselección de Autónomo solo con una campaña de FinKit.
+ */
 @Composable
 fun ProfileModeSelectionScreen(
     onSelectMode: (UserProfileMode) -> Unit,
-    onRestoreBackup: () -> Unit = {}
+    onRestoreBackup: () -> Unit = {},
+    campaign: String? = null
 ) {
-    var selected by rememberSaveable { mutableStateOf<UserProfileMode?>(null) }
+    var selected by rememberSaveable {
+        mutableStateOf(
+            if (OnboardingConfig.shouldPreselectAutonomo(campaign)) UserProfileMode.AUTONOMO else null
+        )
+    }
+    var showComparison by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -57,6 +75,15 @@ fun ProfileModeSelectionScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    Text(
+                        text = if (selected == null) {
+                            "Sin selección. Elige Particular o Autónomo."
+                        } else {
+                            "Sin cuenta. Tus movimientos se quedan en este móvil."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
                         onClick = { selected?.let(onSelectMode) },
                         enabled = selected != null,
@@ -66,7 +93,11 @@ fun ProfileModeSelectionScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(
-                            text = "Continuar",
+                            text = if (selected == null) {
+                                "Elige un perfil para continuar"
+                            } else {
+                                "Continuar sin cuenta"
+                            },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
@@ -100,24 +131,34 @@ fun ProfileModeSelectionScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "¿Cómo vas a usar FinAI?",
+                    text = "¿Cómo quieres usar FinAI?",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Adaptamos tu inicio, formularios e informes. Podrás cambiarlo en cualquier momento desde Ajustes.",
+                    text = "Elige tu punto de partida. Podrás cambiarlo después en Ajustes.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
+            TextButton(
+                onClick = { showComparison = true },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = "Comparar qué incluye cada perfil",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
             ProfileModeOptionCard(
                 title = "Particular",
-                subtitle = "Control personal de gastos e ingresos",
+                subtitle = "Tu día a día, en orden.",
                 highlights = listOf(
-                    "Calendario financiero, balance y estadísticas con donut",
-                    "Asistente IA para registrar movimientos en segundos",
-                    "Sin IVA, IRPF, trimestre, NIF ni exportación fiscal"
+                    "Gastos e ingresos personales, calendario y balance",
+                    "Sin IVA, IRPF, NIF ni exportación fiscal"
                 ),
                 icon = Icons.Outlined.Person,
                 selected = selected == UserProfileMode.PARTICULAR,
@@ -126,11 +167,10 @@ fun ProfileModeSelectionScreen(
 
             ProfileModeOptionCard(
                 title = "Autónomo",
-                subtitle = "Control financiero + capa fiscal completa",
+                subtitle = "Tu trimestre, resuelto.",
                 highlights = listOf(
-                    "Todo lo anterior: calendario, donut, balance y asistente",
-                    "IVA, IRPF, NIF y resumen trimestral automático",
-                    "Exportación fiscal lista para tu gestoría"
+                    "Todo lo de Particular y, además, IVA e IRPF",
+                    "Cierre trimestral y exportación para gestoría"
                 ),
                 icon = Icons.Outlined.ReceiptLong,
                 selected = selected == UserProfileMode.AUTONOMO,
@@ -138,6 +178,97 @@ fun ProfileModeSelectionScreen(
             )
         }
     }
+
+    if (showComparison) {
+        ProfileComparisonSheet(onDismiss = { showComparison = false })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileComparisonSheet(onDismiss: () -> Unit) {
+    val rows = listOf(
+        "Calendario y movimientos" to (true to true),
+        "Balance y estadísticas" to (true to true),
+        "IVA e IRPF" to (false to true),
+        "Cierre y exportación para gestoría" to (false to true)
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Qué incluye cada perfil",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text("", modifier = Modifier.weight(1.6f))
+                Text(
+                    "Particular",
+                    modifier = Modifier.weight(0.7f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Autónomo",
+                    modifier = Modifier.weight(0.7f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            rows.forEach { (label, included) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = label,
+                        modifier = Modifier.weight(1.6f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    ComparisonMark(
+                        included = included.first,
+                        modifier = Modifier.weight(0.7f)
+                    )
+                    ComparisonMark(
+                        included = included.second,
+                        modifier = Modifier.weight(0.7f)
+                    )
+                }
+            }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text("Cerrar", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComparisonMark(included: Boolean, modifier: Modifier = Modifier) {
+    Text(
+        text = if (included) "✓" else "—",
+        modifier = modifier.semantics {
+            contentDescription = if (included) "Incluido" else "No incluido"
+        },
+        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+        color = if (included) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @Composable
@@ -161,8 +292,9 @@ private fun ProfileModeOptionCard(
     }
 
     Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor)
@@ -204,7 +336,7 @@ private fun ProfileModeOptionCard(
                 if (selected) {
                     Icon(
                         imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = null,
+                        contentDescription = "Seleccionado",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
