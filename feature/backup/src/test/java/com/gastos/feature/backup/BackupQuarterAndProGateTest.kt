@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -35,6 +36,21 @@ import java.math.BigDecimal
 class BackupQuarterAndProGateTest {
 
     private val dispatcher = StandardTestDispatcher()
+
+    /**
+     * El export escribe el fichero en `Dispatchers.IO` (hilo real, fuera del scheduler de test),
+     * así que `advanceUntilIdle()` puede devolver antes de que termine. Drenamos scheduler e hilo
+     * real hasta que el export acaba, para que ninguna corrutina de `viewModelScope` se reanude en
+     * `Dispatchers.Main` después de `Dispatchers.resetMain()` (causa del fallo intermitente de CI).
+     */
+    private fun TestScope.awaitExportSettled(vm: BackupViewModel, timeoutMs: Long = 5_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (vm.uiState.value.isExporting && System.currentTimeMillis() < deadline) {
+            advanceUntilIdle()
+            Thread.sleep(5)
+        }
+        advanceUntilIdle()
+    }
 
     @Before
     fun setup() {}
@@ -143,7 +159,10 @@ class BackupQuarterAndProGateTest {
                 assertFalse(vm.uiState.value.exportResult?.success ?: true)
                 coVerify(exactly = 0) { reportWriter.generateLedger(any(), any()) }
             } finally {
+                // Cancelar y drenar el scheduler antes de quitar el Main de test: las
+                // reanudaciones de cancelación de viewModelScope se despachan a Dispatchers.Main.
                 store.clear()
+                advanceUntilIdle()
             }
         } finally {
             Dispatchers.resetMain()
@@ -168,6 +187,7 @@ class BackupQuarterAndProGateTest {
                 vm.setFiscalQuarter(2025, 1)
                 vm.exportFiscalSummary(mockk<Uri>(relaxed = true), ReportFormat.PDF)
                 advanceUntilIdle()
+                awaitExportSettled(vm)
 
                 coVerify(exactly = 1) {
                     fiscalWriter.generate(
@@ -178,7 +198,10 @@ class BackupQuarterAndProGateTest {
                     )
                 }
             } finally {
+                // Cancelar y drenar el scheduler antes de quitar el Main de test: las
+                // reanudaciones de cancelación de viewModelScope se despachan a Dispatchers.Main.
                 store.clear()
+                advanceUntilIdle()
             }
         } finally {
             Dispatchers.resetMain()
@@ -202,7 +225,10 @@ class BackupQuarterAndProGateTest {
                 coVerify(exactly = 0) { reportWriter.generateLedger(any(), any()) }
                 coVerify(exactly = 0) { reportWriter.generate(any(), any(), any()) }
             } finally {
+                // Cancelar y drenar el scheduler antes de quitar el Main de test: las
+                // reanudaciones de cancelación de viewModelScope se despachan a Dispatchers.Main.
                 store.clear()
+                advanceUntilIdle()
             }
         } finally {
             Dispatchers.resetMain()
