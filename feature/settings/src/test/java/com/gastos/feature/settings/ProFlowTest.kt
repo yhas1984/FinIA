@@ -54,6 +54,25 @@ class ProFlowTest {
     }
 
     @Test
+    fun `waitlist dialog preloads the persisted email and allows editing it`() {
+        val source = java.io.File("src/main/java/com/gastos/feature/settings/PremiumScreen.kt").readText()
+        assertTrue(source.contains("uiState.settings.proWaitlistEmail.orEmpty()"))
+        assertTrue(source.contains("waitlistSaved = false"))
+        assertTrue(source.contains("waitlistEmail.trim() == uiState.settings.proWaitlistEmail"))
+    }
+
+    @Test
+    fun `phase A waitlist copy is local only and does not promise a real notice`() {
+        assertTrue(PRO_WAITLIST_NOTE.contains("este móvil"))
+        assertTrue(PRO_WAITLIST_NOTE.contains("no se envía"))
+        assertTrue(PRO_WAITLIST_NOTE.contains("Fase B"))
+        assertFalse(PRO_WAITLIST_NOTE.contains("simulada", ignoreCase = true))
+        assertFalse(PRO_WAITLIST_CTA.contains("Avísame", ignoreCase = true))
+        assertTrue(PRO_WAITLIST_DIALOG_HELP.contains("no se envía"))
+        assertTrue(PRO_WAITLIST_SAVED.contains("este móvil"))
+    }
+
+    @Test
     fun `pro account copy covers register login and link without promising free use`() {
         val register = proAccountCopy(ProAccountMode.REGISTER, ProFlowAction.PURCHASE, staticFlow = false)
         assertEquals("Cuenta para guardar Pro", register.title)

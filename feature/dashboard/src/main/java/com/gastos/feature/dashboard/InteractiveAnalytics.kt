@@ -275,8 +275,8 @@ private fun DonutChart(
                 text = total,
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 2.dp),
-                minFontSize = 14.sp,
+                modifier = Modifier.padding(top = 2.dp, start = 32.dp, end = 32.dp),
+                minFontSize = 12.sp,
                 textAlign = TextAlign.Center
             )
         }

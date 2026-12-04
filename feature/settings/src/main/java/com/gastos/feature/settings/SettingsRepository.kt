@@ -48,6 +48,7 @@ data class AppSettings(
     val paywallShown: Boolean = false,
     val firstExportCompleted: Boolean = false,
     val calendarRowEnabled: Boolean = true,
+    val proWaitlistEmail: String? = null,
     val geminiConsentV1: Boolean = false,
     val geminiConsentAcceptedAt: String? = null
 )
@@ -96,6 +97,7 @@ class SettingsRepository @Inject constructor(
         val PAYWALL_SHOWN = booleanPreferencesKey("paywall_shown")
         val FIRST_EXPORT_COMPLETED = booleanPreferencesKey("first_export_completed")
         val CALENDAR_ROW_ENABLED = booleanPreferencesKey("calendar_row_enabled")
+        val PRO_WAITLIST_EMAIL = stringPreferencesKey("pro_waitlist_email")
         val GEMINI_CONSENT_V1 = booleanPreferencesKey("gemini_consent_v1")
         val GEMINI_CONSENT_ACCEPTED_AT = stringPreferencesKey("gemini_consent_accepted_at")
     }
@@ -132,6 +134,7 @@ class SettingsRepository @Inject constructor(
             paywallShown = preferences[Keys.PAYWALL_SHOWN] ?: false,
             firstExportCompleted = preferences[Keys.FIRST_EXPORT_COMPLETED] ?: false,
             calendarRowEnabled = preferences[Keys.CALENDAR_ROW_ENABLED] ?: calendarVisibleDefault,
+            proWaitlistEmail = preferences[Keys.PRO_WAITLIST_EMAIL],
             geminiConsentV1 = preferences[Keys.GEMINI_CONSENT_V1] ?: false,
             geminiConsentAcceptedAt = preferences[Keys.GEMINI_CONSENT_ACCEPTED_AT]
         )
@@ -157,6 +160,10 @@ class SettingsRepository @Inject constructor(
     override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
         settings.map { it.userProfileMode }
             .stateIn(repoScope, SharingStarted.Eagerly, null)
+
+    suspend fun updateProWaitlistEmail(email: String) {
+        context.dataStore.edit { it[Keys.PRO_WAITLIST_EMAIL] = email }
+    }
 
     override suspend fun hasConsent(): Boolean =
         context.dataStore.data.first()[Keys.GEMINI_CONSENT_V1] ?: false

@@ -319,7 +319,9 @@ fun ChatbotScreen(
             }
         }
     ) { padding ->
-        Box(
+        // Columna (no Box): la tarjeta de clave y el contenido se apilan, así a 200 %
+        // la bienvenida no se dibuja encima de la tarjeta.
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -353,7 +355,8 @@ fun ChatbotScreen(
             if (uiState.messages.isEmpty() && !hasCaptureContent) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .weight(1f)
+                        .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -397,7 +400,7 @@ fun ChatbotScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().testTag("chat_messages"),
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_messages"),
                     state = listState,
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)

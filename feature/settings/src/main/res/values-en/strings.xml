@@ -1,7 +1,7 @@
 <resources>
     <string name="settings_title">Settings</string>
     <string name="back">Back</string>
-    <string name="settings_ai_section">Artificial Intelligence</string>
+    <string name="settings_ai_section">AI Assistant · Gemini</string>
     <string name="settings_ai_description">The AI assistant uses your own Gemini API key. It is optional: without a key, FinAI works in manual mode, offline.</string>
     <string name="settings_api_key_validating">Validating API key…</string>
     <string name="settings_api_key_not_configured">API key not configured</string>
@@ -11,7 +11,7 @@
     <string name="settings_delete_api_key">Delete API Key</string>
     <string name="settings_assistant_instructions">Assistant instructions</string>
     <string name="settings_assistant_instructions_help">Customize how FinAI behaves. For example: tone, currency, what to avoid, etc.</string>
-    <string name="settings_assistant_instructions_placeholder">E.g. Reply briefly. Always use MXN as currency.</string>
+    <string name="settings_assistant_instructions_placeholder">E.g. Reply briefly. Always use EUR as currency.</string>
     <string name="discard">Discard</string>
     <string name="save_instructions">Save instructions</string>
     <string name="settings_appearance">Appearance</string>
@@ -72,7 +72,7 @@
     <string name="invalid_link">The requested link is not valid or is no longer safe to open.</string>
     <string name="could_not_open_link">Could not open the requested link.</string>
     <string name="premium_features_vat_title">VAT summary for your accountant</string>
-    <string name="premium_features_vat_desc">Base, tax and difference per quarter. PDF is free; CSV is Premium.</string>
+    <string name="premium_features_vat_desc">Base, tax and difference per quarter. PDF is free; CSV is coming soon.</string>
     <string name="premium_features_sheets_title">Google Sheets export</string>
     <string name="premium_features_sheets_desc">Export and sync your data with a Google Sheet organized by tabs.</string>
     <string name="premium_features_drive_title">Invoice photos in Drive</string>
