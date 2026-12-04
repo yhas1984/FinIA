@@ -461,6 +461,12 @@
       transition: transform .25s ease, border-color .25s ease;
     }
     .showcase .tile:hover { transform: translateY(-4px); border-color: var(--line-strong); }
+    .showcase .tile picture,
+    .shot picture {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
     .showcase .tile img {
       width: 100%;
       height: 100%;
@@ -553,13 +559,56 @@
       background: linear-gradient(145deg, rgba(189, 147, 249, 0.12), rgba(80, 250, 123, 0.08));
       box-shadow: var(--shadow-2);
     }
-    .video-shell iframe {
+    .video-shell iframe,
+    .video-shell .video-facade {
       display: block;
       width: 100%;
       aspect-ratio: 9 / 16;
       border: 0;
       border-radius: 24px;
       background: #0A0C12;
+    }
+    .video-shell .video-facade {
+      position: relative;
+      padding: 0;
+      cursor: pointer;
+      overflow: hidden;
+    }
+    .video-shell .video-facade img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+    }
+    .video-shell .video-facade .play {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(10, 12, 18, 0.28);
+    }
+    .video-shell .video-facade .play-icon {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .video-shell .video-facade .play-icon::after {
+      content: "";
+      width: 0;
+      height: 0;
+      border-style: solid;
+      border-width: 10px 0 10px 18px;
+      border-color: transparent transparent transparent #0A0C12;
+      margin-left: 3px;
+    }
+    .video-shell .video-facade:focus-visible {
+      outline: 3px solid var(--accent-2);
+      outline-offset: 3px;
     }
 
     /* CTA */
@@ -775,7 +824,7 @@
       <aside class="panel hero-side" aria-label="Captura destacada de la app">
         <div class="shot">
           <span class="shot-badge">Captura de la app</span>
-          <picture><source srcset="screenshot-balance.webp" type="image/webp"><img width="1080" height="1920" fetchpriority="high" decoding="async" src="screenshot-balance.png" alt="Captura de la pantalla Dashboard de FinAI con balance mensual"></picture>
+          <picture><source srcset="screenshot-balance.webp" type="image/webp"><img width="1080" height="1920" fetchpriority="high" decoding="async" src="screenshot-balance.png" alt="Captura de la ficha de Google Play: el dashboard de FinAI con el balance del mes a un vistazo"></picture>
         </div>
       </aside>
     </section>
@@ -846,24 +895,40 @@
       <section class="panel section" id="capturas" aria-labelledby="shots-title">
         <div class="section-head">
           <h2 id="shots-title">La app, en detalle</h2>
-          <p>Una interfaz limpia, con modo claro y oscuro según tu móvil, fiel a la paleta real de FinAI.</p>
+          <p>Las mismas 8 capturas de la ficha de Google Play: una interfaz limpia, con modo claro y oscuro según tu móvil, fiel a la paleta real de FinAI.</p>
         </div>
         <div class="showcase">
           <article class="tile">
-            <picture><source srcset="screenshot-balance.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-balance.png" alt="Captura del dashboard con balance del mes y gráfico de 7 días"></picture>
-            <span class="label">Dashboard</span>
-          </article>
-          <article class="tile">
-            <picture><source srcset="screenshot-scan.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-scan.png" alt="Captura del flujo de escaneo de una factura desde la cámara"></picture>
+            <picture><source srcset="screenshot-scan.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-scan.png" alt="Captura de Google Play: escaneo con IA de una factura, con revisión del IVA desglosado"></picture>
             <span class="label">Escaneo IA</span>
           </article>
           <article class="tile">
-            <picture><source srcset="screenshot-sheets.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-sheets.png" alt="Captura de la exportación a Google Sheets y backup Premium"></picture>
-            <span class="label">Sheets y Drive</span>
+            <picture><source srcset="screenshot-gastos.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-gastos.png" alt="Captura de Google Play: lista de gastos registrados a partir de una foto, con categoría e IVA"></picture>
+            <span class="label">Gasto registrado</span>
           </article>
           <article class="tile">
-            <picture><source srcset="screenshot-assistant.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-assistant.png" alt="Captura del asistente conversacional con streaming"></picture>
+            <picture><source srcset="screenshot-wallet.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-wallet.png" alt="Captura de Google Play: un pago con el móvil queda registrado en FinAI desde Google Wallet"></picture>
+            <span class="label">Google Wallet</span>
+          </article>
+          <article class="tile">
+            <picture><source srcset="screenshot-iva.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-iva.png" alt="Captura de Google Play: editor de factura con cada tipo de IVA guardado por separado"></picture>
+            <span class="label">Desglose fiscal</span>
+          </article>
+          <article class="tile">
+            <picture><source srcset="screenshot-assistant.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-assistant.png" alt="Captura de Google Play: el asistente de FinAI responde preguntas sobre los gastos del mes"></picture>
             <span class="label">Asistente IA</span>
+          </article>
+          <article class="tile">
+            <picture><source srcset="screenshot-balance.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-balance.png" alt="Captura de Google Play: dashboard de FinAI con el balance del mes, gastos e ingresos"></picture>
+            <span class="label">Dashboard</span>
+          </article>
+          <article class="tile">
+            <picture><source srcset="screenshot-listas.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-listas.png" alt="Captura de Google Play: pantallas de gastos e ingresos, con totales y movimientos del día a día"></picture>
+            <span class="label">Gastos e ingresos</span>
+          </article>
+          <article class="tile">
+            <picture><source srcset="screenshot-backup.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-backup.png" alt="Captura de Google Play: copia de seguridad cifrada con tu contraseña y sincronización de imágenes"></picture>
+            <span class="label">Backup cifrado</span>
           </article>
         </div>
       </section>
@@ -953,14 +1018,16 @@
             </div>
           </div>
           <div class="video-shell">
-            <iframe
-              src="https://www.youtube-nocookie.com/embed/CP_M2QxYI3s?rel=0"
-              title="Demostración de la integración de FinAI con Google Sheets"
-              loading="lazy"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              referrerpolicy="strict-origin-when-cross-origin"
-              allowfullscreen>
-            </iframe>
+            <button type="button" class="video-facade" data-youtube="CP_M2QxYI3s" aria-label="Reproducir la demostración de FinAI con Google Sheets">
+              <picture>
+                <source srcset="video-sheets-poster.webp" type="image/webp">
+                <img width="1080" height="1920" loading="lazy" decoding="async" src="video-sheets-poster.png" alt="Vista previa del vídeo de demostración: FinAI abre Google Sheets desde la pantalla de backup">
+              </picture>
+              <span class="play" aria-hidden="true"><span class="play-icon"></span></span>
+            </button>
+            <noscript>
+              <a class="button primary" href="https://www.youtube.com/shorts/CP_M2QxYI3s" rel="noopener noreferrer">Ver el vídeo en YouTube</a>
+            </noscript>
           </div>
         </div>
       </section>
@@ -1051,5 +1118,21 @@
       </div>
     </footer>
   </div>
+  <script>
+    (function () {
+      var btn = document.querySelector(".video-facade");
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-youtube");
+        var iframe = document.createElement("iframe");
+        iframe.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(id) + "?rel=0&autoplay=1";
+        iframe.title = "Demostración de la integración de FinAI con Google Sheets";
+        iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+        iframe.setAttribute("allowfullscreen", "");
+        iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+        btn.replaceWith(iframe);
+      });
+    })();
+  </script>
 </body>
 </html>
