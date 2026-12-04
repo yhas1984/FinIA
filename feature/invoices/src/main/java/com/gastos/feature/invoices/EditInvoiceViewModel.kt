@@ -284,7 +284,8 @@ class EditInvoiceViewModel @Inject constructor(
                             paisCodigo = defaults.country,
                             entryKind = if (isAutonomo) ExpenseEntryKind.FACTURA_RECIBIDA else ExpenseEntryKind.TICKET,
                             vatEnabled = isAutonomo,
-                            ivaPercent = if (isAutonomo) "21" else "",
+                            // No silent rate: the user chooses the VAT treatment, as the spec requires.
+                            ivaPercent = "",
                             vatTreatment = TaxTreatment.UNKNOWN.name,
                             irpfPercent = "0",
                             withholdingState = WithholdingState.UNKNOWN.name

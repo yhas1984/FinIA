@@ -138,12 +138,15 @@ class SheetsExportService @Inject constructor(
             verifyWriter(drive, id, allowClaim = true)
             if (reusable != null) createVerifiedCopy(sheets, account, id)
             val profile = SheetsFiscalProfile.fromValue(fiscalProfile.fiscalProfile.value)
+            val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile) { verifyWriter(drive, id) }.write(invoices, incomes, products,
                 full = true, initializeFilters = version != SheetsSchema.SCHEMA_VERSION, initializeWorkbook = properties["finaiInitializing"] == "true")
             markAsFinAiSpreadsheet(drive, id, locale, profile)
             sheetsLinkStore.clearFingerprints(SheetsLinkStore.getAccountPreferenceKey(account.id, account.email), id)
             if (reusable?.adoptedLegacyId == true) sheetsLinkStore.clearLegacySpreadsheetId()
-            applyAppearanceSafely(account, id, sheets, drive, locale, profile)
+            // A profile change appends fiscal columns; force appearance so their styles and the
+            // filter range are applied in this same pass, not on a later force refresh.
+            applyAppearanceSafely(account, id, sheets, drive, locale, profile, reset = previousProfile != profile)
             "https://docs.google.com/spreadsheets/d/$id/edit" to id
         }
     }

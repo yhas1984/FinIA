@@ -72,14 +72,15 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
-    fun `autonomo profile defaults to Factura recibida with 21 percent VAT`() = runTest(dispatcher) {
+    fun `autonomo profile defaults to Factura recibida without preselecting VAT`() = runTest(dispatcher) {
         val vm = createVm(ProfileMode.AUTONOMO)
         vm.prepareDefaults()
         advanceUntilIdle()
 
         assertEquals(ExpenseEntryKind.FACTURA_RECIBIDA, vm.form.value.entryKind)
         assertTrue(vm.form.value.vatEnabled)
-        assertEquals("21", vm.form.value.ivaPercent)
+        assertEquals("", vm.form.value.ivaPercent)
+        assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
     }
 
     @Test

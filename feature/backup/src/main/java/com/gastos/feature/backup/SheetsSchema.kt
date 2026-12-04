@@ -110,9 +110,7 @@ internal object SheetsSchema {
         "Document UUID" -> setOf("Document UUID", "InvoiceID")
         "Product UUID" -> setOf("Product UUID", "ProductID")
         "Importe cobrado" -> setOf("Importe", "Importe cobrado")
-        "Importe" -> setOf("Importe", "Importe cobrado")
         "Total del documento (a pagar)" -> setOf("Total del documento", "Total del documento (a pagar)", "Total antes de retención")
-        "Total del documento" -> setOf("Total del documento", "Total del documento (a pagar)", "Total antes de retención")
         "NIF cliente" -> setOf("NIF cliente", "NIF Cliente", "Customer VAT ID")
         "Retención IRPF (€)" -> setOf("Retención IRPF (€)", "Retención IRPF", "IRPF withholding (€)")
         "Actividad o personal" -> setOf("Actividad o personal", "Activity or personal")
@@ -323,12 +321,12 @@ internal object SheetsSchema {
         )
         if (!fiscal) return generic
         val treatment = effectiveTreatment(invoice.vatTreatment, invoice.taxes)
-        val vatKnown = treatment != TaxTreatment.UNKNOWN
-        val base = if (vatKnown) invoice.baseImponible ?: chargeBase(invoice.taxes) else null
-        val quota = if (vatKnown) {
-            invoice.cuotaIva ?: chargeAmount(invoice.taxes)
-                ?: if (treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) 0.0 else null
-        } else null
+        // UNKNOWN means the classification is missing, not the amounts. Existing base, rate and
+        // quota are kept; only genuinely absent values stay blank. The new fiscal text columns do
+        // stay unknown.
+        val base = invoice.baseImponible ?: chargeBase(invoice.taxes)
+        val quota = invoice.cuotaIva ?: chargeAmount(invoice.taxes)
+            ?: if (treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) 0.0 else null
         val charges = chargeRates(invoice.taxes)
         val rate: Any? = when (treatment) {
             TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED -> 0.0
@@ -337,7 +335,13 @@ internal object SheetsSchema {
                 charges.size > 1 -> "Varios"
                 else -> invoice.ivaPercent?.takeIf { it > 0.0 }
             }
-            TaxTreatment.UNKNOWN -> null
+            TaxTreatment.UNKNOWN -> when {
+                charges.size == 1 -> charges.single()
+                charges.size > 1 -> "Varios"
+                invoice.ivaPercent?.let { it > 0.0 } == true -> invoice.ivaPercent
+                invoice.ivaPercent == 0.0 && (base != null || quota != null) -> 0.0
+                else -> null
+            }
         }
         val withholdingKnown = invoice.withholdingState == WithholdingState.KNOWN
         val withholding = if (withholdingKnown) {
@@ -391,12 +395,10 @@ internal object SheetsSchema {
         )
         if (!fiscal) return generic
         val treatment = effectiveTreatment(income.vatTreatment, income.taxes)
-        val vatKnown = treatment != TaxTreatment.UNKNOWN
-        val base = if (vatKnown) chargeBase(income.taxes) ?: income.evidence?.document?.taxBase else null
-        val quota = if (vatKnown) {
-            chargeAmount(income.taxes) ?: income.evidence?.document?.vatAmount
-                ?: if (treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) 0.0 else null
-        } else null
+        // As in expenses: UNKNOWN keeps whatever base/rate/quota the app already has.
+        val base = chargeBase(income.taxes) ?: income.evidence?.document?.taxBase
+        val quota = chargeAmount(income.taxes) ?: income.evidence?.document?.vatAmount
+            ?: if (treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) 0.0 else null
         val charges = chargeRates(income.taxes)
         val rate: Any? = when (treatment) {
             TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED -> 0.0
@@ -405,7 +407,13 @@ internal object SheetsSchema {
                 charges.size > 1 -> "Varios"
                 else -> income.ivaPercent?.takeIf { it > 0.0 }
             }
-            TaxTreatment.UNKNOWN -> null
+            TaxTreatment.UNKNOWN -> when {
+                charges.size == 1 -> charges.single()
+                charges.size > 1 -> "Varios"
+                income.ivaPercent?.let { it > 0.0 } == true -> income.ivaPercent
+                income.ivaPercent == 0.0 && (base != null || quota != null) -> 0.0
+                else -> null
+            }
         }
         val withholdingKnown = income.withholdingState == WithholdingState.KNOWN
         val withholding = if (withholdingKnown) {

@@ -79,14 +79,50 @@ class SheetsFiscalProfileTest {
         assertEquals("", SheetsSchema.incomeRow(legacy, conversion, SheetsFiscalProfile.ES_AUTONOMO)[32])
     }
 
-    @Test fun `unknown treatment writes blanks instead of 21 or zero withholding`() {
+    @Test fun `unknown treatment keeps migrated base rate and quota`() {
         val unknown = invoice.copy(vatTreatment = TaxTreatment.UNKNOWN, withholdingState = WithholdingState.UNKNOWN, taxes = emptyList())
         val row = SheetsSchema.expenseRow(unknown, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals(1_000.0, row[5])
+        assertEquals(21.0, row[6])
+        assertEquals(210.0, row[7])
+        assertEquals("", row[9])
+        assertEquals("", row[30])
+        assertEquals("Actividad", row[31])
+        assertEquals("Sin identificar", row[32])
+    }
+
+    @Test fun `new invoice with 21 percent and unknown treatment keeps its amounts`() {
+        val fresh = invoice.copy(vatTreatment = TaxTreatment.UNKNOWN, activityScope = FiscalActivity.UNKNOWN,
+            withholdingState = WithholdingState.UNKNOWN, taxes = emptyList(), vatDeductible = VatDeductible.UNKNOWN)
+        val row = SheetsSchema.expenseRow(fresh, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals(1_000.0, row[5])
+        assertEquals(21.0, row[6])
+        assertEquals(210.0, row[7])
+        assertEquals("Sin clasificar", row[31])
+        assertEquals("Sin identificar", row[32])
+    }
+
+    @Test fun `unknown treatment without amounts keeps the existing columns blank`() {
+        val blank = invoice.copy(vatTreatment = TaxTreatment.UNKNOWN, taxes = emptyList(),
+            baseImponible = null, cuotaIva = null, ivaPercent = null, withholdingState = WithholdingState.UNKNOWN)
+        val row = SheetsSchema.expenseRow(blank, conversion, SheetsFiscalProfile.ES_AUTONOMO)
         assertEquals("", row[5])
         assertEquals("", row[6])
         assertEquals("", row[7])
-        assertEquals("", row[9])
-        assertEquals("", row[28])
+        val incomeBlank = income.copy(vatTreatment = TaxTreatment.UNKNOWN, taxes = emptyList(), ivaPercent = 0.0, evidence = null)
+        val incomeRow = SheetsSchema.incomeRow(incomeBlank, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals("", incomeRow[28])
+        assertEquals("", incomeRow[29])
+        assertEquals("", incomeRow[30])
+    }
+
+    @Test fun `unknown income keeps its known tax breakdown`() {
+        val unknown = income.copy(vatTreatment = TaxTreatment.UNKNOWN, taxes = emptyList(), ivaPercent = 21.0,
+            evidence = DocumentEvidence(ScannedDocument(taxBase = 1_000.0, vatAmount = 210.0)))
+        val row = SheetsSchema.incomeRow(unknown, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals(1_000.0, row[28])
+        assertEquals(21.0, row[29])
+        assertEquals(210.0, row[30])
     }
 
     @Test fun `GENERIC row keeps the current shape and values`() {

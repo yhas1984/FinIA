@@ -242,12 +242,16 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
 
     private fun taxes(plan: SheetsWorkbookPlan, uuid: String, kind: String, scope: String, taxes: List<DocumentTax>, currency: String, date: Long) {
         val fiscal = profile == SheetsFiscalProfile.ES_AUTONOMO
-        taxes.forEachIndexed { index, tax -> plan.upsert(ManagedRecord(listOf("$uuid:$kind:$scope:tax:$index", uuid,
-            SheetsSchema.taxKindLabel(kind, conversion.locale), SheetsSchema.taxScopeLabel(scope, conversion.locale),
-            tax.name ?: "", tax.rate ?: "", tax.base ?: "", tax.amount ?: "", currency,
-            SheetsSchema.taxTreatmentLabel(tax.treatment, conversion.locale),
-            SheetsSchema.taxEffectLabel(tax.effect, conversion.locale),
-            SheetsSchema.month(date, fiscal), SheetsSchema.year(date, fiscal)))) }
+        taxes.forEachIndexed { index, tax ->
+            val kindValue = if (fiscal) SheetsSchema.taxKindLabel(kind, conversion.locale) else kind
+            val scopeValue = if (fiscal) SheetsSchema.taxScopeLabel(scope, conversion.locale) else scope
+            val treatmentValue = if (fiscal) SheetsSchema.taxTreatmentLabel(tax.treatment, conversion.locale) else tax.treatment.name
+            val effectValue = if (fiscal) SheetsSchema.taxEffectLabel(tax.effect, conversion.locale) else tax.effect.name
+            plan.upsert(ManagedRecord(listOf("$uuid:$kind:$scope:tax:$index", uuid, kindValue, scopeValue,
+                tax.name ?: "", tax.rate ?: "", tax.base ?: "", tax.amount ?: "", currency,
+                treatmentValue, effectValue,
+                SheetsSchema.month(date, fiscal), SheetsSchema.year(date, fiscal))))
+        }
     }
 
     private companion object {

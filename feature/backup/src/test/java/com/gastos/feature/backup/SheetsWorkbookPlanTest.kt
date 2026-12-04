@@ -62,6 +62,17 @@ class SheetsWorkbookPlanTest {
                 listOf(listOf("Total del documento", "Total del documento (a pagar)", "UUID"))))
         }.isFailure)
     }
+
+    @Test fun `generic plan ignores fiscal aliases and keeps syncing`() {
+        val income = ManagedSheet("Ingresos", listOf("Importe", "UUID"), 1)
+        val plan = SheetsWorkbookPlan(income,
+            SheetSnapshot(1, "Ingresos", listOf(listOf("Importe", "Importe cobrado", "UUID"))))
+        assertEquals(listOf(0, 2), plan.columns)
+        val expense = ManagedSheet("Recibidas", listOf("Total del documento", "UUID"), 1)
+        val totalPlan = SheetsWorkbookPlan(expense,
+            SheetSnapshot(1, "Recibidas", listOf(listOf("Total del documento", "Total antes de retención", "UUID"))))
+        assertEquals(listOf(0, 2), totalPlan.columns)
+    }
     @Test fun `date money and exchange rate formats follow mapped columns in either language`() {
         for (language in SheetsSchema.LocaleCode.entries) {
             val descriptor = SheetsSchema.descriptor(language)
