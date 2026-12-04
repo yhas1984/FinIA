@@ -12,8 +12,3 @@ internal object GeminiConsentGate {
 
     suspend fun allows(provider: AiConsentProvider): Boolean = provider.hasConsent()
 }
-
-internal object AlwaysConsentedProvider : AiConsentProvider {
-    override suspend fun hasConsent(): Boolean = true
-    override suspend fun setConsent(accepted: Boolean) = Unit
-}

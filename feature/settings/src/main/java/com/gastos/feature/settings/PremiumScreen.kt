@@ -29,6 +29,7 @@ fun PremiumScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
     var forcedAccountMode by remember { mutableStateOf<ProAccountMode?>(null) }
     var showLegacyPreview by remember { mutableStateOf(false) }
@@ -36,12 +37,14 @@ fun PremiumScreen(
     var showLegacyProBanner by remember { mutableStateOf(true) }
 
     // Estados reales de Play Billing (BillingManager) mapeados a la hoja estática v4.4.
-    LaunchedEffect(uiState.purchaseError) {
-        proPurchaseStateFromBilling(uiState.purchaseError, uiState.hasPendingPurchase)
-            ?.let { previewState = it }
-    }
-    LaunchedEffect(uiState.hasPendingPurchase) {
-        if (uiState.hasPendingPurchase) previewState = ProPurchaseState.PENDING
+    if (uiState.isDebug && !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
+        LaunchedEffect(uiState.purchaseError) {
+            proPurchaseStateFromBilling(uiState.purchaseError, uiState.hasPendingPurchase)
+                ?.let { previewState = it }
+        }
+        LaunchedEffect(uiState.hasPendingPurchase) {
+            if (uiState.hasPendingPurchase) previewState = ProPurchaseState.PENDING
+        }
     }
 
     Scaffold(
@@ -187,7 +190,7 @@ fun PremiumScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                uiState.billingNotice?.let { notice ->
+                if (!staticPro) uiState.billingNotice?.let { notice ->
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = notice,
@@ -197,7 +200,6 @@ fun PremiumScreen(
                 }
             } else {
                 val price = uiState.productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
-                val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -257,7 +259,7 @@ fun PremiumScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                uiState.purchaseError?.let { err ->
+                if (!staticPro) uiState.purchaseError?.let { err ->
                     Text(
                         text = err,
                         style = MaterialTheme.typography.bodySmall,
@@ -265,7 +267,7 @@ fun PremiumScreen(
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
                 }
-                uiState.billingNotice?.let { notice ->
+                if (!staticPro) uiState.billingNotice?.let { notice ->
                     Text(
                         text = notice,
                         style = MaterialTheme.typography.bodySmall,

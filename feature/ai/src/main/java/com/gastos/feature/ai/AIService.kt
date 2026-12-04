@@ -75,7 +75,7 @@ class AIService @Inject constructor(
     private val fiscalConfigRepository: CountryFiscalConfigRepository,
     private val geminiRestClient: GeminiRestClient,
     private val currencyPreference: CurrencyPreference,
-    private val aiConsentProvider: AiConsentProvider = AlwaysConsentedProvider
+    private val aiConsentProvider: AiConsentProvider
 ) {
     @Volatile
     private var currentApiKey: String = ""

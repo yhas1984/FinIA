@@ -215,7 +215,7 @@ fun ExportAdvisorSheet(
                     val needsPro = selectedFormat == ReportFormat.CSV && !isPro
                     val ctaLabel = when {
                         isLedgerPdf -> "El libro solo está disponible en CSV."
-                        needsPro -> "Ver Pro para CSV"
+                        needsPro -> "CSV · próximamente"
                         selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.PDF -> "Exportar PDF"
                         selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.CSV -> "Exportar CSV"
                         else -> "Exportar libro CSV"
