@@ -7,11 +7,12 @@
   <title>FinAI · Finanzas personales con IA para Android</title>
   <meta name="description" content="FinAI es una aplicación Android de finanzas personales con IA para registrar gastos, ingresos y facturas; exporta a Google Sheets y usa Google Drive bajo control del usuario.">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <meta name="author" content="Yhas1984">
+  <meta name="author" content="YHAS Dev">
   <meta name="application-name" content="FinAI">
-  <meta name="developer" content="Yhas1984">
-  <meta name="contact" content="ymi2021@gmail.com">
+  <meta name="developer" content="YHAS Dev">
+  <meta name="contact" content="ymiydev@gmail.com">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
   <link rel="icon" type="image/png" sizes="180x180" href="favicon-180.png">
   <link rel="icon" href="finai-logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="finai-logo.png">
@@ -34,7 +35,7 @@
     "applicationCategory": "FinanceApplication",
     "applicationSubCategory": "Personal Finance Manager",
     "operatingSystem": "Android",
-    "softwareVersion": "1.2.0",
+    "softwareVersion": "1.9.11",
     "image": "https://finai.leadpilot.es/finai-logo.png",
     "description": "Aplicación Android de finanzas personales con IA para registrar gastos, ingresos y facturas; exporta a Google Sheets y utiliza Google Drive bajo control del usuario.",
     "url": "https://finai.leadpilot.es/",
@@ -42,13 +43,13 @@
     "softwareRequirements": "Android 8.0 (API 26) o superior",
     "author": {
       "@type": "Person",
-      "name": "Yhas1984",
-      "email": "ymi2021@gmail.com"
+      "name": "YHAS Dev",
+      "email": "ymiydev@gmail.com"
     },
     "publisher": {
       "@type": "Person",
-      "name": "Yhas1984",
-      "email": "ymi2021@gmail.com"
+      "name": "YHAS Dev",
+      "email": "ymiydev@gmail.com"
     },
     "offers": {
       "@type": "Offer",
@@ -157,20 +158,12 @@
       height: 54px;
       display: grid;
       place-items: center;
-      border-radius: 18px;
-      background: linear-gradient(145deg, var(--accent), var(--accent-2));
-      box-shadow: 0 18px 40px rgba(189, 147, 249, 0.32);
+      border-radius: 15px;
+      background: transparent;
+      box-shadow: 0 18px 40px rgba(123, 92, 255, 0.35);
       overflow: hidden;
       flex: none;
       position: relative;
-    }
-    .mark::after {
-      content: "";
-      position: absolute;
-      inset: 1px;
-      border-radius: 17px;
-      background: linear-gradient(180deg, rgba(255,255,255,0.15), rgba(0,0,0,0.05));
-      pointer-events: none;
     }
     .mark img { width: 100%; height: 100%; display: block; position: relative; z-index: 1; }
     .brand strong {
@@ -677,7 +670,7 @@
       "name": "¿FinAI es gratis?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Las funciones avanzadas —más turnos de memoria del asistente y copias de seguridad cifradas en Drive— forman parte del plan Premium."
+        "text": "Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Premium es un pago único (no una suscripción) y añade más turnos de memoria del asistente, la sincronización con Google Sheets, las fotos de facturas en Drive, el backup automático cifrado y la exportación del resumen de IVA."
       }
     },
     {
@@ -693,7 +686,7 @@
       "name": "¿Dónde se guardan mis datos?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "En tu dispositivo. FinAI no tiene servidores propios donde copiarlos, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256."
+        "text": "En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium, un servicio de verificación puede guardar solo el hash del token de compra de Google Play y el identificador del pedido, nunca tus gastos ni facturas."
       }
     },
     {
@@ -746,7 +739,7 @@
 
     <section class="hero" id="inicio" aria-labelledby="hero-title">
       <article class="panel hero-main">
-        <span class="eyebrow"><span class="dot-live" aria-hidden="true"></span>FinAI · v1.2.0 ya disponible</span>
+        <span class="eyebrow"><span class="dot-live" aria-hidden="true"></span>FinAI · v1.9.11 ya disponible</span>
         <h1 id="hero-title">Tu dinero, <span class="gradient-text">bajo control</span> y con IA.</h1>
         <p class="hero-tagline">
           FinAI registra gastos e ingresos con un asistente IA, escanea facturas desde la cámara
@@ -768,7 +761,7 @@
           </div>
           <div class="metric">
             <span>Desarrollador</span>
-            <strong>Yhas1984</strong>
+            <strong>YHAS Dev</strong>
           </div>
         </div>
 
@@ -781,8 +774,8 @@
 
       <aside class="panel hero-side" aria-label="Captura destacada de la app">
         <div class="shot">
-          <span class="shot-badge">● Live</span>
-          <img src="screenshot-balance.png" alt="Captura de la pantalla Dashboard de FinAI con balance mensual">
+          <span class="shot-badge">Captura de la app</span>
+          <picture><source srcset="screenshot-balance.webp" type="image/webp"><img width="1080" height="1920" fetchpriority="high" decoding="async" src="screenshot-balance.png" alt="Captura de la pantalla Dashboard de FinAI con balance mensual"></picture>
         </div>
       </aside>
     </section>
@@ -798,7 +791,7 @@
       </div>
       <div class="stat violet">
         <span class="num">AES-256</span>
-        <span class="label">Cifrado extremo a extremo del backup</span>
+        <span class="label">Cifrado del backup con tu contraseña</span>
       </div>
       <div class="stat green">
         <span class="num">7+</span>
@@ -844,7 +837,7 @@
           <article class="feature">
             <div class="icon" aria-hidden="true">☁️</div>
             <h3>Backup cifrado en Drive</h3>
-            <p>Archivo <code>.finai</code> portátil y hasta cinco copias diarias cifradas en tu espacio privado de Drive (Premium).</p>
+            <p>Archivo <code>.finai</code> portátil y hasta cinco copias cifradas (una automática al día) en tu espacio privado de Drive (Premium).</p>
             <span class="badge">AES-256-GCM</span>
           </article>
         </div>
@@ -853,23 +846,23 @@
       <section class="panel section" id="capturas" aria-labelledby="shots-title">
         <div class="section-head">
           <h2 id="shots-title">La app, en detalle</h2>
-          <p>Una interfaz limpia, oscura por defecto, fiel a la paleta real de FinAI.</p>
+          <p>Una interfaz limpia, con modo claro y oscuro según tu móvil, fiel a la paleta real de FinAI.</p>
         </div>
         <div class="showcase">
           <article class="tile">
-            <img src="screenshot-balance.png" alt="Captura del dashboard con balance del mes y gráfico de 7 días">
+            <picture><source srcset="screenshot-balance.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-balance.png" alt="Captura del dashboard con balance del mes y gráfico de 7 días"></picture>
             <span class="label">Dashboard</span>
           </article>
           <article class="tile">
-            <img src="screenshot-scan.png" alt="Captura del flujo de escaneo de una factura desde la cámara">
+            <picture><source srcset="screenshot-scan.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-scan.png" alt="Captura del flujo de escaneo de una factura desde la cámara"></picture>
             <span class="label">Escaneo IA</span>
           </article>
           <article class="tile">
-            <img src="screenshot-sheets.png" alt="Captura de la exportación a Google Sheets y backup Premium">
+            <picture><source srcset="screenshot-sheets.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-sheets.png" alt="Captura de la exportación a Google Sheets y backup Premium"></picture>
             <span class="label">Sheets y Drive</span>
           </article>
           <article class="tile">
-            <img src="screenshot-assistant.png" alt="Captura del asistente conversacional con streaming">
+            <picture><source srcset="screenshot-assistant.webp" type="image/webp"><img width="1080" height="1920" loading="lazy" decoding="async" src="screenshot-assistant.png" alt="Captura del asistente conversacional con streaming"></picture>
             <span class="label">Asistente IA</span>
           </article>
         </div>
@@ -928,7 +921,7 @@
           </div>
           <div class="legal-box">
             <h3 style="margin:0 0 8px; color: var(--text-strong); font-size: 1.05rem;">Privacidad verificable</h3>
-            <p class="fine">FinAI no vende tus datos, no los usa para publicidad y no dispone de servidores propios donde copiarlos.</p>
+            <p class="fine">FinAI no vende tus datos, no los usa para publicidad y no copia tus movimientos financieros a un servidor propio. La verificación de una compra Premium puede guardar solo el hash del token de Google Play y el identificador del pedido.</p>
             <ul class="list">
               <li><span class="dot" aria-hidden="true"></span><span>Acceso limitado a los archivos que FinAI crea en Drive.</span></li>
               <li><span class="dot" aria-hidden="true"></span><span>Los backups Premium nunca se descifran sin tu contraseña.</span></li>
@@ -980,7 +973,7 @@
         <div class="cards">
             <article class="feature">
               <h3>¿FinAI es gratis?</h3>
-              <p>Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Las funciones avanzadas —más turnos de memoria del asistente y copias de seguridad cifradas en Drive— forman parte del plan Premium.</p>
+              <p>Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Premium es un pago único (no una suscripción) y añade más turnos de memoria del asistente, la sincronización con Google Sheets, las fotos de facturas en Drive, el backup automático cifrado y la exportación del resumen de IVA.</p>
             </article>
             <article class="feature">
               <h3>¿Necesito una cuenta de Google?</h3>
@@ -988,7 +981,7 @@
             </article>
             <article class="feature">
               <h3>¿Dónde se guardan mis datos?</h3>
-              <p>En tu dispositivo. FinAI no tiene servidores propios donde copiarlos, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256.</p>
+              <p>En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium, un servicio de verificación puede guardar solo el hash del token de compra de Google Play y el identificador del pedido, nunca tus gastos ni facturas.</p>
             </article>
             <article class="feature">
               <h3>¿Cómo registro un gasto?</h3>
@@ -1008,11 +1001,11 @@
       <section class="cta" aria-labelledby="cta-title">
         <div>
           <h2 id="cta-title">Empieza a usar FinAI hoy</h2>
-          <p>Descarga gratuita en Google Play. Sin servidores propios, sin publicidad, con backup cifrado opcional.</p>
+          <p>Descarga gratuita en Google Play. Sin publicidad, con tus datos financieros en el dispositivo y un backup cifrado opcional.</p>
         </div>
         <div class="actions">
           <a class="button primary" href="https://play.google.com/store/apps/details?id=com.gastos.ingresos" rel="noopener noreferrer">Descargar FinAI</a>
-          <a class="pill" href="mailto:ymi2021@gmail.com">Hablar con el desarrollador</a>
+          <a class="pill" href="mailto:ymiydev@gmail.com">Hablar con el desarrollador</a>
         </div>
       </section>
 
@@ -1029,8 +1022,8 @@
               <a class="link" href="https://play.google.com/store/apps/details?id=com.gastos.ingresos" rel="noopener noreferrer">
                 <span>FinAI en Google Play</span><span aria-hidden="true">↗</span>
               </a>
-              <a class="link" href="mailto:ymi2021@gmail.com">
-                <span>Contacto: ymi2021@gmail.com</span><span aria-hidden="true">✉</span>
+              <a class="link" href="mailto:ymiydev@gmail.com">
+                <span>Contacto: ymiydev@gmail.com</span><span aria-hidden="true">✉</span>
               </a>
             </div>
           </div>
@@ -1049,10 +1042,11 @@
 
     <footer>
       <div class="row">
-        <p>&copy; 2026 <strong>FinAI</strong> · Desarrollado por <strong>Yhas1984</strong></p>
+        <p>&copy; 2026 <strong>FinAI</strong> · Desarrollado por <strong>YHAS Dev</strong></p>
         <address>
-          <a href="mailto:ymi2021@gmail.com">ymi2021@gmail.com</a> ·
-          <a href="https://finai.leadpilot.es/">finai.leadpilot.es</a>
+          <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> ·
+          <a href="https://finai.leadpilot.es/">finai.leadpilot.es</a> ·
+          <a href="https://finkit.eu/" rel="noopener noreferrer">Calculadoras para autónomos en FinKit</a>
         </address>
       </div>
     </footer>
