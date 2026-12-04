@@ -42,13 +42,16 @@ class SheetsRecoveryPlanTest {
         assertTrue(runCatching { SheetsRecoveryPlan.build(book(false,true).setSpreadsheetId("other"),book(true,true),SheetsSchema.LocaleCode.ES) }.isFailure)
     }
 
-    @Test fun `recovery accepts a personal legacy total alias on downgrade`() {
+    @Test fun `recovery service resolves a previous fiscal profile with personal exact aliases`() {
         val defs = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
         fun book(): Spreadsheet = Spreadsheet().setSpreadsheetId("same").setSheets(defs.mapIndexed { id, definition ->
-            val headers = if (id == 0) {
-                SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            val headers = when (id) {
+                0 -> SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
                     .toMutableList().apply { add("Total antes de retención") }
-            } else definition.headers.toMutableList()
+                1 -> SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+                    .toMutableList().apply { add("Importe") }
+                else -> definition.headers.toMutableList()
+            }
             val row = MutableList<Any>(headers.size) { "" }
             row[definition.keyIndex] = when (definition.key) {
                 SheetMetadata.EXPENSES, SheetMetadata.INCOMES -> uuid
@@ -61,10 +64,18 @@ class SheetsRecoveryPlanTest {
                     RowData().setValues(values.map { CellData().setUserEnteredValue(ExtendedValue().setStringValue(it.toString())) })
                 })))
         })
-        val plan = SheetsRecoveryPlan.build(book(), book(), SheetsSchema.LocaleCode.ES,
-            SheetsFiscalProfile.GENERIC, preferFiscalAliases = true)
+        val saved = book()
+        val current = book()
+        val prefer = SheetsRecoveryPlan.preferFiscalAliases(saved, SheetsSchema.LocaleCode.ES,
+            SheetsFiscalProfile.GENERIC)
+        assertTrue(prefer)
+        val plan = SheetsRecoveryPlan.build(saved, current, SheetsSchema.LocaleCode.ES,
+            SheetsFiscalProfile.GENERIC, preferFiscalAliases = prefer)
         assertEquals(4, plan.restoredRows)
         assertTrue(plan.requests.isNotEmpty())
+        val personalIncome = current.sheets[1].data.single().rowData.first().getValues().size - 1
+        assertTrue(plan.requests.mapNotNull { it.updateCells }
+            .none { it.start.sheetId == 1 && it.start.rowIndex == 0 && it.start.columnIndex == personalIncome })
     }
 
     @Test fun `recovery follows a renamed managed tab by metadata`() {

@@ -715,9 +715,11 @@ class EditInvoiceViewModel @Inject constructor(
                 form.ivaPercent.isBlank()
             val unknownWithoutData = unknownNoRate && enteredBase == null && enteredCuota == null
             val partialManual = unknownNoRate && ((enteredBase == null) != (enteredCuota == null))
+            val orphanPositiveQuota = unknownNoRate && enteredCuota != null && enteredCuota > 0.0 &&
+                (enteredBase == null || enteredBase == 0.0)
             val vatDisabled = (!form.vatEnabled && form.taxes.isEmpty() && !nonTaxable) || unknownWithoutData
             val effectiveBase = if (vatDisabled || (partialManual && enteredBase == null)) null else fiscal.baseImponible
-            val effectiveVatAmount = if (vatDisabled || (partialManual && enteredCuota == null)) null
+            val effectiveVatAmount = if (vatDisabled || orphanPositiveQuota || (partialManual && enteredCuota == null)) null
                 else if (nonTaxable) 0.0 else fiscal.ivaAmount
             val effectiveVatPercent = if (vatDisabled || unknownNoRate || nonTaxable) null else fiscal.ivaPercent
             val legacyMixed: Boolean = originalInvoice?.evidence?.document?.lines?.mapNotNull { it.vatPercent }?.distinct()?.size?.let { it > 1 } == true

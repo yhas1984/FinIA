@@ -17,7 +17,8 @@ internal data class SheetFormula(val value: String)
 internal data class ManagedSheet(val title: String, val headers: List<Any>, val keyIndex: Int,
     val dateColumns: Set<Int> = emptySet(), val rateColumns: Set<Int> = emptySet(), val numberColumns: Set<Int> = emptySet(), val percentColumns: Set<Int> = emptySet(),
     val key: String = "", val datePattern: String = "yyyy-mm-dd", val legacyHeaderSets: List<List<Any>> = emptyList(),
-    val strictAliasMatch: Boolean = false, val fiscalCanonicalHeaders: Map<String, String> = emptyMap())
+    val strictAliasMatch: Boolean = false, val fiscalCanonicalHeaders: Map<String, String> = emptyMap(),
+    val fiscalMarkers: Set<String> = emptySet())
 internal data class SheetSnapshot(val id: Int, val title: String, val rows: List<List<Any>>, val rowCount: Int = 1000, val columnCount: Int = 26)
 internal data class ManagedRecord(val values: List<Any>, val legacyKey: Long? = null, val legacyChecks: Map<Int, Any> = emptyMap())
 
@@ -42,15 +43,15 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
             val fiscalCanonicalMatches: List<Int> = if (fiscalCanonical != null) {
                 headers.indices.filter { headers[it] == fiscalCanonical }
             } else emptyList()
-            if (preferFiscalAliases) {
-                check(fiscalCanonicalMatches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
-            }
+            val looksFiscal = definition.fiscalMarkers.isNotEmpty() &&
+                definition.fiscalMarkers.all { it in headers }
+            val prefer = preferFiscalAliases || looksFiscal
             // The fiscal definition prefers its exact canonical header; a personal column that
             // happens to use a legacy alias does not make the pair ambiguous. Only two managed
             // canonical headers (or, without a canonical, two aliases) are rejected.
             val matches: List<Int> = when {
                 definition.strictAliasMatch -> if (exact.isNotEmpty()) exact else aliasMatches
-                preferFiscalAliases && fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
+                prefer && fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
                 exact.isNotEmpty() -> exact
                 fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
                 else -> aliasMatches

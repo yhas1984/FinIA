@@ -15,6 +15,23 @@ internal object SheetsRecoveryPlan {
     fun signature(book: Spreadsheet): String = MessageDigest.getInstance("SHA-256")
         .digest(GsonFactory.getDefaultInstance().toString(book).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
+    /**
+     * The saved snapshot does not carry Drive appProperties. If the current profile is GENERIC but
+     * the saved headers still contain the complete fiscal set, the previous profile was ES and the
+     * generic plan must prefer the managed fiscal canonical columns.
+     */
+    fun preferFiscalAliases(saved: Spreadsheet, locale: SheetsSchema.LocaleCode,
+        currentProfile: SheetsFiscalProfile): Boolean {
+        if (currentProfile != SheetsFiscalProfile.GENERIC) return false
+        val fiscalDefinitions = managedSheetDefinitions(locale, SheetsFiscalProfile.ES_AUTONOMO)
+        val genericDefinitions = managedSheetDefinitions(locale, SheetsFiscalProfile.GENERIC)
+        val headers = saved.sheets.orEmpty().mapNotNull { rows(it).firstOrNull()?.map { value -> value.toString() } }
+        return fiscalDefinitions.zip(genericDefinitions).any { (fiscal, generic) ->
+            val markers = fiscal.headers.drop(generic.headers.size).map { it.toString() }.toSet()
+            markers.isNotEmpty() && headers.any { row -> markers.all { it in row } }
+        }
+    }
+
     fun build(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode,
         profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
         preferFiscalAliases: Boolean = false): Plan {

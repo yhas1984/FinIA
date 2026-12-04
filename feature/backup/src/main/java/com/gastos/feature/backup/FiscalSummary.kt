@@ -377,9 +377,6 @@ object VatSummaryCalculator {
 
     internal fun invoiceComponents(invoice: Invoice): DocComponents {
         val fromTaxes = componentsOf(invoice.taxes, null)
-        if (fromTaxes.hasAmountWithoutRate || fromTaxes.hasMissingAmount || fromTaxes.hasExempt) {
-            return fromTaxes
-        }
         val exempt = invoice.vatTreatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
         val zeroRated = invoice.vatTreatment == TaxTreatment.ZERO_RATED
         if (exempt || zeroRated) {
@@ -388,6 +385,9 @@ object VatSummaryCalculator {
                 listOf(Component(BigDecimal.ZERO, money(base ?: 0.0), money(0.0)))
             } else emptyList()
             return DocComponents(taxable, fromTaxes.withholding, hasAmountWithoutRate = false, hasExempt = exempt)
+        }
+        if (fromTaxes.hasAmountWithoutRate || fromTaxes.hasMissingAmount || fromTaxes.hasExempt) {
+            return fromTaxes
         }
         val baseComponents = if (fromTaxes.taxable.isNotEmpty()) {
             fromTaxes

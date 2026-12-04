@@ -275,6 +275,16 @@ class SheetsFiscalProfileTest {
         }
     }
 
+    @Test fun `zero rated invoice with an exempt tax row stays at zero`() {
+        val sample = invoice.copy(vatTreatment = TaxTreatment.ZERO_RATED, ivaPercent = null,
+            taxes = listOf(DocumentTax("IVA", 21.0, 1_000.0, 210.0, TaxTreatment.EXEMPT, TaxEffect.CHARGE)))
+        val components = VatSummaryCalculator.invoiceComponents(sample)
+        assertEquals(java.math.BigDecimal.ZERO, components.taxable.single().rate)
+        val row = SheetsSchema.expenseRow(sample, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals(0.0, row[6])
+        assertEquals(0.0, row[7])
+    }
+
     @Test fun `profile switch requires filter and appearance refresh`() {
         val changed = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION, SheetsFiscalProfile.GENERIC,
             SheetsFiscalProfile.ES_AUTONOMO)

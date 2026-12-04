@@ -296,7 +296,9 @@ class SheetsExportService @Inject constructor(
             val file = SheetsRecoverySnapshot.list(java.io.File(context.noBackupFilesDir, "sheets-recovery"), key, book)
                 .singleOrNull { it.name == snapshot.fileName } ?: error("SHEETS_RECOVERY_UNAVAILABLE")
             val current = runInterruptible { sheets.spreadsheets().get(book).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute() }
-            val plan = SheetsRecoveryPlan.build(SheetsRecoverySnapshot.read(file), current, locale, profile)
+            val saved = SheetsRecoverySnapshot.read(file)
+            val plan = SheetsRecoveryPlan.build(saved, current, locale, profile,
+                preferFiscalAliases = SheetsRecoveryPlan.preferFiscalAliases(saved, locale, profile))
             SheetsRecoveryPreview(key, book, snapshot, SheetsRecoveryPlan.signature(current), plan.restoredRows, plan.removedRows)
         }
     }
@@ -315,7 +317,8 @@ class SheetsExportService @Inject constructor(
             val saved = SheetsRecoverySnapshot.read(file)
             val current = runInterruptible { sheets.spreadsheets().get(preview.workbookId).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute() }
             check(SheetsRecoveryPlan.signature(current) == preview.currentSignature) { "SHEETS_RECOVERY_CHANGED" }
-            val plan = SheetsRecoveryPlan.build(saved, current, locale, profile)
+            val plan = SheetsRecoveryPlan.build(saved, current, locale, profile,
+                preferFiscalAliases = SheetsRecoveryPlan.preferFiscalAliases(saved, locale, profile))
             SheetsRecoverySnapshot.save(directory, key, current, protectFileName = file.name)
             verifyWriter(drive, preview.workbookId)
             check(getLastSignedInAccount()?.let { SheetsLinkStore.getAccountPreferenceKey(it.id, it.email) } == key) { "WRONG_ACCOUNT" }

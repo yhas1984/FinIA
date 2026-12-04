@@ -62,6 +62,24 @@ class SheetsWorkbookPlanTest {
         assertEquals(listOf(1, 2), totalPlan.columns)
     }
 
+    @Test fun `fiscal markers make the generic plan prefer the managed header without a flag`() {
+        val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            .toMutableList().apply { add("Importe") }
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 40))
+        assertEquals(2, plan.columns[2])
+        assertTrue(plan.finish().mapNotNull { it.updateCells }
+            .none { it.start.rowIndex == 0 && it.start.columnIndex == headers.lastIndex })
+    }
+
+    @Test fun `two aliases without a canonical header are rejected`() {
+        val expense = ManagedSheet("Recibidas", listOf("Total del documento (a pagar)", "UUID"), 1,
+            strictAliasMatch = true)
+        assertTrue(runCatching {
+            SheetsWorkbookPlan(expense, SheetSnapshot(1, "Recibidas",
+                listOf(listOf("Total del documento", "Total antes de retención", "UUID"))))
+        }.isFailure)
+    }
     @Test fun `two managed canonical headers are still rejected`() {
         val income = ManagedSheet("Ingresos", listOf("Importe cobrado", "UUID"), 1, strictAliasMatch = true)
         assertTrue(runCatching {

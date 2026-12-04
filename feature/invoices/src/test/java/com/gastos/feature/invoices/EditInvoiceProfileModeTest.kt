@@ -222,6 +222,51 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
+    fun `positive quota alone without VAT is not persisted orphaned`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 16L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == null &&
+                    it.cuotaIva == null && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `zero base with positive quota does not persist the orphan quota`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 17L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("21")
+        vm.updateBaseImponible("0")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == 0.0 &&
+                    it.cuotaIva == null && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
     fun `personal profile defaults to Ticket without VAT and saves null VAT`() = runTest(dispatcher) {
         val repo = mockk<InvoiceRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())

@@ -108,6 +108,23 @@ class SheetsAppearancePlanTest {
         assertEquals(1,backups)
         assertEquals(1,batches.size)
     }
+    @Test fun `downgrade appearance updater accepts a personal legacy total alias`() = runTest {
+        val api = mockk<Sheets>(relaxed = true)
+        val source = book()
+        val fiscal = SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            .toMutableList().apply { add("Total antes de retención") }
+        source.sheets[0].data = listOf(GridData().setRowData(listOf(RowData().setValues(fiscal.map { value ->
+            CellData().setUserEnteredValue(ExtendedValue().setStringValue(value.toString()))
+        }))))
+        every { api.spreadsheets().get("same-book").setIncludeGridData(false).execute() } returns source
+        every { api.spreadsheets().get("same-book").setIncludeGridData(true).setFields(any()).execute() } returns source
+        val batches = mutableListOf<BatchUpdateSpreadsheetRequest>()
+        every { api.spreadsheets().batchUpdate("same-book", capture(batches)).execute() } returns BatchUpdateSpreadsheetResponse()
+        SheetsAppearanceUpdater(api, "same-book", {}, {}).apply(SheetsSchema.LocaleCode.ES,
+            force = true, profile = SheetsFiscalProfile.GENERIC, preferFiscalAliases = true)
+        assertEquals(1, batches.size)
+    }
+
     @Test fun `unverified backup or changed writer prevents style commit`() = runTest {
         for (failBackup in listOf(true,false)) {
             val api = mockk<Sheets>(relaxed=true)
