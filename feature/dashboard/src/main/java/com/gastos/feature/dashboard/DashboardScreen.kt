@@ -626,12 +626,23 @@ private fun WeeklyChartWidget(uiState: DashboardUiState, fmt: (Double) -> String
         if (uiState.dailyData.isNotEmpty()) {
             WeeklyBarChart(dailyData = uiState.dailyData)
             Spacer(modifier = Modifier.height(10.dp))
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
             uiState.dailyData.forEach { day ->
-                Row(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(day.dayLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    Text(fmt(day.gastos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(fmt(day.ingresos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                if (largeFont) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(day.dayLabel, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(fmt(day.gastos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            Text(fmt(day.ingresos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(day.dayLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        Text(fmt(day.gastos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(fmt(day.ingresos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    }
                 }
             }
         } else {
