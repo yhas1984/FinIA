@@ -12,7 +12,12 @@ class BackupReformGateTest {
         val oldDto = RestorableSettingsDto("", "EUR", "ES", "system")
         assertEquals(
             ReformCountryState.NO_ES,
-            ReformGate.stateAfterRestore(oldDto.defaultCountry, oldDto.defaultCountryChosen, "FR")
+            ReformGate.stateAfterRestore(
+                oldDto.defaultCountry,
+                oldDto.defaultCountryChosen,
+                oldDto.reformCountryOverride,
+                "FR"
+            )
         )
     }
 
@@ -23,11 +28,17 @@ class BackupReformGateTest {
             defaultCurrency = "EUR",
             defaultCountry = "ES",
             darkMode = "system",
-            defaultCountryChosen = true
+            defaultCountryChosen = true,
+            reformCountryOverride = ReformGate.SPAIN
         )
         assertEquals(
             ReformCountryState.ES,
-            ReformGate.stateAfterRestore(dto.defaultCountry, dto.defaultCountryChosen, "FR")
+            ReformGate.stateAfterRestore(
+                dto.defaultCountry,
+                dto.defaultCountryChosen,
+                dto.reformCountryOverride,
+                "FR"
+            )
         )
     }
 }

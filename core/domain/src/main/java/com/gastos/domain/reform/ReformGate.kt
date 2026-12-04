@@ -4,22 +4,35 @@ package com.gastos.domain.reform
 enum class ReformCountryState { ES, NO_ES, UNKNOWN }
 
 /**
- * Puerta única de la reforma 2.0. Sin GPS ni IP: país fiscal declarado o
- * `BillingConfig.countryCode` de Play; si no hay dato, se pregunta.
+ * Puerta única de la reforma 2.0. Sin GPS ni IP: override guardado (ES/OTHER),
+ * país fiscal declarado o `BillingConfig.countryCode` de Play; si no hay dato,
+ * se pregunta. Un país desconocido nunca habilita la reforma.
  */
 object ReformGate {
     const val SPAIN = "ES"
+    const val OTHER = "OTHER"
 
     /** `null` = decidir por país; true/false = forzar para QA (solo builds debug). */
     @Volatile
     var debugOverride: Boolean? = null
 
+    /**
+     * [reformOverride] es la elección explícita del gate (ES/OTHER) y no contamina
+     * el país fiscal. Después cuenta el país fiscal elegido y, por último, Play.
+     */
     fun stateFor(
+        reformOverride: String?,
         userCountry: String?,
         userChosen: Boolean,
         billingCountry: String?
     ): ReformCountryState {
         debugOverride?.let { return if (it) ReformCountryState.ES else ReformCountryState.NO_ES }
+        when (reformOverride?.trim()?.uppercase()) {
+            SPAIN -> return ReformCountryState.ES
+            OTHER -> return ReformCountryState.NO_ES
+            null, "" -> Unit
+            else -> return stateForCountry(reformOverride)
+        }
         if (userChosen) return stateForCountry(userCountry)
         if (!billingCountry.isNullOrBlank()) return stateForCountry(billingCountry)
         return ReformCountryState.UNKNOWN
@@ -36,9 +49,11 @@ object ReformGate {
     fun stateAfterRestore(
         restoredCountry: String?,
         restoredChosen: Boolean?,
+        restoredOverride: String?,
         billingCountry: String?
     ): ReformCountryState = stateFor(
-        userCountry = restoredCountry.takeIf { restoredChosen == true },
+        reformOverride = restoredOverride,
+        userCountry = restoredCountry,
         userChosen = restoredChosen == true,
         billingCountry = billingCountry
     )

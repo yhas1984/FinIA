@@ -192,7 +192,8 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(
                 uiState.isLoading,
                 uiState.settings.defaultCountryChosen,
-                uiState.settings.defaultCountry
+                uiState.settings.defaultCountry,
+                uiState.settings.reformCountryOverride
             ) {
                 countryResolution = CountryResolution.Resolving
                 countryResolution = if (uiState.isLoading) {
@@ -213,8 +214,13 @@ class MainActivity : ComponentActivity() {
                 when (val resolution = countryResolution) {
                     CountryResolution.Resolving -> CountrySplash()
                     CountryResolution.NeedsGate -> CountryGateScreen(onContinue = { spain ->
-                        // "Otro país" usa XX hasta que la Fase 1 añada el selector completo.
-                        settingsViewModel.updateDefaultCountry(if (spain) "ES" else "XX")
+                        if (spain) {
+                            settingsViewModel.updateReformCountryOverride("ES")
+                            settingsViewModel.updateDefaultCountry("ES")
+                        } else {
+                            // No se toca defaultCountry: el país fiscal real queda intacto.
+                            settingsViewModel.updateReformCountryOverride("OTHER")
+                        }
                     })
                     is CountryResolution.Decided -> FinAIApp(
                         importedDocument = importedDocument,

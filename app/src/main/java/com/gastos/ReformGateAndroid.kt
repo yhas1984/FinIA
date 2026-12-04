@@ -12,26 +12,34 @@ sealed interface CountryResolution {
 }
 
 /**
- * Resuelve el país sin Locale ni SIM: override guardado → BillingConfig de Play
- * → pregunta. Un país desconocido no habilita la reforma.
+ * Resuelve el país sin Locale ni SIM: elección del gate → país fiscal elegido →
+ * BillingConfig de Play → pregunta. Un país desconocido no habilita la reforma.
  */
 object ReformGateAndroid {
 
+    private fun decide(settings: AppSettings, billingCountry: String?): CountryResolution =
+        CountryResolution.Decided(
+            ReformGate.stateFor(
+                reformOverride = settings.reformCountryOverride,
+                userCountry = settings.defaultCountry.takeIf { settings.defaultCountryChosen },
+                userChosen = settings.defaultCountryChosen,
+                billingCountry = billingCountry
+            ),
+            settings.defaultCountry.takeIf { settings.defaultCountryChosen }
+        )
+
     fun fromSettings(settings: AppSettings): CountryResolution? =
-        if (settings.defaultCountryChosen) {
-            CountryResolution.Decided(
-                ReformGate.stateFor(settings.defaultCountry, true, null),
-                settings.defaultCountry
-            )
+        if (!settings.reformCountryOverride.isNullOrBlank() || settings.defaultCountryChosen) {
+            decide(settings, billingCountry = null)
         } else {
             null
         }
 
     suspend fun resolve(context: Context, settings: AppSettings): CountryResolution {
-        if (settings.defaultCountryChosen) return fromSettings(settings)!!
+        fromSettings(settings)?.let { return it }
         ReformGate.debugOverride?.let {
             return CountryResolution.Decided(
-                ReformGate.stateFor(null, false, null),
+                ReformGate.stateFor(null, null, false, null),
                 null
             )
         }
@@ -39,7 +47,7 @@ object ReformGateAndroid {
         return if (billingCountry.isNullOrBlank()) {
             CountryResolution.NeedsGate
         } else {
-            CountryResolution.Decided(ReformGate.stateForCountry(billingCountry), billingCountry)
+            decide(settings, billingCountry)
         }
     }
 }
