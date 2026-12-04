@@ -128,14 +128,16 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
     private fun formatRequests(): List<Request> {
         val output = mutableListOf<Request>()
         val lastRow: Int = maxOf(1, snapshot.rows.size, (pendingValues.keys.maxOrNull() ?: 0) + 1)
-        definition.headers.indices.forEach { index ->
-            val format = numberFormat(index) ?: return@forEach
-            val column = columns[index]
-            output += Request().setRepeatCell(RepeatCellRequest()
-                .setRange(GridRange().setSheetId(snapshot.id).setStartRowIndex(1).setEndRowIndex(lastRow)
-                    .setStartColumnIndex(column).setEndColumnIndex(column + 1))
-                .setCell(CellData().setUserEnteredFormat(CellFormat().setNumberFormat(format)))
-                .setFields("userEnteredFormat.numberFormat"))
+        if (lastRow > 1) {
+            definition.headers.indices.forEach { index ->
+                val format = numberFormat(index) ?: return@forEach
+                val column = columns[index]
+                output += Request().setRepeatCell(RepeatCellRequest()
+                    .setRange(GridRange().setSheetId(snapshot.id).setStartRowIndex(1).setEndRowIndex(lastRow)
+                        .setStartColumnIndex(column).setEndColumnIndex(column + 1))
+                    .setCell(CellData().setUserEnteredFormat(CellFormat().setNumberFormat(format)))
+                    .setFields("userEnteredFormat.numberFormat"))
+            }
         }
         val headerColumns = definition.headers.indices.map { columns[it] }.distinct().sorted()
         var start = 0
@@ -147,12 +149,14 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
                     .setStartColumnIndex(headerColumns[start]).setEndColumnIndex(headerColumns[end] + 1))
                 .setCell(CellData().setUserEnteredFormat(CellFormat().setTextFormat(TextFormat().setBold(true))))
                 .setFields("userEnteredFormat.textFormat.bold"))
-            output += Request().setRepeatCell(RepeatCellRequest()
-                .setRange(GridRange().setSheetId(snapshot.id).setStartRowIndex(1).setEndRowIndex(lastRow)
-                    .setStartColumnIndex(headerColumns[start]).setEndColumnIndex(headerColumns[end] + 1))
-                .setCell(CellData().setUserEnteredFormat(CellFormat().setTextFormat(TextFormat().setFontSize(11))
-                    .setVerticalAlignment("MIDDLE").setWrapStrategy("WRAP")))
-                .setFields("userEnteredFormat(textFormat.fontSize,verticalAlignment,wrapStrategy)"))
+            if (lastRow > 1) {
+                output += Request().setRepeatCell(RepeatCellRequest()
+                    .setRange(GridRange().setSheetId(snapshot.id).setStartRowIndex(1).setEndRowIndex(lastRow)
+                        .setStartColumnIndex(headerColumns[start]).setEndColumnIndex(headerColumns[end] + 1))
+                    .setCell(CellData().setUserEnteredFormat(CellFormat().setTextFormat(TextFormat().setFontSize(11))
+                        .setVerticalAlignment("MIDDLE").setWrapStrategy("WRAP")))
+                    .setFields("userEnteredFormat(textFormat.fontSize,verticalAlignment,wrapStrategy)"))
+            }
             start = end + 1
         }
         return output
