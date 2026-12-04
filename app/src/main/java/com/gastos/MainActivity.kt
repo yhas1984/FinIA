@@ -871,7 +871,8 @@ fun FinAIApp(
     }
 
     // S08: Paywall contextual tras exportación real (en ON_RESUME, sin timer)
-    if (settingsState.isDebug && settingsState.showPostExportPaywall && !showExportSheet) {
+    if (!com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW &&
+        settingsState.isDebug && settingsState.showPostExportPaywall && !showExportSheet) {
         com.gastos.feature.settings.PostExportPaywallSheet(
             onDismiss = settingsModel::dismissPostExportPaywall
         )

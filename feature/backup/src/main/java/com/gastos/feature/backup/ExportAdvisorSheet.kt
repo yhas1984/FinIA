@@ -113,13 +113,13 @@ fun ExportAdvisorSheet(
                 ExportDocOptionCard(
                     title = "Resumen de IVA",
                     subtitle = "Mismo cálculo que la tarjeta",
-                    badge = "PDF gratis; CSV en Pro",
+                    badge = "PDF gratis; CSV próximamente",
                     selected = selectedDoc == AdvisorExportDocument.VAT_SUMMARY,
                     onClick = { selectedDoc = AdvisorExportDocument.VAT_SUMMARY }
                 )
                 ExportDocOptionCard(
                     title = "Libro de facturas recibidas",
-                    subtitle = "Solo gastos; CSV en Pro",
+                    subtitle = "Solo gastos; CSV próximamente",
                     badge = "Los excluidos se listan aparte y no suman",
                     selected = selectedDoc == AdvisorExportDocument.EXPENSE_LEDGER,
                     onClick = { selectedDoc = AdvisorExportDocument.EXPENSE_LEDGER }
