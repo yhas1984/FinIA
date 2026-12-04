@@ -51,15 +51,22 @@ class SheetsWorkbookPlanTest {
         assertTrue(runCatching { SheetsWorkbookPlan(definition,SheetSnapshot(1,"Expenses",listOf(listOf("UUID","UUID","Amount","Month")))) }.isFailure)
     }
 
-    @Test fun `canonical header plus legacy alias is rejected instead of splitting data`() {
+    @Test fun `canonical header wins over a personal legacy alias`() {
+        val income = ManagedSheet("Ingresos", listOf("Importe cobrado", "UUID"), 1, strictAliasMatch = true)
+        val plan = SheetsWorkbookPlan(income,
+            SheetSnapshot(1, "Ingresos", listOf(listOf("Importe", "Importe cobrado", "UUID"))))
+        assertEquals(listOf(1, 2), plan.columns)
+        val expense = ManagedSheet("Recibidas", listOf("Total del documento (a pagar)", "UUID"), 1, strictAliasMatch = true)
+        val totalPlan = SheetsWorkbookPlan(expense,
+            SheetSnapshot(1, "Recibidas", listOf(listOf("Total antes de retención", "Total del documento (a pagar)", "UUID"))))
+        assertEquals(listOf(1, 2), totalPlan.columns)
+    }
+
+    @Test fun `two managed canonical headers are still rejected`() {
         val income = ManagedSheet("Ingresos", listOf("Importe cobrado", "UUID"), 1, strictAliasMatch = true)
         assertTrue(runCatching {
-            SheetsWorkbookPlan(income, SheetSnapshot(1, "Ingresos", listOf(listOf("Importe", "Importe cobrado", "UUID"))))
-        }.isFailure)
-        val expense = ManagedSheet("Recibidas", listOf("Total del documento (a pagar)", "UUID"), 1, strictAliasMatch = true)
-        assertTrue(runCatching {
-            SheetsWorkbookPlan(expense, SheetSnapshot(1, "Recibidas",
-                listOf(listOf("Total del documento", "Total del documento (a pagar)", "UUID"))))
+            SheetsWorkbookPlan(income,
+                SheetSnapshot(1, "Ingresos", listOf(listOf("Importe cobrado", "Importe cobrado", "UUID"))))
         }.isFailure)
     }
 

@@ -47,6 +47,18 @@ class SheetsAppearancePlanTest {
             assertTrue(hidden.none { it.range.sheetId == 0 && it.range.startIndex in setOf(16,17,18,19,20) })
         }
     }
+    @Test fun `downgrade appearance accepts a personal legacy total alias`() {
+        val source = book()
+        val fiscal = SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            .toMutableList().apply { add("Total antes de retención") }
+        source.sheets[0].data = listOf(GridData().setRowData(listOf(RowData().setValues(fiscal.map { value ->
+            CellData().setUserEnteredValue(ExtendedValue().setStringValue(value.toString()))
+        }))))
+        val requests = SheetsAppearancePlan.requests(source, SheetsSchema.LocaleCode.ES, force = true,
+            profile = SheetsFiscalProfile.GENERIC, preferFiscalAliases = true)
+        assertTrue(requests.isNotEmpty())
+    }
+
     @Test fun `appearance is skipped after application and never overwrites a newer visual version`() {
         assertTrue(SheetsAppearancePlan.requests(mark(book()),SheetsSchema.LocaleCode.ES).isEmpty())
         assertTrue(runCatching { SheetsAppearancePlan.requests(mark(book(),version=2),SheetsSchema.LocaleCode.ES,true) }.isFailure)

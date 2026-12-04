@@ -42,6 +42,31 @@ class SheetsRecoveryPlanTest {
         assertTrue(runCatching { SheetsRecoveryPlan.build(book(false,true).setSpreadsheetId("other"),book(true,true),SheetsSchema.LocaleCode.ES) }.isFailure)
     }
 
+    @Test fun `recovery accepts a personal legacy total alias on downgrade`() {
+        val defs = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
+        fun book(): Spreadsheet = Spreadsheet().setSpreadsheetId("same").setSheets(defs.mapIndexed { id, definition ->
+            val headers = if (id == 0) {
+                SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+                    .toMutableList().apply { add("Total antes de retención") }
+            } else definition.headers.toMutableList()
+            val row = MutableList<Any>(headers.size) { "" }
+            row[definition.keyIndex] = when (definition.key) {
+                SheetMetadata.EXPENSES, SheetMetadata.INCOMES -> uuid
+                SheetMetadata.PRODUCTS -> "$uuid:product:1"
+                else -> "$uuid:EXPENSE:DOCUMENT:tax:0"
+            }
+            Sheet().setProperties(SheetProperties().setSheetId(id).setTitle(definition.title)
+                .setGridProperties(GridProperties().setColumnCount(50).setRowCount(1000)))
+                .setData(listOf(GridData().setRowData(listOf(headers, row).map { values ->
+                    RowData().setValues(values.map { CellData().setUserEnteredValue(ExtendedValue().setStringValue(it.toString())) })
+                })))
+        })
+        val plan = SheetsRecoveryPlan.build(book(), book(), SheetsSchema.LocaleCode.ES,
+            SheetsFiscalProfile.GENERIC, preferFiscalAliases = true)
+        assertEquals(4, plan.restoredRows)
+        assertTrue(plan.requests.isNotEmpty())
+    }
+
     @Test fun `recovery follows a renamed managed tab by metadata`() {
         val current = book(false,true)
         current.sheets.first { it.properties.sheetId == 0 }.properties.title = "Gastos 2026"

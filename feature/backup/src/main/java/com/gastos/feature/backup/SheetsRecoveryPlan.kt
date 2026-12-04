@@ -15,7 +15,9 @@ internal object SheetsRecoveryPlan {
     fun signature(book: Spreadsheet): String = MessageDigest.getInstance("SHA-256")
         .digest(GsonFactory.getDefaultInstance().toString(book).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-    fun build(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC): Plan {
+    fun build(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode,
+        profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
+        preferFiscalAliases: Boolean = false): Plan {
         check(saved.spreadsheetId == current.spreadsheetId) { "SHEETS_RECOVERY_WRONG_BOOK" }
         val requests = mutableListOf<Request>()
         var restored = 0
@@ -33,9 +35,9 @@ internal object SheetsRecoveryPlan {
             val nowDefinition = if (definition.key.isBlank()) definition else definition.copy(title = nowSheet.properties.title)
             val sourceRows = rows(beforeSheet)
             val targetRows = rows(nowSheet)
-            val source = SheetsWorkbookPlan(beforeDefinition, snapshot(beforeSheet, sourceRows))
+            val source = SheetsWorkbookPlan(beforeDefinition, snapshot(beforeSheet, sourceRows), preferFiscalAliases)
             check(sourceRows.isNotEmpty()) { "SHEETS_RECOVERY_INCOMPATIBLE" }
-            val target = SheetsWorkbookPlan(nowDefinition, snapshot(nowSheet, targetRows))
+            val target = SheetsWorkbookPlan(nowDefinition, snapshot(nowSheet, targetRows), preferFiscalAliases)
             check(targetRows.isNotEmpty()) { "SHEETS_RECOVERY_INCOMPATIBLE" }
             val keys = mutableSetOf<String>()
             sourceRows.drop(1).forEach { raw ->

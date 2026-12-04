@@ -711,12 +711,15 @@ class EditInvoiceViewModel @Inject constructor(
                 ?.let { only -> fiscal.baseImponible?.let { base -> listOf(only.copy(base = base)) } }
                 ?: parsedTaxes
             val nonTaxable = form.vatTreatment in setOf(TaxTreatment.EXEMPT.name, TaxTreatment.OUT_OF_SCOPE.name)
-            val unknownWithoutData = form.vatTreatment == TaxTreatment.UNKNOWN.name && form.taxes.isEmpty() &&
-                form.ivaPercent.isBlank() && enteredBase == null && enteredCuota == null
+            val unknownNoRate = form.vatTreatment == TaxTreatment.UNKNOWN.name && form.taxes.isEmpty() &&
+                form.ivaPercent.isBlank()
+            val unknownWithoutData = unknownNoRate && enteredBase == null && enteredCuota == null
+            val partialManual = unknownNoRate && ((enteredBase == null) != (enteredCuota == null))
             val vatDisabled = (!form.vatEnabled && form.taxes.isEmpty() && !nonTaxable) || unknownWithoutData
-            val effectiveBase = if (vatDisabled) null else fiscal.baseImponible
-            val effectiveVatAmount = if (vatDisabled) null else if (nonTaxable) 0.0 else fiscal.ivaAmount
-            val effectiveVatPercent = if (vatDisabled || nonTaxable) null else fiscal.ivaPercent
+            val effectiveBase = if (vatDisabled || (partialManual && enteredBase == null)) null else fiscal.baseImponible
+            val effectiveVatAmount = if (vatDisabled || (partialManual && enteredCuota == null)) null
+                else if (nonTaxable) 0.0 else fiscal.ivaAmount
+            val effectiveVatPercent = if (vatDisabled || unknownNoRate || nonTaxable) null else fiscal.ivaPercent
             val legacyMixed: Boolean = originalInvoice?.evidence?.document?.lines?.mapNotNull { it.vatPercent }?.distinct()?.size?.let { it > 1 } == true
             val rate: Double? = if (vatDisabled) null else fiscal.ivaPercent.takeUnless { legacyMixed && form.taxes.isEmpty() }
             val fiscalValuesAreConsistent = when {

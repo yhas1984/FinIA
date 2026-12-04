@@ -45,13 +45,15 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
             if (preferFiscalAliases) {
                 check(fiscalCanonicalMatches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
             }
-            // The service passes the previous profile. Only a downgrade from ES prefers the
-            // fiscal canonical header over a personal generic-named one; otherwise the exact
-            // generic header wins and does not adopt a personal fiscal-named column.
+            // The fiscal definition prefers its exact canonical header; a personal column that
+            // happens to use a legacy alias does not make the pair ambiguous. Only two managed
+            // canonical headers (or, without a canonical, two aliases) are rejected.
             val matches: List<Int> = when {
-                definition.strictAliasMatch -> aliasMatches
-                preferFiscalAliases && fiscalCanonicalMatches.isNotEmpty() -> fiscalCanonicalMatches
-                else -> exact.ifEmpty { aliasMatches }
+                definition.strictAliasMatch -> if (exact.isNotEmpty()) exact else aliasMatches
+                preferFiscalAliases && fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
+                exact.isNotEmpty() -> exact
+                fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
+                else -> aliasMatches
             }
             check(matches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
             matches.firstOrNull() ?: nextColumn++

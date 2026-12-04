@@ -164,7 +164,8 @@ class SheetsExportService @Inject constructor(
             if (reusable?.adoptedLegacyId == true) sheetsLinkStore.clearLegacySpreadsheetId()
             // A profile change appends fiscal columns; force appearance so their styles and the
             // filter range are applied in this same pass, not on a later force refresh.
-            applyAppearanceSafely(account, id, sheets, drive, locale, profile, reset = refresh.resetAppearance)
+            applyAppearanceSafely(account, id, sheets, drive, locale, profile,
+                reset = refresh.resetAppearance, previousProfile = previousProfile)
             "https://docs.google.com/spreadsheets/d/$id/edit" to id
         }
     }
@@ -219,7 +220,8 @@ class SheetsExportService @Inject constructor(
     }
 
     private suspend fun applyAppearanceSafely(account: GoogleSignInAccount, id: String, sheets: Sheets, drive: Drive,
-        locale: SheetsSchema.LocaleCode, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC, reset: Boolean = false) {
+        locale: SheetsSchema.LocaleCode, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC, reset: Boolean = false,
+        previousProfile: SheetsFiscalProfile? = null) {
         val key = SheetsLinkStore.getAccountPreferenceKey(account.id, account.email)
         _appearance.value = SheetsAppearanceState(key, id, applying = true)
         try {
@@ -234,7 +236,8 @@ class SheetsExportService @Inject constructor(
             SheetsAppearanceUpdater(sheets, id, { source ->
                 try { SheetsRecoverySnapshot.save(java.io.File(context.noBackupFilesDir, "sheets-recovery"), key, source) }
                 catch (error: java.io.IOException) { throw IllegalStateException("SHEETS_BACKUP_UNVERIFIED", error) }
-            }, { verifyDestination() }).apply(locale, reset, profile)
+            }, { verifyDestination() }).apply(locale, reset, profile,
+                preferFiscalAliases = profile == SheetsFiscalProfile.GENERIC && previousProfile == SheetsFiscalProfile.ES_AUTONOMO)
             _appearance.value = SheetsAppearanceState(key, id)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             _appearance.value = SheetsAppearanceState(key, id)

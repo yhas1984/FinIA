@@ -24,7 +24,8 @@ internal object SheetsAppearancePlan {
         return Ownership(parts[0].toInt(), parts[1].toInt())
     }
 
-    fun requests(book: Spreadsheet, locale: SheetsSchema.LocaleCode, force: Boolean = false, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC): List<Request> {
+    fun requests(book: Spreadsheet, locale: SheetsSchema.LocaleCode, force: Boolean = false, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
+        preferFiscalAliases: Boolean = false): List<Request> {
         val old = ownership(book)
         check(old == null || old.version <= VERSION) { "SHEETS_APPEARANCE_NEWER" }
         if (!force && old?.version == VERSION) return emptyList()
@@ -43,7 +44,7 @@ internal object SheetsAppearancePlan {
             val headers = headerRow(sheet)
             // Reuse exactly the finance engine's physical column mapping, including personal interleaved columns.
             val plan = SheetsWorkbookPlan(definition, SheetSnapshot(id, definition.title, listOf(headers),
-                sheet.properties.gridProperties.rowCount, sheet.properties.gridProperties.columnCount))
+                sheet.properties.gridProperties.rowCount, sheet.properties.gridProperties.columnCount), preferFiscalAliases)
             // A v10 GENERIC sheet legitimately lacks the new fiscal columns. Style only the
             // columns that already exist; the workbook engine appends the rest on the next sync.
             removeOwnedRules(sheet, out)
