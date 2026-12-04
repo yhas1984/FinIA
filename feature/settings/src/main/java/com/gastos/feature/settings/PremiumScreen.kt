@@ -369,7 +369,7 @@ fun PremiumScreen(
                     Text(PRO_WAITLIST_DIALOG_HELP)
                     OutlinedTextField(
                         value = waitlistEmail,
-                        onValueChange = { waitlistEmail = it },
+                        onValueChange = { waitlistEmail = it; waitlistSaved = false },
                         label = { Text("Correo") },
                         singleLine = true,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
@@ -384,7 +384,7 @@ fun PremiumScreen(
                 TextButton(
                     enabled = waitlistSaved || waitlistEmail.contains("@"),
                     onClick = {
-                        if (waitlistSaved) {
+                        if (waitlistSaved && waitlistEmail.trim() == uiState.settings.proWaitlistEmail) {
                             showWaitlist = false
                         } else if (waitlistEmail.contains("@")) {
                             viewModel.saveProWaitlistEmail(waitlistEmail.trim())
