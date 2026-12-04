@@ -230,7 +230,7 @@ La build de desarrollo se ha validado con:
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Room utiliza el esquema **15** y la cola remota el esquema **5**, con migraciones no destructivas. Las pruebas de esta entrega y sus límites se documentan en `docs/implementation/finai-reliability-progress.md`. Las verificaciones con servicios simulados no equivalen a una prueba contra una cuenta real de Google.
+Room utiliza el esquema **15** y la cola remota el esquema **5**, con migraciones no destructivas. Las pruebas de esta entrega y sus límites se documentan en `dev-docs/implementation/finai-reliability-progress.md`. Las verificaciones con servicios simulados no equivalen a una prueba contra una cuenta real de Google.
 
 El lint dirigido no presenta incidencias propias en `feature:ai`; `feature:chatbot` y `feature:invoices` solo muestran avisos procedentes de `google-http-client` (`TrustAllX509TrustManager`).
 

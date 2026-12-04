@@ -15,8 +15,6 @@ User-agent: Bingbot
 User-agent: Applebot
 User-agent: Applebot-Extended
 User-agent: CCBot
-Allow: /
-
 User-agent: *
 Allow: /
 

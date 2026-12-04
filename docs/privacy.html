@@ -3,7 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
+<link rel="icon" href="finai-logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="finai-logo.png">
 <title>FinAI - Política de Privacidad</title>
+<meta name="description" content="Política de privacidad de FinAI, app Android de finanzas personales: qué datos se guardan en tu dispositivo, uso de Gemini, Google Sheets, Drive y Google Wallet.">
+<link rel="canonical" href="https://finai.leadpilot.es/privacy.html">
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; color: #333; line-height: 1.6; }
   h1, h2 { color: #6750A4; }
@@ -18,13 +24,13 @@
 
 <div style="background:#f3e9ff; border:1px solid #d9c5ff; border-radius:8px; padding:10px 14px; font-size:.95em; margin: 16px 0 28px;">
   <strong>Aplicación:</strong> FinAI &middot;
-  <strong>Desarrollador:</strong> Yhas1984 &middot;
-  <strong>Contacto:</strong> <a href="mailto:ymi2021@gmail.com">ymi2021@gmail.com</a> &middot;
+  <strong>Desarrollador:</strong> YHAS Dev &middot;
+  <strong>Contacto:</strong> <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> &middot;
   <strong>Paquete:</strong> com.gastos.ingresos
 </div>
 
 <h2>1. Responsable</h2>
-<p>Esta aplicación es desarrollada y mantenida por <strong>Yhas1984</strong> (<a href="mailto:ymi2021@gmail.com">ymi2021@gmail.com</a>). Si tienes preguntas sobre esta política, contacta a través de ese correo o mediante el email del desarrollador en Google Play.</p>
+<p>Esta aplicación es desarrollada y mantenida por <strong>YHAS Dev</strong> (<a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a>). Si tienes preguntas sobre esta política, contacta a través de ese correo o mediante el email del desarrollador en Google Play.</p>
 
 <h2>2. Datos que recopilamos</h2>
 <p>FinAI almacena principalmente en tu dispositivo los siguientes datos:</p>
@@ -43,7 +49,7 @@
   <li>No mantenemos una base propia de nombres, correos o direcciones.</li>
   <li>No recopilamos datos de ubicación.</li>
   <li>No vendemos tus datos ni los usamos para publicidad.</li>
-  <li>No tenemos servidores propios. Algunos datos se transfieren directamente a servicios de Google cuando utilizas Gemini, Sheets o Drive, según se explica abajo.</li>
+  <li>No copiamos tus movimientos financieros a un servidor propio. Algunos datos se transfieren directamente a servicios de Google cuando utilizas Gemini, Sheets o Drive, según se explica abajo. Si compras Premium, un servicio de verificación de compras puede guardar únicamente el hash del token de compra de Google Play y el identificador del pedido; no guarda gastos, ingresos, facturas ni documentos.</li>
 </ul>
 
 <h2>4. Google Gemini API</h2>
@@ -81,7 +87,10 @@
 <p>Tus datos se guardan en una base de datos local SQLite (Room) dentro del almacenamiento interno de la app. Si desinstalas la app, estos datos se eliminan. Los archivos <code>.finai</code> que exportes manualmente permanecen en la ubicación elegida. Las exportaciones a Sheets, las fotos y los backups Premium permanecen en tu cuenta de Google hasta que los elimines desde FinAI o mediante la gestión de aplicaciones de Google Drive.</p>
 
 <h2>9. Seguridad</h2>
-<p>La API key de Gemini se protege mediante almacenamiento cifrado de Android. La base de datos financiera reside en el almacenamiento interno protegido por el sistema operativo, pero la app no aplica cifrado adicional a esa base. No tenemos servidores propios.</p>
+<p>La API key de Gemini se protege mediante almacenamiento cifrado de Android. La base de datos financiera reside en el almacenamiento interno protegido por el sistema operativo, pero la app no aplica cifrado adicional a esa base. Tus movimientos no se copian a un servidor propio; la verificación de Premium, si se usa, solo conserva el hash del token de compra y el identificador del pedido.</p>
+
+<h2>9 bis. Verificación de compras Premium</h2>
+<p>FinAI ofrece una compra Premium opcional gestionada por Google Play. Para comprobar que la compra es válida, la app puede consultar un servicio de verificación (previsto en Google Cloud, proyecto de facturación de FinAI). Ese servicio no recibe tus gastos, ingresos, facturas ni documentos. Solo puede conservar el hash del token de compra de Google Play, el identificador del pedido, el identificador del producto y el estado de la licencia.</p>
 
 <h2>10. Tus derechos</h2>
 <p>Puedes en cualquier momento:</p>
@@ -105,7 +114,15 @@
 <p>Puedes revocar cualquiera de estos permisos en cualquier momento desde <a href="https://myaccount.google.com/permissions">https://myaccount.google.com/permissions</a>. Tras la revocación, FinAI seguirá funcionando con almacenamiento local únicamente.</p>
 
 <h2>13. Contacto</h2>
-<p>Para cualquier consulta sobre privacidad, escribe a <a href="mailto:ymi2021@gmail.com">ymi2021@gmail.com</a>.</p>
+<p>Para cualquier consulta sobre privacidad, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a>.</p>
 
+
+<nav aria-label="Documentos de FinAI" style="margin-top:32px; padding-top:14px; border-top:1px solid #ddd; font-size:.95em;">
+  <a href="./">Inicio FinAI</a> ·
+  <a href="privacy.html">Política de privacidad</a> ·
+  <a href="terms.html">Términos y condiciones</a> ·
+  <a href="data-deletion.html">Eliminación de datos</a> ·
+  <a href="https://play.google.com/store/apps/details?id=com.gastos.ingresos" rel="noopener noreferrer">Google Play</a>
+</nav>
 </body>
 </html>
