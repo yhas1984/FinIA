@@ -45,7 +45,20 @@ data class DeleteAccountCopy(
     val checkboxLabel: String
 )
 
-fun proAccountCopy(mode: ProAccountMode, action: ProFlowAction): ProAccountCopy = when (mode) {
+fun proAccountCopy(
+    mode: ProAccountMode,
+    action: ProFlowAction,
+    staticFlow: Boolean = OnboardingConfig.STATIC_PRO_FLOW
+): ProAccountCopy {
+    if (staticFlow) {
+        return ProAccountCopy(
+            title = "Cuenta y Pro · próximamente",
+            subtitle = "La cuenta y la compra de Pro todavía no están disponibles. Tus movimientos siguen en este móvil.",
+            cta = "Próximamente",
+            helper = "El uso gratuito no necesita cuenta; la IA usa tu propia clave de Gemini."
+        )
+    }
+    return when (mode) {
     ProAccountMode.REGISTER -> ProAccountCopy(
         title = "Cuenta para guardar Pro",
         subtitle = "La compra y el estado Pro se guardan en la nube para poder restaurarlos en otro móvil. " +
@@ -73,6 +86,7 @@ fun proAccountCopy(mode: ProAccountMode, action: ProFlowAction): ProAccountCopy 
         cta = "Entrar y vincular",
         helper = "Puedes seguir usando Pro sin vincular; este aviso no bloquea nada."
     )
+    }
 }
 
 fun proPurchaseCopy(state: ProPurchaseState): ProStateCopy = when (state) {
@@ -175,7 +189,7 @@ fun proPurchaseStateFromBilling(
 
 fun deleteAccountCopy(): DeleteAccountCopy = DeleteAccountCopy(
     title = "Eliminar cuenta",
-    accountScope = "Se borran tu perfil y el acceso a Pro en la nube.",
+    accountScope = "Se borran tu perfil y el acceso a Pro.",
     purchaseScope = "La compra de Google Play se conserva y se puede restaurar.",
     localDataScope = "Tus movimientos y datos de este móvil se borran solo si marcas la casilla.",
     confirmLabel = "Eliminar cuenta",

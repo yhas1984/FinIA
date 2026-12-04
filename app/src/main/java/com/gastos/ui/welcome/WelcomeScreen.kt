@@ -69,7 +69,7 @@ fun welcomeBenefitsFor(isAutonomo: Boolean): List<String> = if (isAutonomo) {
     listOf(
         "Registro manual 100 % offline, sin cuotas obligatorias.",
         "IVA e IRPF cuando los añadas.",
-        "PDF gratis; CSV y libro con NIF en Pro."
+        "PDF gratis; CSV y libro con NIF en Pro (próximamente)."
     )
 } else {
     listOf(

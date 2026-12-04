@@ -66,8 +66,8 @@ fun AiJitSheet(
             // Opción A: BYOK
             JitOptionCard(
                 title = "Usar mi clave de Gemini",
-                badge = "Gratis",
-                description = "Se guarda cifrada en este móvil.",
+                badge = "Tu clave",
+                description = "Se guarda cifrada en este móvil. En el EEE necesitas una clave con facturación activa.",
                 enabled = !isOffline,
                 onClick = {
                     onDismiss()

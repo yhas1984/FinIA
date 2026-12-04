@@ -18,11 +18,7 @@ import androidx.compose.ui.unit.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PostExportPaywallSheet(
-    formattedPrice: String?,
-    onViewPro: () -> Unit,
-    onDismiss: () -> Unit
-) {
+fun PostExportPaywallSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -41,38 +37,21 @@ fun PostExportPaywallSheet(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = "Si tu gestoría te pide el detalle, el CSV y el libro con NIF están en Pro.",
+                text = "Si tu gestoría te pide el detalle, el CSV y el libro con NIF llegarán con Pro (próximamente).",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             PaywallBulletRow("CSV del resumen")
             PaywallBulletRow("Libro de facturas con NIF")
-            PaywallBulletRow("Fotos en Drive y copia automática")
-
-            Text(
-                text = if (formattedPrice != null) "Pro · $formattedPrice · pago único" else "Consultando precio…",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.primary
-            )
+            PaywallBulletRow("Fotos de facturas en Drive")
 
             Button(
-                onClick = {
-                    onDismiss()
-                    onViewPro()
-                },
-                enabled = formattedPrice != null,
+                onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Ver Pro")
-            }
-
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) {
-                Text("Ahora no")
+                Text("Entendido")
             }
 
             Text(

@@ -55,16 +55,16 @@ class ProFlowTest {
 
     @Test
     fun `pro account copy covers register login and link without promising free use`() {
-        val register = proAccountCopy(ProAccountMode.REGISTER, ProFlowAction.PURCHASE)
+        val register = proAccountCopy(ProAccountMode.REGISTER, ProFlowAction.PURCHASE, staticFlow = false)
         assertEquals("Cuenta para guardar Pro", register.title)
         assertTrue(register.subtitle.contains("Tus movimientos siguen"))
         assertFalse(register.helper.contains("Continuar sin cuenta"))
 
-        val restoreLogin = proAccountCopy(ProAccountMode.LOGIN, ProFlowAction.RESTORE)
+        val restoreLogin = proAccountCopy(ProAccountMode.LOGIN, ProFlowAction.RESTORE, staticFlow = false)
         assertEquals("Entra para restaurar Pro", restoreLogin.title)
         assertEquals("Entrar y restaurar", restoreLogin.cta)
 
-        val link = proAccountCopy(ProAccountMode.LINK, ProFlowAction.LINK)
+        val link = proAccountCopy(ProAccountMode.LINK, ProFlowAction.LINK, staticFlow = false)
         assertEquals("Vincula tu cuenta para no perder Pro", link.title)
         assertEquals("Entrar y vincular", link.cta)
     }
@@ -109,6 +109,17 @@ class ProFlowTest {
             proPurchaseStateFromBilling(null, hasPendingPurchase = true)
         )
         assertNull(proPurchaseStateFromBilling(null, hasPendingPurchase = false))
+    }
+
+    @Test
+    fun `static pro account copy says coming soon and never promises cloud`() {
+        val copy = proAccountCopy(ProAccountMode.REGISTER, ProFlowAction.PURCHASE, staticFlow = true)
+        assertTrue(copy.title.contains("próximamente", ignoreCase = true))
+        assertEquals("Próximamente", copy.cta)
+        val text = copy.subtitle + " " + copy.helper
+        assertFalse(text.contains("nube", ignoreCase = true))
+        assertFalse(text.contains("se guardan", ignoreCase = true))
+        assertTrue(text.contains("Tus movimientos siguen en este móvil"))
     }
 
     @Test

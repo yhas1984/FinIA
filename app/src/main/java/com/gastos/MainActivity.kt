@@ -871,10 +871,8 @@ fun FinAIApp(
     }
 
     // S08: Paywall contextual tras exportación real (en ON_RESUME, sin timer)
-    if (settingsState.showPostExportPaywall && !showExportSheet) {
+    if (settingsState.isDebug && settingsState.showPostExportPaywall && !showExportSheet) {
         com.gastos.feature.settings.PostExportPaywallSheet(
-            formattedPrice = settingsState.formattedProPrice,
-            onViewPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } },
             onDismiss = settingsModel::dismissPostExportPaywall
         )
     }

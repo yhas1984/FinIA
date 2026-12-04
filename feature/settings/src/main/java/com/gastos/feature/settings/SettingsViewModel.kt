@@ -208,11 +208,24 @@ class SettingsViewModel @Inject constructor(
         apiKeySession.submit(apiKey)
     }
 
+    /** Persiste el consentimiento antes de validar la clave (gate B1 en AIService). */
+    fun activateGeminiKey(apiKey: String) {
+        viewModelScope.launch {
+            settingsRepository.setConsent(true)
+            apiKeySession.submit(apiKey)
+        }
+    }
+
+    fun withdrawGeminiConsent() {
+        viewModelScope.launch { settingsRepository.setConsent(false) }
+    }
+
     fun resetApiKeyValidation() {
         apiKeySession.reset()
     }
 
     fun clearGeminiApiKey() {
+        viewModelScope.launch { settingsRepository.setConsent(false) }
         apiKeySession.clear()
     }
 

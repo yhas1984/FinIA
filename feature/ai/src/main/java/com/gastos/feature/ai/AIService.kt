@@ -25,6 +25,7 @@ import com.gastos.domain.model.SUPPORTED_CURRENCIES
 import com.gastos.domain.model.TransactionCategories
 import com.gastos.extension.SafeLog
 import com.gastos.repository.CountryFiscalConfigRepository
+import com.gastos.repository.AiConsentProvider
 import com.gastos.repository.CurrencyPreference
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -73,7 +74,8 @@ class AIService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val fiscalConfigRepository: CountryFiscalConfigRepository,
     private val geminiRestClient: GeminiRestClient,
-    private val currencyPreference: CurrencyPreference
+    private val currencyPreference: CurrencyPreference,
+    private val aiConsentProvider: AiConsentProvider = AlwaysConsentedProvider
 ) {
     @Volatile
     private var currentApiKey: String = ""
@@ -154,6 +156,9 @@ class AIService @Inject constructor(
     fun isConfigured(): Boolean = currentApiKey.isNotBlank()
 
     suspend fun validateApiKey(apiKey: String): GeminiKeyValidation = withContext(Dispatchers.IO) {
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return@withContext GeminiKeyValidation.Rejected(GeminiConsentGate.BLOCK_MESSAGE)
+        }
         if (apiKey.isBlank()) return@withContext GeminiKeyValidation.Rejected(context.getString(R.string.ai_api_key_empty))
         try {
             geminiRestClient.generateContent(
@@ -174,6 +179,9 @@ class AIService @Inject constructor(
 
     suspend fun processCommand(command: String): AIResult {
         return chatMutex.withLock {
+            if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                return@withLock AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
+            }
             if (!isConfigured()) return@withLock notConfiguredResult()
             try {
                 val responseText = geminiRestClient.generateContent(
@@ -194,6 +202,9 @@ class AIService @Inject constructor(
         val userMsg = command
         return flow {
             chatMutex.withLock {
+                if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                    throw IllegalStateException(GeminiConsentGate.BLOCK_MESSAGE)
+                }
                 if (!isConfigured()) throw IllegalStateException(context.getString(R.string.ai_no_api_key))
                 val collected = StringBuilder()
                 geminiRestClient.streamGenerateContent(
@@ -228,6 +239,9 @@ class AIService @Inject constructor(
         parseCommandResponse(responseText, originalCommand)
 
     suspend fun readDocument(imageUri: Uri, profile: OcrProfile = OcrProfile.FAST): DocumentReadResult {
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return DocumentReadResult.Failure(GeminiConsentGate.BLOCK_MESSAGE)
+        }
         if (!isConfigured()) return DocumentReadResult.Failure(context.getString(R.string.ai_no_api_key))
         return try {
             val preparationStartedAt = SystemClock.elapsedRealtime()
@@ -306,6 +320,9 @@ class AIService @Inject constructor(
     }
 
     suspend fun queryData(query: String): AIResult {
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
+        }
         if (!isConfigured()) return notConfiguredResult()
         val hoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
         return try {
