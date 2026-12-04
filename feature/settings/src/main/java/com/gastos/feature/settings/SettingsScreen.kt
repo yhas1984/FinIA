@@ -637,9 +637,10 @@ fun SettingsScreen(
                 SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
                     // Puente mínimo de la UI actual: solo aparece si la reforma está desactivada.
                     val showRescue = ReformGate.shouldShowRescue(
-                        uiState.settings.reformCountryOverride,
-                        uiState.settings.defaultCountry,
-                        uiState.settings.defaultCountryChosen,
+                        reformEnabled = com.gastos.common.design.LocalReformEnabled.current,
+                        reformOverride = uiState.settings.reformCountryOverride,
+                        userCountry = uiState.settings.defaultCountry,
+                        userChosen = uiState.settings.defaultCountryChosen,
                         billingCountry = null
                     )
                     if (showRescue) {

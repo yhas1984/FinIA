@@ -55,13 +55,18 @@ object ReformGate {
 
     fun isEnabled(state: ReformCountryState): Boolean = state == ReformCountryState.ES
 
-    /** La fila de rescate del legacy se muestra en NO_ES y también en UNKNOWN. */
+    /**
+     * La fila de rescate solo existe en legacy. Con la reforma ya activa (Play ES)
+     * no debe mostrarse aunque el estado calculado sin Billing sea UNKNOWN.
+     */
     fun shouldShowRescue(
+        reformEnabled: Boolean,
         reformOverride: String?,
         userCountry: String?,
         userChosen: Boolean,
         billingCountry: String?
-    ): Boolean = stateFor(reformOverride, userCountry, userChosen, billingCountry) != ReformCountryState.ES
+    ): Boolean = !reformEnabled &&
+        stateFor(reformOverride, userCountry, userChosen, billingCountry) != ReformCountryState.ES
 
     /** Un backup antiguo sin el flag no cuenta como país elegido. */
     fun stateAfterRestore(

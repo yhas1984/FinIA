@@ -70,11 +70,13 @@ class ReformGateTest {
     }
 
     @Test
-    fun `legacy rescue row appears with Play France and unknown country`() {
-        assertTrue(ReformGate.shouldShowRescue(null, null, false, "FR"))
-        assertTrue(ReformGate.shouldShowRescue(null, null, false, null))
-        assertTrue(ReformGate.shouldShowRescue(ReformGate.OTHER, "ES", false, "FR"))
-        assertFalse(ReformGate.shouldShowRescue(null, "ES", true, "FR"))
+    fun `rescue row only appears in legacy, never with the reform already active`() {
+        // Play ES ya en 2.0: oculta.
+        assertFalse(ReformGate.shouldShowRescue(true, null, null, false, "ES"))
+        // Play FR / UNKNOWN en legacy: visible.
+        assertTrue(ReformGate.shouldShowRescue(false, null, null, false, "FR"))
+        assertTrue(ReformGate.shouldShowRescue(false, null, null, false, null))
+        assertFalse(ReformGate.shouldShowRescue(false, null, "ES", true, "FR"))
     }
 
     @Test
