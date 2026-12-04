@@ -124,5 +124,5 @@ class CommandProductPricingTest {
 
     private fun reader(localized: Context, database: AppDatabase): AIService = AIService(localized,
         CountryFiscalConfigRepositoryImpl(database.countryFiscalConfigDao()), GeminiRestClient(),
-        object : CurrencyPreference { override val defaultCurrency: MutableStateFlow<String> = MutableStateFlow("EUR") })
+        object : CurrencyPreference { override val defaultCurrency: MutableStateFlow<String> = MutableStateFlow("EUR") }, TestAiConsentProvider)
 }
