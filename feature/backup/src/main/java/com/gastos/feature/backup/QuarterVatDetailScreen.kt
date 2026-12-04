@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.gastos.common.design.EssentialHeader
 import com.gastos.domain.model.formatMoney
@@ -32,6 +34,8 @@ fun QuarterVatDetailScreen(
     summary: FiscalSummary?,
     countryCode: String,
     isLoading: Boolean = false,
+    manualInputs: FiscalManualInputs? = null,
+    onSaveManualInputs: (FiscalManualInputs) -> Unit = {},
     onNavigateBack: () -> Unit,
     onExportForAdvisor: () -> Unit,
     onReviewExpenses: () -> Unit,
@@ -157,6 +161,11 @@ fun QuarterVatDetailScreen(
                     VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
                     VatBlockCard(title = "Soportado", block = summary.input, currency = summary.currency)
 
+                    summary.quarter?.let { quarter ->
+                        QuarterFiscalSection(quarter, locale)
+                        ManualInputsCard(quarter, manualInputs, onSaveManualInputs, locale)
+                    }
+
                     // Excluidos agrupados por motivo
                     if (summary.totalExcluded > 0) {
                         Surface(
@@ -249,6 +258,109 @@ fun QuarterVatDetailScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.util.Locale) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("303 estimado", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            QuarterFiscalRow("IVA devengado", quarter.v303.outputQuota, locale)
+            QuarterFiscalRow("IVA deducible", quarter.v303.inputTotal, locale)
+            QuarterFiscalRow("Resultado 46", quarter.v303.result46, locale)
+            QuarterFiscalRow("Compensación 110", quarter.v303.compensation110, locale)
+            QuarterFiscalRow("Resultado 69", quarter.v303.result69, locale, emphasized = true)
+            Text("Exenta ${formatMoney(quarter.v303.exemptBase.toDouble(), "EUR", locale)} · No sujeta ${formatMoney(quarter.v303.outOfScopeBase.toDouble(), "EUR", locale)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Text("130 estimado · acumulado", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            QuarterFiscalRow("01 Ingresos", quarter.v130.income01, locale)
+            QuarterFiscalRow("02 Gastos", quarter.v130.expenses02, locale)
+            QuarterFiscalRow("03 Rendimiento", quarter.v130.net03, locale)
+            QuarterFiscalRow("04 20 %", quarter.v130.rate20_04, locale)
+            QuarterFiscalRow("05 Pagos previos", quarter.v130.previous05, locale)
+            QuarterFiscalRow("06 Retenciones", quarter.v130.withholdings06, locale)
+            QuarterFiscalRow("07 Resultado previo", quarter.v130.result07, locale, emphasized = true)
+            Text("Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun QuarterFiscalRow(label: String, value: java.math.BigDecimal, locale: java.util.Locale, emphasized: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formatMoney(value.toDouble(), "EUR", locale),
+            style = if (emphasized) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+            else MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ManualInputsCard(
+    quarter: QuarterFiscalSummary,
+    manual: FiscalManualInputs?,
+    onSave: (FiscalManualInputs) -> Unit,
+    locale: java.util.Locale
+) {
+    var amortizations by remember(quarter.period.year, quarter.period.quarter, manual) {
+        mutableStateOf((manual?.amortizations ?: java.math.BigDecimal.ZERO).toPlainString())
+    }
+    var hardToJustify by remember(quarter.period.year, quarter.period.quarter, manual) {
+        mutableStateOf((manual?.hardToJustify ?: java.math.BigDecimal.ZERO).toPlainString())
+    }
+    var previous by remember(quarter.period.year, quarter.period.quarter, manual) {
+        mutableStateOf((manual?.previous130Payments ?: java.math.BigDecimal.ZERO).toPlainString())
+    }
+    var compensation by remember(quarter.period.year, quarter.period.quarter, manual) {
+        mutableStateOf((manual?.vatCompensation ?: java.math.BigDecimal.ZERO).toPlainString())
+    }
+    fun parse(value: String): java.math.BigDecimal? =
+        value.trim().replace(',', '.').toBigDecimalOrNull()?.takeIf { it.signum() >= 0 }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Datos manuales del trimestre", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text("Se guardan en la app por año y trimestre; no se escriben en celdas del libro.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf(
+                "Amortizaciones" to (amortizations to { value: String -> amortizations = value }),
+                "5 % de difícil justificación" to (hardToJustify to { value: String -> hardToJustify = value }),
+                "Pagos 130 previos" to (previous to { value: String -> previous = value }),
+                "Compensación 303" to (compensation to { value: String -> compensation = value })
+            ).forEach { (label, pair) ->
+                OutlinedTextField(
+                    value = pair.first,
+                    onValueChange = pair.second,
+                    label = { Text(label) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Button(
+                onClick = {
+                    val amort = parse(amortizations) ?: return@Button
+                    val hard = parse(hardToJustify) ?: return@Button
+                    val prev = parse(previous) ?: return@Button
+                    val comp = parse(compensation) ?: return@Button
+                    onSave(FiscalManualInputs(quarter.period.year, quarter.period.quarter ?: 1,
+                        amort, hard, prev, comp))
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) { Text("Guardar datos manuales") }
         }
     }
 }

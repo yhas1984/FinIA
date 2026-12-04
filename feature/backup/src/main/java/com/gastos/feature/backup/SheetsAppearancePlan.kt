@@ -5,7 +5,7 @@ import kotlin.math.ceil
 
 /** Appearance is independently versioned and committed atomically with ownership metadata. */
 internal object SheetsAppearancePlan {
-    const val VERSION = 1
+    const val VERSION = 2
     const val METADATA_KEY = "finaiAppearance"
     private const val RULE_MARKER = "FinAI appearance v1"
     private val purple = color(.38f, .28f, .61f)

@@ -72,6 +72,11 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
         check(!finished) { "SHEETS_PLAN_FINISHED" }
         pendingValues.getOrPut(row) { mutableMapOf() }[columns[column]] = value
     }
+    /** Reserve rows for direct block writes that do not go through [upsert]. */
+    fun ensureRows(rows: Int) {
+        check(!finished) { "SHEETS_PLAN_FINISHED" }
+        if (rows > nextRow) nextRow = rows
+    }
     fun upsert(record: ManagedRecord) {
         require(record.values.size == definition.headers.size)
         val key: String = record.values[definition.keyIndex].toString()
@@ -99,8 +104,7 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
         usedRows += row
         record.values.forEachIndexed { column, value -> put(row, column, value) }
     }
-    fun clearWhere(predicate: (List<Any>) -> Boolean) {
-        snapshot.rows.forEachIndexed { index, raw ->
+    fun clearWhere(predicate: (List<Any>) -> Boolean) {        snapshot.rows.forEachIndexed { index, raw ->
             if (index > 0 && index !in usedRows && predicate(columns.map { raw.getOrNull(it) ?: "" })) {
                 definition.headers.indices.forEach { put(index, it, null) }
                 usedRows += index

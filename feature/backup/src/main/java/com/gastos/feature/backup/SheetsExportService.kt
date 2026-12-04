@@ -79,6 +79,7 @@ class SheetsExportService @Inject constructor(
 ) {
     private val _appearance = kotlinx.coroutines.flow.MutableStateFlow(SheetsAppearanceState())
     val appearance: kotlinx.coroutines.flow.StateFlow<SheetsAppearanceState> = _appearance
+    private val fiscalManualInputsStore = FiscalManualInputsStore(context)
 
     companion object {
         // drive.file también autoriza la API de Sheets para archivos creados por FinAI.
@@ -155,7 +156,8 @@ class SheetsExportService @Inject constructor(
             val profile = SheetsFiscalProfile.fromValue(fiscalProfile.fiscalProfile.value)
             val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
             val refresh = sheetsRefreshDecision(version, previousProfile, profile)
-            SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile) { verifyWriter(drive, id) }.write(invoices, incomes, products,
+            SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
+                manualInputsFor(invoices, incomes)) { verifyWriter(drive, id) }.write(invoices, incomes, products,
                 full = true,
                 initializeFilters = refresh.initializeFilters,
                 initializeWorkbook = properties["finaiInitializing"] == "true")
@@ -195,7 +197,8 @@ class SheetsExportService @Inject constructor(
             check(properties[FINAI_SCHEMA_VERSION_PROPERTY]?.toIntOrNull() == SheetsSchema.SCHEMA_VERSION) { "SHEETS_SCHEMA_REQUIRED" }
             verifyWriter(drive, id)
             val profile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
-            SheetsWorkbookEngine(sheets, id, conversion(SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])), profile) { verifyWriter(drive, id) }
+            SheetsWorkbookEngine(sheets, id, conversion(SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])), profile,
+                manualInputs = manualInputsFor(invoices, incomes)) { verifyWriter(drive, id) }
                 .write(invoices, incomes, products, deletions = deletions)
             applyAppearanceSafely(account, id, sheets, drive, SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY]), profile)
         }
@@ -441,6 +444,12 @@ class SheetsExportService @Inject constructor(
             page = result.nextPageToken
         } while (page != null)
         files
+    }
+
+    private fun manualInputsFor(invoices: List<Invoice>, incomes: List<Income>): FiscalManualInputs {
+        val latest = (invoices.map { it.fecha } + incomes.map { it.fecha }).maxOrNull() ?: System.currentTimeMillis()
+        val period = VatPeriodCalculator.quarterOf(latest, java.util.TimeZone.getTimeZone("Europe/Madrid"))
+        return fiscalManualInputsStore.get(period.year, period.quarter ?: 1)
     }
 
     private suspend fun markAsFinAiSpreadsheet(drive: Drive, spreadsheetId: String, locale: SheetsSchema.LocaleCode = SheetsSchema.LocaleCode.ES,

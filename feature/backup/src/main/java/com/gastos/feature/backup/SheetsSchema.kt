@@ -82,6 +82,8 @@ internal object SheetsSchema {
     val recibidasHeaders: List<Any> get() = es.recibidasHeaders
     val productosHeaders: List<Any> get() = es.productosHeaders
     val ingresosHeaders: List<Any> get() = es.ingresosHeaders
+    val trimestresHeaders: List<Any> get() = listOf("Bloque", "Concepto", "Importe", "Detalle")
+    val notasHeaders: List<Any> get() = listOf("Sección", "Detalle")
 
     fun recibidasHeaders(locale: LocaleCode, profile: SheetsFiscalProfile): List<Any> {
         if (profile != SheetsFiscalProfile.ES_AUTONOMO) return descriptor(locale).recibidasHeaders

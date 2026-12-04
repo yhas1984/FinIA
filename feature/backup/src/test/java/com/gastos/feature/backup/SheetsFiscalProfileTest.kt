@@ -302,6 +302,16 @@ class SheetsFiscalProfileTest {
         assertEquals(0.0, row[7])
     }
 
+    @Test fun `fiscal tabs are absent from GENERIC and Spanish in EN fiscal`() {
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
+        assertTrue(generic.none { it.key == SheetMetadata.TRIMESTRES || it.key == SheetMetadata.NOTAS })
+        val englishFiscal = managedSheetDefinitions(SheetsSchema.LocaleCode.EN, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals("Trimestres", englishFiscal.first { it.key == SheetMetadata.TRIMESTRES }.title)
+        assertEquals(listOf<Any>("Bloque", "Concepto", "Importe", "Detalle"),
+            englishFiscal.first { it.key == SheetMetadata.TRIMESTRES }.headers)
+        assertEquals("Notas", englishFiscal.first { it.key == SheetMetadata.NOTAS }.title)
+    }
+
     @Test fun `profile switch requires filter and appearance refresh`() {
         val changed = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION, SheetsFiscalProfile.GENERIC,
             SheetsFiscalProfile.ES_AUTONOMO)

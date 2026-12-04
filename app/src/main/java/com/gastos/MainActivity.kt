@@ -591,6 +591,12 @@ fun FinAIApp(
                 com.gastos.feature.backup.QuarterVatDetailScreen(
                     summary = backupState.fiscalSummary,
                     countryCode = settingsState.settings.defaultCountry,
+                    manualInputs = backupState.fiscalSummary?.quarter?.manual,
+                    onSaveManualInputs = { inputs ->
+                        backupModel.saveFiscalManualInputs(inputs.year, inputs.quarter,
+                            inputs.amortizations.toDouble(), inputs.hardToJustify.toDouble(),
+                            inputs.previous130Payments.toDouble(), inputs.vatCompensation.toDouble())
+                    },
                     onNavigateBack = { navController.popBackStack() },
                     onExportForAdvisor = { openExportForDate(null) },
                     onReviewExpenses = { navController.navigate(Screen.Invoices.route) { launchSingleTop = true } },

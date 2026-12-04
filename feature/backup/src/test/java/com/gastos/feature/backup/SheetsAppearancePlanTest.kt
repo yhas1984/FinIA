@@ -22,7 +22,7 @@ class SheetsAppearancePlanTest {
         }
         return Spreadsheet().setSpreadsheetId("same-book").setProperties(SpreadsheetProperties().setLocale("es_ES")).setSheets(tables+remaining)
     }
-    private fun mark(book: Spreadsheet, chart: Int = 41, version: Int = 1) = book.setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataId(7)
+    private fun mark(book: Spreadsheet, chart: Int = 41, version: Int = SheetsAppearancePlan.VERSION) = book.setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataId(7)
         .setMetadataKey(SheetsAppearancePlan.METADATA_KEY).setMetadataValue("$version:$chart")))
 
     @Test fun `style targets mapped columns and preserves personal columns filters values and formulas`() {
@@ -61,7 +61,7 @@ class SheetsAppearancePlanTest {
 
     @Test fun `appearance is skipped after application and never overwrites a newer visual version`() {
         assertTrue(SheetsAppearancePlan.requests(mark(book()),SheetsSchema.LocaleCode.ES).isEmpty())
-        assertTrue(runCatching { SheetsAppearancePlan.requests(mark(book(),version=2),SheetsSchema.LocaleCode.ES,true) }.isFailure)
+        assertTrue(runCatching { SheetsAppearancePlan.requests(mark(book(),version=SheetsAppearancePlan.VERSION + 1),SheetsSchema.LocaleCode.ES,true) }.isFailure)
     }
     @Test fun `existing personal notes and formulas prevent the guide and move new chart below occupied area`() {
         val source = book()

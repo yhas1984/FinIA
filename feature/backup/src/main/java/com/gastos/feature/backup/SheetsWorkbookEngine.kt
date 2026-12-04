@@ -11,6 +11,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     private val conversion: SheetsSchema.ConversionSnapshot,
     private val profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
     private val previousProfile: SheetsFiscalProfile? = null,
+    private val manualInputs: FiscalManualInputs? = null,
     private val beforeCommit: suspend () -> Unit = {}) {
     private val descriptor: SheetsSchema.Descriptor = SheetsSchema.descriptor(conversion.locale)
     private val spanish: Boolean = conversion.locale == SheetsSchema.LocaleCode.ES
@@ -89,6 +90,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         val incomePlan: SheetsWorkbookPlan = plans[1]
         val productPlan: SheetsWorkbookPlan = plans[2]
         val taxPlan: SheetsWorkbookPlan = plans[3]
+        val trimestresPlan: SheetsWorkbookPlan? = plans.firstOrNull { it.definition.key == SheetMetadata.TRIMESTRES }
+        val notasPlan: SheetsWorkbookPlan? = plans.firstOrNull { it.definition.key == SheetMetadata.NOTAS }
         val allIncomes: List<Income> = mergeIncomes(invoices, incomes)
         val changedExpenses = invoices.filter { it.tipo == InvoiceType.GASTO }.map { it.documentUuid }.toSet() +
             deletions.filter { it.target == RemoteSyncTarget.EXPENSE_SHEETS }.map { it.uuid }
@@ -123,6 +126,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
                 "PRODUCT:${product.id}", product.taxes, currency, date)
         }
         for (plan: SheetsWorkbookPlan in plans) {
+            if (plan === trimestresPlan || plan === notasPlan) continue
             val parentColumn: Int = when (plan) { productPlan -> 7; taxPlan -> 1; else -> plan.definition.keyIndex }
             plan.clearWhere { row -> row[parentColumn].toString().let { key ->
                 val changed = when (plan) {
@@ -156,6 +160,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         val summaryId: Int = resolved.getValue(SheetMetadata.SUMMARY).sheetId
         requests += summary(summaryId, expensePlan, incomePlan,
             initializeFilters || metadata.sheets.none { it.properties.sheetId == summaryId }, metadata.properties?.locale)
+        trimestresPlan?.let { requests += writeTrimestres(it, invoices, incomes) }
+        notasPlan?.let { requests += writeNotas(it, invoices, incomes) }
         val commitToken = java.util.UUID.randomUUID().toString()
         val commitKey = "finaiFinancialCommit"
         val commitRequest: Request = if (metadata.developerMetadata.orEmpty().any { it.metadataKey == commitKey }) {
@@ -260,6 +266,36 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     private companion object {
         const val MAX_BATCH_BYTES = 8 * 1024 * 1024
         const val MAX_BATCH_REQUESTS = 800
+    }
+
+    private fun writeTrimestres(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
+        val latest = (invoices.map { it.fecha } + incomes.map { it.fecha }).maxOrNull() ?: System.currentTimeMillis()
+        val period = VatPeriodCalculator.quarterOf(latest, java.util.TimeZone.getTimeZone("Europe/Madrid"))
+        val summary = SpanishFiscalEngine.calculate(period.year, period.quarter ?: 1, invoices, incomes,
+            manualInputs ?: FiscalManualInputs(period.year, period.quarter ?: 1))
+        val rows = TrimestresSheet.rows(summary)
+        val maxRows = maxOf(rows.size + 1, 40)
+        plan.ensureRows(maxRows + 1)
+        for (row in 1..maxRows) {
+            val values = rows.getOrNull(row - 1)
+            for (column in 0 until 4) plan.put(row, column, values?.getOrNull(column))
+        }
+        return plan.finish()
+    }
+
+    private fun writeNotas(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
+        val latest = (invoices.map { it.fecha } + incomes.map { it.fecha }).maxOrNull() ?: System.currentTimeMillis()
+        val period = VatPeriodCalculator.quarterOf(latest, java.util.TimeZone.getTimeZone("Europe/Madrid"))
+        val summary = SpanishFiscalEngine.calculate(period.year, period.quarter ?: 1, invoices, incomes,
+            manualInputs ?: FiscalManualInputs(period.year, period.quarter ?: 1))
+        val rows = NotasSheet.rows(summary)
+        val maxRows = maxOf(rows.size + 1, 20)
+        plan.ensureRows(maxRows + 1)
+        for (row in 1..maxRows) {
+            val values = rows.getOrNull(row - 1)
+            for (column in 0 until 2) plan.put(row, column, values?.getOrNull(column))
+        }
+        return plan.finish()
     }
 
     private fun summary(sheetId: Int, expenses: SheetsWorkbookPlan, incomes: SheetsWorkbookPlan, isNew: Boolean, workbookLocale: String?): List<Request> {

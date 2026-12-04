@@ -94,6 +94,25 @@ class SheetsWorkbookEngineTest {
         assertTrue(filter.criteria.containsKey("1"))
     }
 
+    @Test fun `fiscal workbook creates and fills the Trimestres tab`() = runTest {
+        prepare()
+        val invoice = Invoice(id=1,tipo=InvoiceType.GASTO,fecha=1_700_000_000_000,proveedor="Store",total=121.0,
+            baseImponible=100.0,cuotaIva=21.0,activityScope=FiscalActivity.BUSINESS,
+            taxes=listOf(DocumentTax("IVA",21.0,100.0,21.0)))
+        SheetsWorkbookEngine(api,"book",conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            .write(listOf(invoice),emptyList(),emptyList())
+        val requests = batches.flatMap { it.requests }
+        val added = requests.single { it.addSheet?.properties?.title == "Trimestres" }.addSheet.properties
+        val cells = requests.mapNotNull { it.updateCells }
+            .filter { it.start.sheetId == added.sheetId }
+            .flatMap { it.rows.orEmpty() }
+            .flatMap { it.getValues() }
+            .mapNotNull { it.userEnteredValue?.stringValue }
+        assertTrue(cells.contains("303"))
+        assertTrue(cells.contains("Resultado 46"))
+        assertTrue(cells.contains("130"))
+    }
+
     @Test fun `applied timeout retry updates document at existing row without duplicate append`() = runTest {
         val invoice = Invoice(id=1,tipo=InvoiceType.GASTO,fecha=1_700_000_000_000,proveedor="Store",total=12.1,moneda="EUR",ivaPercent=null)
         prepare(listOf(descriptor.recibidasHeaders, SheetsSchema.expenseRow(invoice,conversion)))

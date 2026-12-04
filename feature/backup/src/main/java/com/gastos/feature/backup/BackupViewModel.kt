@@ -154,6 +154,7 @@ class BackupViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
     private var observedCloudSuccessAt: Long? = cloudBackupPreferences.status().lastSuccessAt
+    private val fiscalManualInputsStore = FiscalManualInputsStore(context)
 
     init {
         refreshFiscalSummary()
@@ -800,6 +801,19 @@ class BackupViewModel @Inject constructor(
 
     private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
 
+    fun saveFiscalManualInputs(year: Int, quarter: Int, amortizations: Double, hardToJustify: Double,
+        previous130Payments: Double, vatCompensation: Double) {
+        fiscalManualInputsStore.save(FiscalManualInputs(
+            year = year,
+            quarter = quarter,
+            amortizations = java.math.BigDecimal.valueOf(amortizations.coerceAtLeast(0.0)),
+            hardToJustify = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
+            previous130Payments = java.math.BigDecimal.valueOf(previous130Payments.coerceAtLeast(0.0)),
+            vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0))
+        ))
+        refreshFiscalSummary()
+    }
+
     fun refreshFiscalSummary() {
         fiscalRefreshJob?.cancel()
         _uiState.update { it.copy(isFiscalLoading = true, fiscalError = false) }
@@ -828,9 +842,21 @@ class BackupViewModel @Inject constructor(
                     incomes = data.incomes,
                     fiscalConfig = config
                 )
+                val isAutonomo = userProfileModePreference?.userProfileMode?.value != com.gastos.domain.model.UserProfileMode.PARTICULAR
+                val quarterSummary = if (config?.paisCodigo.equals("ES", ignoreCase = true) &&
+                    period.type == VatPeriodType.QUARTERLY && isAutonomo
+                ) {
+                    SpanishFiscalEngine.calculate(
+                        year = period.year,
+                        quarter = period.quarter ?: 1,
+                        invoices = data.invoices,
+                        incomes = data.incomes,
+                        manual = fiscalManualInputsStore.get(period.year, period.quarter ?: 1)
+                    )
+                } else null
                 _uiState.update {
                     it.copy(
-                        fiscalSummary = summary,
+                        fiscalSummary = summary.copy(quarter = quarterSummary),
                         isFiscalLoading = false,
                         fiscalError = false,
                         fiscalYear = year,

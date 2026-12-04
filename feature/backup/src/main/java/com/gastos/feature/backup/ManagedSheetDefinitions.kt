@@ -23,7 +23,7 @@ internal fun managedSheetDefinitions(
         .takeLast(4).map { it.toString() }.toSet()
     val incomeFiscalMarkers = SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.ES_AUTONOMO)
         .takeLast(5).map { it.toString() }.toSet()
-    return listOf(
+    val sheets = listOf(
         ManagedSheet(
             descriptor.recibidasTitle, SheetsSchema.recibidasHeaders(locale, profile), 14,
             dateColumns = setOf(1), rateColumns = setOf(18),
@@ -57,4 +57,14 @@ internal fun managedSheetDefinitions(
             key = SheetMetadata.TAXES, datePattern = datePattern
         )
     )
+    return if (fiscal) sheets + listOf(
+        ManagedSheet(
+            "Trimestres", SheetsSchema.trimestresHeaders, 0,
+            numberColumns = setOf(2), key = SheetMetadata.TRIMESTRES, datePattern = datePattern
+        ),
+        ManagedSheet(
+            "Notas", SheetsSchema.notasHeaders, 0,
+            key = SheetMetadata.NOTAS, datePattern = datePattern
+        )
+    ) else sheets
 }

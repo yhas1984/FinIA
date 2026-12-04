@@ -17,6 +17,8 @@ internal object SheetMetadata {
     const val TAXES = "taxes"
     const val SUMMARY = "summary"
     const val PERSONAL = "personal"
+    const val TRIMESTRES = "trimestres"
+    const val NOTAS = "notas"
 
     fun keyOf(book: Spreadsheet, sheet: Sheet): String? {
         val direct = sheet.developerMetadata.orEmpty()
