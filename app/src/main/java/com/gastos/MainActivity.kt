@@ -406,12 +406,19 @@ fun FinAIApp(
     }
 
     if (!settingsState.isLoading && selectedProfileMode == null) {
+        // Atribución real de Play Install Referrer (la misma que usa la bienvenida).
+        // El extra del Intent se conserva como fallback documentado para deep links.
+        val intentCampaign = remember(context) {
+            (context as? android.app.Activity)?.intent?.getStringExtra("utm_campaign")
+        }
+        val campaign = attribution?.campaign?.slug ?: intentCampaign
         com.gastos.ui.welcome.ProfileModeSelectionScreen(
             onSelectMode = { mode ->
                 settingsModel.updateUserProfileMode(mode)
                 settingsModel.markOnboardingSeen()
             },
-            onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) }
+            onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+            campaign = campaign
         )
     } else {
     Scaffold(
@@ -467,6 +474,7 @@ fun FinAIApp(
                 }
                 com.gastos.ui.welcome.WelcomeScreen(
                     campaign = attribution?.campaign,
+                    isAutonomo = isAutonomo,
                     restoreState = welcomeRestoreState,
                     onRegisterFirstExpense = {
                         settingsModel.markOnboardingSeen()
@@ -508,7 +516,9 @@ fun FinAIApp(
                     onNavigateToBackup = {
                         navController.navigate(Routes.BACKUP) { launchSingleTop = true }
                     },
-                    onOpenReference = ::openMovement
+                    onOpenReference = ::openMovement,
+                    isPro = settingsState.isPremium,
+                    onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } }
                 )
             }
             composable(Screen.Invoices.route) {

@@ -9,6 +9,7 @@
 
     <string name="dashboard_header">FinAI</string>
     <string name="backup">Backup</string>
+    <string name="account_entry">Account</string>
     <string name="settings">Settings</string>
     <string name="customize_dashboard">Customize Dashboard</string>
     <string name="finish_customization">Finish customization</string>
@@ -81,7 +82,8 @@
     <string name="no_convertible_movements_day">No convertible movements this day.</string>
     <string name="day_details">Day %1$d · %2$s</string>
     <string name="movements">Movements</string>
-    <string name="tap_day_movements">Tap a day to see its movements</string>
+    <string name="no_movements_day">No movements this day</string>
+    <string name="tap_day_movements">Select a day to see its summary</string>
     <string name="week_gastos">Expenses</string>
     <string name="week_ingresos">Income</string>
     <string name="day_gastos">Expenses</string>
