@@ -58,8 +58,10 @@ object OnboardingConfig {
         accountRequiredForPremium: Boolean = ACCOUNT_REQUIRED_FOR_PREMIUM,
         enforcementActive: Boolean = PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE
     ): PremiumStep = when {
-        !hasPremium -> PremiumStep.PURCHASE
+        // La cuenta se pide antes de comprar o activar cuando el gate está activo:
+        // si no, la rama de compra se comería el paso REGISTER.
         accountRequiredForPremium && enforcementActive && !hasAccount -> PremiumStep.REGISTER
+        !hasPremium -> PremiumStep.PURCHASE
         else -> PremiumStep.ACTIVATE
     }
 

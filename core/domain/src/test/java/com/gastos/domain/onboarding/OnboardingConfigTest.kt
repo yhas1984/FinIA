@@ -57,10 +57,19 @@ class OnboardingConfigTest {
     @Test
     fun `phase B premium gate asks for account only when buying or activating premium`() {
         assertEquals(
-            OnboardingConfig.PremiumStep.PURCHASE,
+            OnboardingConfig.PremiumStep.REGISTER,
             OnboardingConfig.premiumNextStep(
                 hasPremium = false,
                 hasAccount = false,
+                accountRequiredForPremium = true,
+                enforcementActive = true
+            )
+        )
+        assertEquals(
+            OnboardingConfig.PremiumStep.PURCHASE,
+            OnboardingConfig.premiumNextStep(
+                hasPremium = false,
+                hasAccount = true,
                 accountRequiredForPremium = true,
                 enforcementActive = true
             )
