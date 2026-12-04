@@ -21,10 +21,12 @@ internal object SheetsRecoveryPlan {
         var restored = 0
         var removed = 0
         for (definition in managedSheetDefinitions(locale)) {
-            val beforeSheet = SheetMetadata.find(saved, definition.key, definition.title)
-                ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
-            val nowSheet = SheetMetadata.find(current, definition.key, definition.title)
-                ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
+            val beforeSheet = SheetMetadata.find(saved, definition.key, definition.title, definition.headers) {
+                rows(it).firstOrNull()
+            } ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
+            val nowSheet = SheetMetadata.find(current, definition.key, definition.title, definition.headers) {
+                rows(it).firstOrNull()
+            } ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
             val beforeDefinition = if (definition.key.isBlank()) definition else definition.copy(title = beforeSheet.properties.title)
             val nowDefinition = if (definition.key.isBlank()) definition else definition.copy(title = nowSheet.properties.title)
             val sourceRows = rows(beforeSheet)

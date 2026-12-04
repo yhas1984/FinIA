@@ -1,6 +1,7 @@
 package com.gastos.feature.backup
 
 import com.gastos.domain.model.*
+import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.*
 import kotlinx.coroutines.runInterruptible
@@ -28,9 +29,33 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             check(sheets.spreadsheets().values().get(id, "'${properties.title.replace("'", "''")}'").execute().getValues().isNullOrEmpty()) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
             properties.title = descriptor.recibidasTitle
         }
-        val slots: List<SheetSlot> = definitions.map { SheetSlot(it.key, it.title) } +
-            listOf(SheetSlot(SheetMetadata.SUMMARY, descriptor.resumenTitle), SheetSlot(SheetMetadata.PERSONAL, personalTitle))
-        val identity = SheetIdentityPlan.resolve(metadata, slots)
+        val slots: List<SheetSlot> = definitions.map { SheetSlot(it.key, it.title, it.headers) } +
+            listOf(
+                SheetSlot(SheetMetadata.SUMMARY, descriptor.resumenTitle, expectedFirstCell = descriptor.summaryTitle),
+                SheetSlot(SheetMetadata.PERSONAL, personalTitle, expectedFirstCell = personalTitle)
+            )
+        val initializingSingleSheet = initializeWorkbook && metadata.sheets.size == 1
+        val candidateTitles: List<String> = slots.mapNotNull { slot ->
+            if (initializingSingleSheet && slot.key == SheetMetadata.EXPENSES) null
+            else if (SheetMetadata.keyed(metadata, slot.key) != null) null
+            else SheetMetadata.titleCandidate(metadata, slot.expectedTitle)?.properties?.title
+        }.distinct()
+        val candidateHeaders: Map<Int, List<Any>> = if (candidateTitles.isEmpty()) emptyMap() else runInterruptible {
+            val result = sheets.spreadsheets().values().batchGet(id)
+                .setRanges(candidateTitles.map { "'${it.replace("'", "''")}'!1:1" })
+                .setValueRenderOption("UNFORMATTED_VALUE").setDateTimeRenderOption("SERIAL_NUMBER").execute()
+            candidateTitles.mapIndexedNotNull { index, title ->
+                val candidate = SheetMetadata.titleCandidate(metadata, title) ?: return@mapIndexedNotNull null
+                val row = result.valueRanges.orEmpty().getOrNull(index)?.getValues().orEmpty().firstOrNull().orEmpty()
+                candidate.properties.sheetId to row
+            }.toMap()
+        }
+        val identity = SheetIdentityPlan.resolve(
+            metadata,
+            slots,
+            candidateHeaders,
+            allowEmptyHeaders = if (initializingSingleSheet) setOf(SheetMetadata.EXPENSES) else emptySet()
+        )
         requests += identity.requests
         val resolved: Map<String, SheetProperties> = identity.sheets
         val existingDefinitions: List<ManagedSheet> = definitions.filter { definition ->
@@ -126,31 +151,72 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             initializeFilters || metadata.sheets.none { it.properties.sheetId == summaryId }, metadata.properties?.locale)
         val commitToken = java.util.UUID.randomUUID().toString()
         val commitKey = "finaiFinancialCommit"
-        if (metadata.developerMetadata.orEmpty().any { it.metadataKey == commitKey }) {
-            requests += Request().setUpdateDeveloperMetadata(UpdateDeveloperMetadataRequest()
+        val commitRequest: Request = if (metadata.developerMetadata.orEmpty().any { it.metadataKey == commitKey }) {
+            Request().setUpdateDeveloperMetadata(UpdateDeveloperMetadataRequest()
                 .setDataFilters(listOf(DataFilter().setDeveloperMetadataLookup(DeveloperMetadataLookup().setMetadataKey(commitKey))))
                 .setDeveloperMetadata(DeveloperMetadata().setMetadataValue(commitToken)).setFields("metadataValue"))
         } else {
-            requests += Request().setCreateDeveloperMetadata(CreateDeveloperMetadataRequest().setDeveloperMetadata(
+            Request().setCreateDeveloperMetadata(CreateDeveloperMetadataRequest().setDeveloperMetadata(
                 DeveloperMetadata().setMetadataKey(commitKey).setMetadataValue(commitToken).setVisibility("DOCUMENT")
                     .setLocation(DeveloperMetadataLocation().setSpreadsheet(true))))
         }
-        beforeCommit()
-        try { runInterruptible { sheets.spreadsheets().batchUpdate(id, BatchUpdateSpreadsheetRequest().setRequests(requests)).execute() } }
-        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (failure: Exception) {
-            val applied = try { runInterruptible { sheets.spreadsheets().get(id).setIncludeGridData(false).execute() }
-                .developerMetadata.orEmpty().any { it.metadataKey == commitKey && it.metadataValue == commitToken } }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { false }
-            if (!applied) throw failure
+        val chunks: MutableList<MutableList<Request>> = batchChunks(requests)
+        if (chunks.isEmpty()) chunks.add(mutableListOf())
+        chunks.last().add(commitRequest)
+        for (chunk in chunks) {
+            beforeCommit()
+            try {
+                runInterruptible {
+                    sheets.spreadsheets().batchUpdate(id, BatchUpdateSpreadsheetRequest().setRequests(chunk)).execute()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val applied = try {
+                    runInterruptible { sheets.spreadsheets().get(id).setIncludeGridData(false).execute() }
+                        .developerMetadata.orEmpty().any { it.metadataKey == commitKey && it.metadataValue == commitToken }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (!applied) throw failure
+                break
+            }
         }
     }
+
+    private fun batchChunks(requests: List<Request>): MutableList<MutableList<Request>> {
+        val chunks = mutableListOf<MutableList<Request>>()
+        var current = mutableListOf<Request>()
+        var bytes = 0
+        for (request in requests) {
+            val size = estimatedBytes(request)
+            if (current.isNotEmpty() && (current.size >= MAX_BATCH_REQUESTS || bytes + size > MAX_BATCH_BYTES)) {
+                chunks += current
+                current = mutableListOf()
+                bytes = 0
+            }
+            current += request
+            bytes += size
+        }
+        if (current.isNotEmpty()) chunks += current
+        return chunks
+    }
+
+    private fun estimatedBytes(request: Request): Int = runCatching {
+        GsonFactory.getDefaultInstance().toString(request).toByteArray(Charsets.UTF_8).size + 32
+    }.getOrDefault(1024)
 
     private fun taxes(plan: SheetsWorkbookPlan, uuid: String, kind: String, scope: String, taxes: List<DocumentTax>, currency: String, date: Long) {
         taxes.forEachIndexed { index, tax -> plan.upsert(ManagedRecord(listOf("$uuid:$kind:$scope:tax:$index", uuid, kind, scope,
             tax.name ?: "", tax.rate ?: "", tax.base ?: "", tax.amount ?: "", currency, tax.treatment.name, tax.effect.name,
             SheetsSchema.month(date), SheetsSchema.year(date)))) }
+    }
+
+    private companion object {
+        const val MAX_BATCH_BYTES = 8 * 1024 * 1024
+        const val MAX_BATCH_REQUESTS = 800
     }
 
     private fun summary(sheetId: Int, expenses: SheetsWorkbookPlan, incomes: SheetsWorkbookPlan, isNew: Boolean, workbookLocale: String?): List<Request> {

@@ -34,12 +34,12 @@ internal object SheetsAppearancePlan {
         val spanish = locale == SheetsSchema.LocaleCode.ES
         val allSheets = book.sheets.orEmpty()
         for (expected in managedSheetDefinitions(locale)) {
-            val sheet = SheetMetadata.find(book, expected.key, expected.title) ?: continue
+            val sheet = SheetMetadata.find(book, expected.key, expected.title, expected.headers) {
+                headerRow(it)
+            } ?: continue
             val definition = if (expected.key.isBlank()) expected else expected.copy(title = sheet.properties.title)
             val id = sheet.properties.sheetId
-            val headers = cells(sheet).filterKeys { it.first == 0 }.let { row ->
-                (0..(row.keys.maxOfOrNull { it.second } ?: -1)).map { column -> row[0 to column]?.userEnteredValue?.stringValue.orEmpty() }
-            }
+            val headers = headerRow(sheet)
             // Reuse exactly the finance engine's physical column mapping, including personal interleaved columns.
             val plan = SheetsWorkbookPlan(definition, SheetSnapshot(id, definition.title, listOf(headers),
                 sheet.properties.gridProperties.rowCount, sheet.properties.gridProperties.columnCount))
@@ -98,7 +98,8 @@ internal object SheetsAppearancePlan {
             if ((sheet.properties.gridProperties.frozenRowCount ?: 0) < 1) out += Request().setUpdateSheetProperties(UpdateSheetPropertiesRequest()
                 .setProperties(SheetProperties().setSheetId(id).setGridProperties(GridProperties().setFrozenRowCount(1))).setFields("gridProperties.frozenRowCount"))
         }
-        val summary = SheetMetadata.find(book, SheetMetadata.SUMMARY, descriptor.resumenTitle)
+        val summary = SheetMetadata.find(book, SheetMetadata.SUMMARY, descriptor.resumenTitle,
+            expectedFirstCell = descriptor.summaryTitle) { headerRow(it) }
         val allCharts = allSheets.flatMap { it.charts.orEmpty() }
         val ownedChart = old?.chartId?.let { id -> allCharts.firstOrNull { it.chartId == id } }
         val chartId = ownedChart?.chartId ?: ((allCharts.map { it.chartId } + allSheets.flatMap { it.slicers.orEmpty() }.map { it.slicerId } + allSheets.map { it.properties.sheetId }).maxOrNull() ?: 0) + 1
@@ -116,7 +117,8 @@ internal object SheetsAppearancePlan {
             }
         }
         val personalTitle = if (spanish) "Análisis personal" else "Personal analysis"
-        val personal = SheetMetadata.find(book, SheetMetadata.PERSONAL, personalTitle)
+        val personal = SheetMetadata.find(book, SheetMetadata.PERSONAL, personalTitle,
+            expectedFirstCell = personalTitle) { headerRow(it) }
         if (personal != null && cells(personal).values.none { occupied(it) } && personal.charts.isNullOrEmpty() && personal.slicers.isNullOrEmpty() && personal.merges.isNullOrEmpty()) {
             out += Request().setUpdateCells(UpdateCellsRequest().setStart(GridCoordinate().setSheetId(personal.properties.sheetId).setRowIndex(0).setColumnIndex(0))
                 .setRows(listOf(RowData().setValues(listOf(CellData().setUserEnteredValue(ExtendedValue().setStringValue(personalTitle)))),
@@ -136,6 +138,12 @@ internal object SheetsAppearancePlan {
             .setDeveloperMetadataLookup(DeveloperMetadataLookup().setMetadataId(metadata.metadataId))))
             .setDeveloperMetadata(DeveloperMetadata().setMetadataValue("$VERSION:$chartId:$operationToken")).setFields("metadataValue"))
         return out
+    }
+
+    private fun headerRow(sheet: Sheet): List<Any> {
+        val row = cells(sheet).filterKeys { it.first == 0 }
+        val max = row.keys.maxOfOrNull { it.second } ?: -1
+        return (0..max).map { column -> row[0 to column]?.userEnteredValue?.stringValue.orEmpty() }
     }
 
     private fun summaryFormats(sheet: Sheet, out: MutableList<Request>, locale: String?) {

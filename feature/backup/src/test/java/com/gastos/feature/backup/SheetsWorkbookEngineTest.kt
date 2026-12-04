@@ -18,7 +18,7 @@ class SheetsWorkbookEngineTest {
     private val batches = mutableListOf<BatchUpdateSpreadsheetRequest>()
     private fun prepare(rows: List<List<Any>> = emptyList(), incomes: List<List<Any>> = emptyList(),
         products: List<List<Any>> = emptyList(), taxes: List<List<Any>> = emptyList(),
-        expenseTitle: String = descriptor.recibidasTitle) {
+        expenseTitle: String = descriptor.recibidasTitle, tagSheets: Boolean = true) {
         val sheets = listOf(
             expenseTitle to SheetMetadata.EXPENSES,
             descriptor.ingresosTitle to SheetMetadata.INCOMES,
@@ -28,7 +28,7 @@ class SheetsWorkbookEngineTest {
             "Análisis personal" to SheetMetadata.PERSONAL
         ).mapIndexed { index, (title, key) ->
             Sheet().setProperties(SheetProperties().setSheetId(index).setTitle(title).setGridProperties(GridProperties().setRowCount(1000).setColumnCount(26)))
-                .setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY).setMetadataValue(key).setVisibility("DOCUMENT")))
+                .setDeveloperMetadata(if (tagSheets) listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY).setMetadataValue(key).setVisibility("DOCUMENT")) else emptyList())
                 .setBasicFilter(BasicFilter().setRange(GridRange().setSheetId(index)).setCriteria(mapOf("1" to FilterCriteria().setHiddenValues(listOf("private filter")))))
         }
         every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(sheets)
@@ -111,20 +111,66 @@ class SheetsWorkbookEngineTest {
         assertTrue(formulas.any { it.contains("'Gastos 2026'!") })
     }
 
-    @Test fun `two thousand documents stay in one batch with one value request per row`() = runTest {
+    @Test fun `two thousand documents stay within batch limits and keep one value request per row`() = runTest {
         prepare()
         val invoices = (1..2_000).map { index ->
             Invoice(id=index.toLong(),documentUuid="uuid-$index",tipo=InvoiceType.GASTO,
                 fecha=1_700_000_000_000L + index,proveedor="Provider $index",total=12.1,moneda="EUR",ivaPercent=null)
         }
         SheetsWorkbookEngine(api,"book",conversion).write(invoices,emptyList(),emptyList())
-        assertEquals(1,batches.size)
-        val updates = batches.single().requests.mapNotNull { it.updateCells }.filter { it.start.sheetId == 0 }
+        assertTrue(batches.size > 1)
+        val updates = batches.flatMap { it.requests }.mapNotNull { it.updateCells }.filter { it.start.sheetId == 0 }
         assertEquals(2_001,updates.size)
         assertEquals(2_001,updates.map { it.start.rowIndex }.distinct().size)
-        assertTrue(batches.single().requests.size < 2_100)
-        val payload = GsonFactory.getDefaultInstance().toString(batches.single()).toByteArray(Charsets.UTF_8)
-        assertTrue("payload ${payload.size} bytes", payload.size < 10 * 1024 * 1024)
+        assertTrue(batches.all { it.requests.size <= 801 })
+        batches.forEach { batch ->
+            val payload = GsonFactory.getDefaultInstance().toString(batch).toByteArray(Charsets.UTF_8)
+            assertTrue("payload ${payload.size} bytes", payload.size < 10 * 1024 * 1024)
+        }
+        assertTrue(batches.last().requests.any { it.createDeveloperMetadata != null })
+        assertTrue(batches.dropLast(1).none { batch -> batch.requests.any { it.createDeveloperMetadata != null } })
+    }
+
+    @Test fun `full export with products taxes and personal columns stays under the batch limits`() = runTest {
+        val personalHeaders = descriptor.recibidasHeaders.toMutableList().apply { add(1, "Personal note") }
+        prepare(rows = listOf(personalHeaders))
+        val invoices = (1..2_000).map { index ->
+            Invoice(id=index.toLong(),documentUuid="uuid-$index",tipo=InvoiceType.GASTO,
+                fecha=1_700_000_000_000L + index,proveedor="Provider $index",total=12.1,moneda="EUR",
+                baseImponible=10.0,cuotaIva=2.1,ivaPercent=21.0,
+                taxes=listOf(DocumentTax("IVA",21.0,10.0,2.1,TaxTreatment.TAXABLE)))
+        }
+        val products = invoices.map { invoice ->
+            Product(id=invoice.id,invoiceId=invoice.id,descripcion="Item ${invoice.id}",cantidad=1.0,
+                precioUnitario=10.0,subtotal=10.0)
+        }
+        SheetsWorkbookEngine(api,"book",conversion).write(invoices,emptyList(),products,full=true)
+        assertTrue("expected chunked export", batches.size > 1)
+        batches.forEach { batch ->
+            val payload = GsonFactory.getDefaultInstance().toString(batch).toByteArray(Charsets.UTF_8)
+            assertTrue("payload ${payload.size} bytes", payload.size < 10 * 1024 * 1024)
+            assertTrue(batch.requests.size <= 801)
+        }
+        val updates = batches.flatMap { it.requests }.mapNotNull { it.updateCells }
+        assertEquals(4_002,updates.count { it.start.sheetId == 0 }) // two contiguous runs per row because of the personal column
+        assertEquals(2_001,updates.count { it.start.sheetId == 2 })
+        assertEquals(2_001,updates.count { it.start.sheetId == 3 })
+        assertTrue(updates.filter { it.start.sheetId == 0 }.map { it.start.rowIndex }.distinct().size == 2_001)
+        assertTrue(batches.last().requests.any { it.createDeveloperMetadata != null })
+        assertTrue(batches.dropLast(1).none { batch -> batch.requests.any { it.createDeveloperMetadata != null } })
+    }
+
+    @Test fun `legacy sheets without keys are tagged only after their headers match`() = runTest {
+        val taxHeaders = managedSheetDefinitions(SheetsSchema.LocaleCode.ES)[3].headers
+        prepare(rows = listOf(descriptor.recibidasHeaders), incomes = listOf(descriptor.ingresosHeaders),
+            products = listOf(descriptor.productosHeaders), taxes = listOf(taxHeaders), tagSheets = false)
+        val invoice = Invoice(id=1,documentUuid="legacy-uuid",tipo=InvoiceType.GASTO,fecha=1_700_000_000_000,
+            proveedor="Store",total=12.1,moneda="EUR",ivaPercent=null)
+        SheetsWorkbookEngine(api,"book",conversion).write(listOf(invoice),emptyList(),emptyList())
+        val requests = batches.flatMap { it.requests }
+        assertEquals(6, requests.count { it.createDeveloperMetadata?.developerMetadata?.metadataKey == SheetMetadata.KEY })
+        assertTrue(requests.none { it.addSheet != null })
+        assertTrue(requests.any { it.createDeveloperMetadata?.developerMetadata?.metadataKey == "finaiFinancialCommit" })
     }
 
     @Test fun `lost financial commit response is checked using its atomic marker`() = runTest {
