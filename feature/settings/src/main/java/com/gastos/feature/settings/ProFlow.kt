@@ -12,12 +12,14 @@ enum class ProFlowAction { PURCHASE, RESTORE, LINK }
 
 enum class ProPurchaseState {
     PENDING,
+    NETWORK_ERROR,
     CANCELLED,
     REJECTED,
     ACTIVATING,
     ACTIVATED,
     RESTORE_SUCCESS,
-    RESTORE_NOT_FOUND
+    RESTORE_NOT_FOUND,
+    NOT_OPERATIVE
 }
 
 data class ProAccountCopy(
@@ -81,6 +83,12 @@ fun proPurchaseCopy(state: ProPurchaseState): ProStateCopy = when (state) {
         primary = "Entendido · volver al Inicio",
         secondary = "Restaurar compra"
     )
+    ProPurchaseState.NETWORK_ERROR -> ProStateCopy(
+        title = "Sin conexión",
+        message = "No pudimos conectar con Google Play. No se ha completado ninguna compra; comprueba tu red y reintenta.",
+        primary = "Reintentar",
+        secondary = "Volver al Inicio"
+    )
     ProPurchaseState.CANCELLED -> ProStateCopy(
         title = "Compra cancelada",
         message = "No se completó el pago y no se te ha cobrado nada. Puedes intentarlo de nuevo cuando quieras.",
@@ -101,7 +109,7 @@ fun proPurchaseCopy(state: ProPurchaseState): ProStateCopy = when (state) {
     )
     ProPurchaseState.ACTIVATED -> ProStateCopy(
         title = "Pro activado",
-        message = "Ya puedes usar CSV, libro con NIF, Drive y el chat con más memoria con tu clave.",
+        message = "Ya puedes usar CSV, libro con NIF y las funciones Pro disponibles en tu versión.",
         primary = "Empezar a usar Pro",
         secondary = null
     )
@@ -117,6 +125,30 @@ fun proPurchaseCopy(state: ProPurchaseState): ProStateCopy = when (state) {
         primary = "Volver a Pro",
         secondary = "Volver al Inicio"
     )
+    ProPurchaseState.NOT_OPERATIVE -> ProStateCopy(
+        title = "Fase B · compra no operativa",
+        message = "Esta pantalla es una vista previa del flujo Pro. Todavía no se puede comprar ni restaurar.",
+        primary = "Entendido",
+        secondary = null
+    )
+}
+
+/** Decisión única de la acción del botón Comprar: con STATIC_PRO_FLOW nunca llega a Billing. */
+sealed interface ProPurchaseDecision {
+    data object NotOperative : ProPurchaseDecision
+    data object Account : ProPurchaseDecision
+    data object Billing : ProPurchaseDecision
+}
+
+fun proPurchaseDecision(
+    staticFlow: Boolean = OnboardingConfig.STATIC_PRO_FLOW,
+    accountRequired: Boolean = false,
+    hasProduct: Boolean = false
+): ProPurchaseDecision = when {
+    staticFlow -> ProPurchaseDecision.NotOperative
+    accountRequired -> ProPurchaseDecision.Account
+    hasProduct -> ProPurchaseDecision.Billing
+    else -> ProPurchaseDecision.Account
 }
 
 /**
@@ -134,7 +166,7 @@ fun proPurchaseStateFromBilling(
         error.contains("rechaz") || error.contains("error en la compra") -> ProPurchaseState.REJECTED
         error.contains("conexión") || error.contains("conexion") ||
             error.contains("red") || error.contains("no está listo") ||
-            error.contains("conectar con google play") -> ProPurchaseState.ACTIVATING
+            error.contains("conectar con google play") -> ProPurchaseState.NETWORK_ERROR
         error.contains("no se pudo cargar") || error.contains("no se pudo iniciar") -> ProPurchaseState.REJECTED
         hasPendingPurchase -> ProPurchaseState.PENDING
         else -> null

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -85,6 +86,8 @@ fun DashboardScreen(
     var showQuarterPicker by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
+    // A 200 % el FAB del asistente crece y tapaba el final del contenido: damos más aire.
+    val largeFontScale = LocalDensity.current.fontScale > 1.5f
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
@@ -288,7 +291,7 @@ fun DashboardScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(80.dp)) // Space for FAB
+                Spacer(modifier = Modifier.height(if (largeFontScale) 180.dp else 80.dp)) // Space for FAB
             }
         }
     }
@@ -432,13 +435,16 @@ private fun HomeProCard(onOpenPro: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                "5,99 € · ejemplo. CSV, libro con NIF y Drive. El registro manual y el PDF siguen gratis.",
+                "5,99 € · ejemplo. CSV, libro con NIF y copias en Drive. El registro manual y el PDF siguen gratis.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             TextButton(
                 onClick = onOpenPro,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .minimumInteractiveComponentSize()
             ) { Text("Ver Pro") }
         }
     }

@@ -31,6 +31,13 @@ class ProFlowTest {
         assertEquals("Pago rechazado", rejected.title)
         assertTrue(rejected.message.contains("método", ignoreCase = true))
 
+        val network = proPurchaseCopy(ProPurchaseState.NETWORK_ERROR)
+        assertEquals("Sin conexión", network.title)
+        assertEquals("Reintentar", network.primary)
+
+        val notOperative = proPurchaseCopy(ProPurchaseState.NOT_OPERATIVE)
+        assertTrue(notOperative.title.contains("no operativa", ignoreCase = true))
+
         val activating = proPurchaseCopy(ProPurchaseState.ACTIVATING)
         assertTrue(activating.title.contains("activando", ignoreCase = true))
         assertTrue(activating.message.contains("sin volver a cobrar", ignoreCase = true))
@@ -63,6 +70,23 @@ class ProFlowTest {
     }
 
     @Test
+    fun `static pro flow never reaches play billing`() {
+        assertEquals(ProPurchaseDecision.NotOperative, proPurchaseDecision(staticFlow = true))
+        assertEquals(
+            ProPurchaseDecision.NotOperative,
+            proPurchaseDecision(staticFlow = true, accountRequired = false, hasProduct = true)
+        )
+        assertEquals(
+            ProPurchaseDecision.Billing,
+            proPurchaseDecision(staticFlow = false, accountRequired = false, hasProduct = true)
+        )
+        assertEquals(
+            ProPurchaseDecision.Account,
+            proPurchaseDecision(staticFlow = false, accountRequired = true, hasProduct = true)
+        )
+    }
+
+    @Test
     fun `billing errors map to the right static state`() {
         assertEquals(
             ProPurchaseState.CANCELLED,
@@ -73,11 +97,11 @@ class ProFlowTest {
             proPurchaseStateFromBilling("Error en la compra (código 5).", hasPendingPurchase = false)
         )
         assertEquals(
-            ProPurchaseState.ACTIVATING,
+            ProPurchaseState.NETWORK_ERROR,
             proPurchaseStateFromBilling("No se pudo conectar con Google Play (código 6).", hasPendingPurchase = false)
         )
         assertEquals(
-            ProPurchaseState.ACTIVATING,
+            ProPurchaseState.NETWORK_ERROR,
             proPurchaseStateFromBilling("Sin conexión.", hasPendingPurchase = false)
         )
         assertEquals(

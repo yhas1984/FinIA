@@ -30,6 +30,8 @@ fun PremiumScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
+    var forcedAccountMode by remember { mutableStateOf<ProAccountMode?>(null) }
+    var showLegacyPreview by remember { mutableStateOf(false) }
     var previewState by remember { mutableStateOf<ProPurchaseState?>(null) }
     var showLegacyProBanner by remember { mutableStateOf(true) }
 
@@ -53,7 +55,7 @@ fun PremiumScreen(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (uiState.isPremium && showLegacyProBanner) {
+            if ((uiState.isPremium || showLegacyPreview) && showLegacyProBanner) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -75,7 +77,11 @@ fun PremiumScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                onClick = { showAccountFor = ProFlowAction.LINK },
+                                onClick = {
+                                    // Pro existente: vincular cuenta, nunca volver a comprar.
+                                    forcedAccountMode = ProAccountMode.LINK
+                                    showAccountFor = ProFlowAction.LINK
+                                },
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                             ) { Text("Vincular") }
                             TextButton(
@@ -160,13 +166,19 @@ fun PremiumScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 TextButton(
                     onClick = {
-                        if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
+                        if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
+                            previewState = ProPurchaseState.RESTORE_SUCCESS
+                        } else if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
                             showAccountFor = ProFlowAction.RESTORE
                         } else {
-                            previewState = ProPurchaseState.RESTORE_SUCCESS
+                            viewModel.refreshBilling()
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .minimumInteractiveComponentSize()
                 ) {
                     Text("Restaurar compra")
                 }
@@ -202,7 +214,7 @@ fun PremiumScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Pago único · No se renueva. Precio real de Google Play.",
+                            text = "Pago único · No se renueva. 5,99 € es un importe de ejemplo; el precio real lo marca Google Play.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -250,18 +262,23 @@ fun PremiumScreen(
 
                 Button(
                     onClick = {
-                        // Fase A sin Play Billing cargado: abre la cuenta Pro como vista previa,
-                        // sin cobrar. En Fase B, solo Premium pide cuenta y luego cobra.
+                        // Con STATIC_PRO_FLOW activo (Fase A) no hay ningún camino a Play Billing.
                         val accountMode = proAccountModeFor(ProFlowAction.PURCHASE)
-                        if (accountMode != null || uiState.productDetails == null) {
-                            showAccountFor = ProFlowAction.PURCHASE
-                        } else {
-                            (context as? android.app.Activity)?.let { activity ->
+                        when (proPurchaseDecision(
+                            accountRequired = accountMode != null,
+                            hasProduct = uiState.productDetails != null
+                        )) {
+                            ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
+                            ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
+                            ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
                                 viewModel.purchasePremium(activity)
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .minimumInteractiveComponentSize(),
                     enabled = !uiState.isBillingConnecting && !uiState.hasPendingPurchase
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -279,18 +296,30 @@ fun PremiumScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 TextButton(
                     onClick = {
-                        if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
+                        if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
+                            previewState = ProPurchaseState.RESTORE_NOT_FOUND
+                        } else if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
                             showAccountFor = ProFlowAction.RESTORE
                         } else {
-                            previewState = ProPurchaseState.RESTORE_NOT_FOUND
+                            viewModel.refreshBilling()
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .minimumInteractiveComponentSize()
                 ) {
                     Text("Restaurar compra")
                 }
                 Spacer(modifier = Modifier.height(20.dp))
-                ProStatesPreview { previewState = it }
+                ProStatesPreview(
+                    onPick = { previewState = it },
+                    onShowLegacyBanner = {
+                        showLegacyPreview = true
+                        showLegacyProBanner = true
+                    }
+                )
             }
 
             // Bloque IA Incluida (solo visible cuando el feature flag está activo)
@@ -309,12 +338,12 @@ fun PremiumScreen(
 
     val accountAction = showAccountFor
     if (accountAction != null) {
-        val mode = proAccountModeFor(accountAction) ?: ProAccountMode.REGISTER
+        val mode = forcedAccountMode ?: proAccountModeFor(accountAction) ?: ProAccountMode.REGISTER
         ProAccountSheet(
             mode = mode,
             action = accountAction,
-            onDismiss = { showAccountFor = null },
-            onBackToPro = { showAccountFor = null }
+            onDismiss = { showAccountFor = null; forcedAccountMode = null },
+            onBackToPro = { showAccountFor = null; forcedAccountMode = null }
         )
     }
 
@@ -335,7 +364,10 @@ fun PremiumScreen(
 
 /** Vista previa de los estados de compra/restauración de la v4.4 (sin cobros). */
 @Composable
-private fun ProStatesPreview(onPick: (ProPurchaseState) -> Unit) {
+private fun ProStatesPreview(
+    onPick: (ProPurchaseState) -> Unit,
+    onShowLegacyBanner: () -> Unit = {}
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -358,6 +390,7 @@ private fun ProStatesPreview(onPick: (ProPurchaseState) -> Unit) {
             )
             val states = listOf(
                 ProPurchaseState.PENDING to "Compra pendiente",
+                ProPurchaseState.NETWORK_ERROR to "Error de red · reintentar",
                 ProPurchaseState.CANCELLED to "Compra cancelada",
                 ProPurchaseState.REJECTED to "Pago rechazado",
                 ProPurchaseState.ACTIVATING to "Pago recibido · activando",
@@ -370,6 +403,10 @@ private fun ProStatesPreview(onPick: (ProPurchaseState) -> Unit) {
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) { Text(label) }
             }
+            TextButton(
+                onClick = onShowLegacyBanner,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) { Text("Vista previa · Ya tienes Pro sin cuenta") }
         }
     }
 }

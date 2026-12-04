@@ -32,6 +32,7 @@ class OnboardingConfigTest {
     @Test
     fun `free use never requires account and phase A premium gate is inactive`() {
         assertFalse(OnboardingConfig.ACCOUNT_REQUIRED_FOR_FREE_USE)
+        assertTrue(OnboardingConfig.STATIC_PRO_FLOW)
         assertTrue(OnboardingConfig.ACCOUNT_REQUIRED_FOR_PREMIUM)
         assertFalse(OnboardingConfig.PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE)
         assertFalse(OnboardingConfig.requiresAccountForPremium())

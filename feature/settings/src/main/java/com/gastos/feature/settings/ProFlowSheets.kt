@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,7 +64,9 @@ fun ProAccountSheet(
             Text(
                 text = if (loginTab) "Entra en tu cuenta" else copy.title,
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                // Foco al abrir en el título: a 200 % no desplaza la cabecera fuera de vista.
+                modifier = Modifier.focusRequester(firstAction).focusable()
             )
             Text(
                 text = copy.subtitle,
@@ -87,8 +90,7 @@ fun ProAccountSheet(
                 onClick = { notice = "Google estará disponible en Fase B. No se ha creado ninguna cuenta." },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .focusRequester(firstAction),
+                    .heightIn(min = 52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = GoogleBlue, contentColor = Color.White)
             ) {
                 Surface(shape = CircleShape, color = Color.White, modifier = Modifier.size(24.dp)) {
@@ -247,7 +249,7 @@ fun ProStateSheet(
                 ) { Text(label) }
             }
             Text(
-                text = "Vista previa de Fase A. No se ha realizado ningún cobro.",
+                text = "Vista previa de la hoja. No inicia ni modifica ninguna compra.",
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelSmall,

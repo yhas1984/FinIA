@@ -21,6 +21,12 @@ object OnboardingConfig {
      */
     const val PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE: Boolean = false
 
+    /**
+     * Fase A: la UI del flujo Pro es estática. Mientras sea `true` no existe ningún camino
+     * que lance Play Billing (compra o restauración real); solo se muestran estados.
+     */
+    const val STATIC_PRO_FLOW: Boolean = true
+
     /** Los movimientos económicos viven solo en Room; la cuenta guardará perfil y compra. */
     const val MOVEMENTS_LOCAL_ONLY: Boolean = true
 
