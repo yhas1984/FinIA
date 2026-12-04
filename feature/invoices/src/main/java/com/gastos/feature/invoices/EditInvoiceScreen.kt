@@ -151,20 +151,35 @@ fun EditInvoiceScreen(
             }
         } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(EssentialLayout.fieldSpacing)) {
-            // 1. Tipo documental: Factura recibida / Ticket
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                SegmentedButton(
-                    selected = form.entryKind == ExpenseEntryKind.FACTURA_RECIBIDA,
-                    onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, locale) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    enabled = !uiState.isSaving
-                ) { Text("Factura recibida") }
-                SegmentedButton(
-                    selected = form.entryKind == ExpenseEntryKind.TICKET,
-                    onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    enabled = !uiState.isSaving
-                ) { Text("Ticket") }
+            // 1. Tipo documental: Factura recibida / Ticket. A 200 % se apila para no solapar.
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, locale) },
+                        enabled = !uiState.isSaving,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    ) { Text("Factura recibida") }
+                    OutlinedButton(
+                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) },
+                        enabled = !uiState.isSaving,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    ) { Text("Ticket") }
+                }
+            } else {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    SegmentedButton(
+                        selected = form.entryKind == ExpenseEntryKind.FACTURA_RECIBIDA,
+                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, locale) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        enabled = !uiState.isSaving
+                    ) { Text("Factura recibida") }
+                    SegmentedButton(
+                        selected = form.entryKind == ExpenseEntryKind.TICKET,
+                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        enabled = !uiState.isSaving
+                    ) { Text("Ticket") }
+                }
             }
 
             // 2. Total + EUR · Cambiar

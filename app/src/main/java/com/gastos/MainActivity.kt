@@ -125,6 +125,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // 1.9.14: textos aún no migrados a resources en selector/Pro; forzamos español para no
+    // mezclar idiomas. Documentado como temporal hasta completar values-en en Fase B.
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        val locale = java.util.Locale("es")
+        config.setLocale(locale)
+        config.setLocales(android.os.LocaleList(locale))
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch {
@@ -422,7 +432,7 @@ fun FinAIApp(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(modifier = androidx.compose.ui.Modifier.navigationBarsPadding()) {
+                NavigationBar {
                     screens.forEach { screen ->
                         val selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
                         NavigationBarItem(

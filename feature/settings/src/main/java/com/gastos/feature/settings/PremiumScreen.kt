@@ -139,7 +139,6 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
                 ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
-                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -236,7 +235,6 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
-                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
@@ -335,7 +333,7 @@ fun PremiumScreen(
                             .heightIn(min = 52.dp)
                     ) { Text("Avísame cuando esté") }
                     Text(
-                        "Lista de espera simulada: el correo se guarda solo en este móvil, no se envía a ningún servidor.",
+                        "Lista de espera local: el correo se guarda solo en este móvil hasta Fase B; no se envía a ningún servidor.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -370,25 +368,26 @@ fun PremiumScreen(
                         onValueChange = { waitlistEmail = it },
                         label = { Text("Correo") },
                         singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     )
                     if (waitlistSaved) {
-                        Text("Guardado en este móvil.", color = MaterialTheme.colorScheme.primary)
+                        Text("Guardado en este móvil hasta Fase B.", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = waitlistEmail.contains("@"),
+                    enabled = waitlistSaved || waitlistEmail.contains("@"),
                     onClick = {
-                        if (waitlistEmail.contains("@")) {
-                            context.getSharedPreferences("finai_waitlist", android.content.Context.MODE_PRIVATE)
-                                .edit().putString("pro_email", waitlistEmail.trim()).apply()
-                            waitlistSaved = true
+                        if (waitlistSaved) {
                             showWaitlist = false
+                        } else if (waitlistEmail.contains("@")) {
+                            viewModel.saveProWaitlistEmail(waitlistEmail.trim())
+                            waitlistSaved = true
                         }
                     }
-                ) { Text("Guardar") }
+                ) { Text(if (waitlistSaved) "Cerrar" else "Guardar") }
             },
             dismissButton = {
                 TextButton(onClick = { showWaitlist = false }) { Text("Ahora no") }

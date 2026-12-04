@@ -437,7 +437,7 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
             )
             Text(
-                "Escanea un ticket con el asistente o apunta el gasto a mano. Todo se queda en este móvil.",
+                "Escanea un ticket con el asistente o apunta el gasto a mano. Tus movimientos se quedan en el móvil; la IA solo envía lo que elijas.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -789,7 +789,13 @@ fun CashflowCard(totalGastos: String, totalIngresos: String) {
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
+            if (largeFont) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AutoSizeMonetaryText(text = totalGastos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                    AutoSizeMonetaryText(text = totalIngresos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                }
+            } else Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
