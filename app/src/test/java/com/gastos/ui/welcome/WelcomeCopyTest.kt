@@ -44,6 +44,8 @@ class WelcomeCopyTest {
         assertFalse(text.contains("IVA", ignoreCase = true))
         assertFalse(text.contains("IRPF", ignoreCase = true))
         assertFalse(text.contains("NIF", ignoreCase = true))
+        assertFalse(text.contains("PDF", ignoreCase = true))
+        assertFalse(text.contains("exporta", ignoreCase = true))
         assertTrue(welcomeBenefitsFor(isAutonomo = true).any { it.contains("IVA") })
     }
 

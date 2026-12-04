@@ -29,6 +29,7 @@ fun PremiumScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showAccountRequired by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = { com.gastos.common.design.EssentialHeader(stringResource(R.string.settings_premium_title), onNavigateBack) }
@@ -198,12 +199,15 @@ fun PremiumScreen(
 
                 Button(
                     onClick = {
-                        if (com.gastos.domain.onboarding.OnboardingConfig.requiresAccountForPremium()) {
-                            // TODO(Fase B): con auth real, abrir el registro y volver a esta compra
-                            // cuando OnboardingConfig.premiumNextStep(...) == REGISTER. Solo Premium
-                            // pedirá cuenta; el uso gratuito seguirá sin ella.
-                        } else {
-                            (context as? android.app.Activity)?.let { activity ->
+                        // Solo Premium pedirá cuenta (Fase B); el uso gratuito no.
+                        val step = com.gastos.domain.onboarding.OnboardingConfig.premiumNextStep(
+                            hasPremium = false,
+                            hasAccount = false
+                        )
+                        when (step) {
+                            com.gastos.domain.onboarding.OnboardingConfig.PremiumStep.REGISTER ->
+                                showAccountRequired = true
+                            else -> (context as? android.app.Activity)?.let { activity ->
                                 viewModel.purchasePremium(activity)
                             }
                         }
@@ -244,6 +248,22 @@ fun PremiumScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+if (showAccountRequired) {
+        AlertDialog(
+            onDismissRequest = { showAccountRequired = false },
+            title = { Text("Cuenta necesaria para Pro") },
+            text = {
+                Text(
+                    "La compra y tu estado Pro se guardan en tu cuenta para poder restaurarlos en otro móvil. " +
+                        "Podrás crearla aquí mismo cuando el registro esté disponible."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showAccountRequired = false }) { Text("Entendido") }
+            }
+        )
     }
 }
 

@@ -75,7 +75,7 @@ fun welcomeBenefitsFor(isAutonomo: Boolean): List<String> = if (isAutonomo) {
     listOf(
         "Registro manual 100 % offline, sin cuotas obligatorias.",
         "Calendario, balance y estadísticas de tu mes.",
-        "Informes en PDF gratis; exporta cuando lo necesites."
+        "Tus datos se quedan en tu móvil, sin cuenta obligatoria."
     )
 }
 
