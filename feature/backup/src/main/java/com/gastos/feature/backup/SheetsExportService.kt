@@ -140,7 +140,9 @@ class SheetsExportService @Inject constructor(
             val profile = SheetsFiscalProfile.fromValue(fiscalProfile.fiscalProfile.value)
             val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile) { verifyWriter(drive, id) }.write(invoices, incomes, products,
-                full = true, initializeFilters = version != SheetsSchema.SCHEMA_VERSION, initializeWorkbook = properties["finaiInitializing"] == "true")
+                full = true,
+                initializeFilters = version != SheetsSchema.SCHEMA_VERSION || previousProfile != profile,
+                initializeWorkbook = properties["finaiInitializing"] == "true")
             markAsFinAiSpreadsheet(drive, id, locale, profile)
             sheetsLinkStore.clearFingerprints(SheetsLinkStore.getAccountPreferenceKey(account.id, account.email), id)
             if (reusable?.adoptedLegacyId == true) sheetsLinkStore.clearLegacySpreadsheetId()

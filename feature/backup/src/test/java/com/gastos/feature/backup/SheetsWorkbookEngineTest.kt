@@ -28,7 +28,7 @@ class SheetsWorkbookEngineTest {
         ).mapIndexed { index, (title, key) ->
             Sheet().setProperties(SheetProperties().setSheetId(index).setTitle(title).setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
                 .setDeveloperMetadata(if (tagSheets) listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY).setMetadataValue(key).setVisibility("DOCUMENT")) else emptyList())
-                .setBasicFilter(BasicFilter().setRange(GridRange().setSheetId(index)).setCriteria(mapOf("1" to FilterCriteria().setHiddenValues(listOf("private filter")))))
+                .setBasicFilter(BasicFilter().setRange(GridRange().setSheetId(index)).setCriteria(hashMapOf("1" to FilterCriteria().setHiddenValues(arrayListOf("private filter")))))
         }
     private fun prepare(rows: List<List<Any>> = emptyList(), incomes: List<List<Any>> = emptyList(),
         products: List<List<Any>> = emptyList(), taxes: List<List<Any>> = emptyList(),
@@ -81,6 +81,17 @@ class SheetsWorkbookEngineTest {
             .mapNotNull { it.userEnteredValue?.stringValue }
         assertTrue(values.containsAll(listOf("EXPENSE", "DOCUMENT", "TAXABLE", "CHARGE")))
         assertTrue(values.none { it in setOf("Gasto", "Documento", "Sujeta", "Cargo") })
+    }
+
+    @Test fun `profile change extends the filter over the new fiscal columns`() = runTest {
+        prepare()
+        val invoice = Invoice(id=1,tipo=InvoiceType.GASTO,fecha=1_700_000_000_000,proveedor="Store",total=12.1,moneda="EUR")
+        SheetsWorkbookEngine(api,"book",conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            .write(listOf(invoice),emptyList(),emptyList(), initializeFilters = true)
+        val filter = batches.single().requests.mapNotNull { it.setBasicFilter?.filter }
+            .single { it.range.sheetId == 0 }
+        assertEquals(34, filter.range.endColumnIndex)
+        assertTrue(filter.criteria.containsKey("1"))
     }
 
     @Test fun `applied timeout retry updates document at existing row without duplicate append`() = runTest {
