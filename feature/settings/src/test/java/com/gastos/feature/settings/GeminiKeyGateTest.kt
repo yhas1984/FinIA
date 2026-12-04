@@ -21,11 +21,19 @@ class GeminiKeyGateTest {
             "API gratuita",
             "free plan that is enough",
             "free API",
-            "cuota gratuita de Gemini"
+            "cuota gratuita de Gemini",
+            "API gratuita de Gemini",
+            "free Gemini API",
+            "es gratis en Google AI Studio",
+            "for free"
         )
         listOf(
             "src/main/res/values/strings.xml",
-            "src/main/res/values-en/strings.xml"
+            "src/main/res/values-en/strings.xml",
+            "../ai/src/main/res/values/strings.xml",
+            "../ai/src/main/res/values-en/strings.xml",
+            "../chatbot/src/main/res/values/strings.xml",
+            "../chatbot/src/main/res/values-en/strings.xml"
         ).forEach { path ->
             val text = File(path).readText()
             banned.forEach { phrase ->
