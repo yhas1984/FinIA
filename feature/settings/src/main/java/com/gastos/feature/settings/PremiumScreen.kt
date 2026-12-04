@@ -359,8 +359,8 @@ fun PremiumScreen(
     }
 
     if (showWaitlist) {
-        var waitlistEmail by remember { mutableStateOf("") }
-        var waitlistSaved by remember { mutableStateOf(false) }
+        var waitlistEmail by remember { mutableStateOf(uiState.settings.proWaitlistEmail.orEmpty()) }
+        var waitlistSaved by remember { mutableStateOf(!uiState.settings.proWaitlistEmail.isNullOrBlank()) }
         AlertDialog(
             onDismissRequest = { showWaitlist = false },
             title = { Text(PRO_WAITLIST_CTA) },

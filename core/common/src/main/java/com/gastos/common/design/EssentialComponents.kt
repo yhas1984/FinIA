@@ -207,7 +207,24 @@ fun PeriodSelector(start: Long?, end: Long?, onChange: (Long?, Long?) -> Unit) {
                 TextButton(onClick = { onChange(null, null); open = false }, modifier = Modifier.padding(horizontal = 16.dp)) {
                     Text(stringResource(R.string.essential_all_periods))
                 }
-                DateRangePicker(state, Modifier.weight(1f, fill = false).heightIn(max = 460.dp))
+                DateRangePicker(
+                    state = state,
+                    modifier = Modifier.weight(1f, fill = false).heightIn(max = 460.dp),
+                    title = {
+                        Text(
+                            "Selecciona el periodo",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    },
+                    headline = {
+                        Text(
+                            if (state.selectedStartDateMillis == null) "Fecha de inicio" else "Fecha de fin",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                )
             }
         }
     }
