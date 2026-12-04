@@ -1,0 +1,47 @@
+package com.gastos.ui.theme
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class DesignSystemFoundationTest {
+
+    private val root = File("src/main/java/com/gastos/ui/theme")
+
+    @Test
+    fun `real OFL fonts replace the default aliases`() {
+        val type = File(root, "Type.kt").readText()
+        assertFalse(type.contains("FontFamily.Default"))
+        assertTrue(type.contains("R.font.space_grotesk_semibold"))
+        assertTrue(type.contains("R.font.manrope_400"))
+        assertTrue(type.contains("R.font.manrope_700"))
+        assertTrue(type.contains("fontFeatureSettings = TabularFigures"))
+    }
+
+    @Test
+    fun `color tokens match the approved palette`() {
+        val colors = File(root, "Color.kt").readText()
+        listOf(
+            "0xFF6750A4", // primary
+            "0xFFF0EAF9", // primaryContainer
+            "0xFF247154", // ingresos
+            "0xFFB3261E", // gastos
+            "0xFFFCFAFF", // background claro
+            "0xFF10131A", // background oscuro
+            "0xFF1D2026"  // surface oscuro
+        ).forEach { hex ->
+            assertTrue("Falta el token $hex", colors.contains(hex))
+        }
+    }
+
+    @Test
+    fun `theme exposes system light and dark modes`() {
+        val theme = File(root, "Theme.kt").readText()
+        assertTrue(theme.contains("\"light\" -> false"))
+        assertTrue(theme.contains("\"dark\" -> true"))
+        assertTrue(theme.contains("else -> isSystemInDarkTheme()"))
+        assertTrue(theme.contains("FinBackgroundDark"))
+        assertTrue(theme.contains("FinBackgroundLight"))
+    }
+}

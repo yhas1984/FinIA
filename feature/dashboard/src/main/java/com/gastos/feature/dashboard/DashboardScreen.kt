@@ -930,7 +930,9 @@ internal fun AutoSizeMonetaryText(
         text = text,
         style = style.copy(
             color = resolvedColor,
-            textAlign = textAlign ?: style.textAlign
+            textAlign = textAlign ?: style.textAlign,
+            // Cifras tabulares: el importe no se desplaza al cambiar un dígito.
+            fontFeatureSettings = "tnum"
         ),
         modifier = modifier,
         maxLines = 1,
