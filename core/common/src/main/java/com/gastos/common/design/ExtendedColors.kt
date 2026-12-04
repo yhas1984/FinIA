@@ -16,6 +16,9 @@ val LocalExtendedColors = staticCompositionLocalOf {
     ExtendedColors(Color.Unspecified, Color.Unspecified)
 }
 
+/** true solo cuando la reforma 2.0 está activa para España. */
+val LocalReformEnabled = staticCompositionLocalOf { false }
+
 val MaterialTheme.extended: ExtendedColors
     @Composable
     @ReadOnlyComposable

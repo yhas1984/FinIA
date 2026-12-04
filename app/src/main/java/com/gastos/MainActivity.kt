@@ -96,9 +96,12 @@ class MainActivity : ComponentActivity() {
 
     private fun applyReformOverride(intent: android.content.Intent?): Boolean {
         val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (!debuggable || intent?.hasExtra(EXTRA_FORCE_REFORM) != true) return false
-        val value = intent.getBooleanExtra(EXTRA_FORCE_REFORM, false)
-        return com.gastos.domain.reform.ReformGate.setDebugOverride(value, isDebug = true)
+        val override = reformOverrideForIntent(
+            hasExtra = intent?.hasExtra(EXTRA_FORCE_REFORM) == true,
+            extraValue = intent?.getBooleanExtra(EXTRA_FORCE_REFORM, false) == true,
+            isDebug = debuggable
+        )
+        return com.gastos.domain.reform.ReformGate.setDebugOverride(override, isDebug = debuggable)
     }
     override fun onSaveInstanceState(outState: Bundle) {
         importedDocument?.let { outState.putString("pending_document", it.toString()) }

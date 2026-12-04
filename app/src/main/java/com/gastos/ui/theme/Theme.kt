@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import com.gastos.common.design.EssentialLayout
 import com.gastos.common.design.ExtendedColors
 import com.gastos.common.design.LocalExtendedColors
+import com.gastos.common.design.LocalReformEnabled
 
 internal val ReformDarkColorScheme = darkColorScheme(
     primary = FinPrimaryDark, onPrimary = FinOnPrimaryDark,
@@ -111,7 +112,10 @@ fun GastosEIngresosTheme(
             extraLarge = RoundedCornerShape(24.dp)
         )
     ) {
-        CompositionLocalProvider(LocalExtendedColors provides extended) {
+        CompositionLocalProvider(
+            LocalExtendedColors provides extended,
+            LocalReformEnabled provides reformEnabled
+        ) {
             content()
         }
     }
