@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gastos.common.design.brandTonalButtonColors
 import com.gastos.common.design.EssentialHeader
 import com.gastos.domain.model.MovementReference
 import com.gastos.domain.model.formatMoney
@@ -211,7 +212,8 @@ fun CalendarFullScreen(
                             }
                             onAddExpenseForDate(cal.timeInMillis)
                         },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandTonalButtonColors()
                     ) {
                         Text("Añadir gasto")
                     }

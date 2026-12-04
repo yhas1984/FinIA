@@ -35,6 +35,8 @@ import androidx.navigation.compose.navigation
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import com.gastos.domain.model.*
+import com.gastos.ui.gate.CountryGateScreen
+import com.gastos.ui.gate.CountrySplash
 import com.gastos.ui.movement.*
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -185,24 +187,45 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            // Reforma 2.0 solo en España; fuera de ES se queda el tema y el código actuales.
-            val reformEnabled = remember(
-                uiState.settings.defaultCountry,
-                uiState.settings.defaultCountryChosen
-            ) { ReformGateAndroid.isReformEnabled(this@MainActivity, uiState.settings) }
+            // Reforma 2.0 solo en España: override guardado > BillingConfig de Play > pregunta.
+            var countryResolution by remember { mutableStateOf<CountryResolution>(CountryResolution.Resolving) }
+            LaunchedEffect(
+                uiState.isLoading,
+                uiState.settings.defaultCountryChosen,
+                uiState.settings.defaultCountry
+            ) {
+                countryResolution = CountryResolution.Resolving
+                countryResolution = if (uiState.isLoading) {
+                    CountryResolution.Resolving
+                } else {
+                    com.gastos.ReformGateAndroid.resolve(this@MainActivity, uiState.settings)
+                }
+            }
+            val reformEnabled = when (val resolution = countryResolution) {
+                CountryResolution.NeedsGate -> true // el gate es una pantalla 2.0
+                is CountryResolution.Decided -> resolution.state == com.gastos.domain.reform.ReformCountryState.ES
+                CountryResolution.Resolving -> false
+            }
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled
             ) {
-                FinAIApp(
-                    importedDocument = importedDocument,
-                    onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },
-                    defaultCurrency = uiState.settings.defaultCurrency,
-                    floatingButtonPositions = uiState.floatingButtonPositions,
-                    onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
-                    settingsModel = settingsViewModel,
-                    installAttributionStore = installAttributionStore
-                )
+                when (val resolution = countryResolution) {
+                    CountryResolution.Resolving -> CountrySplash()
+                    CountryResolution.NeedsGate -> CountryGateScreen(onContinue = { spain ->
+                        // "Otro país" usa XX hasta que la Fase 1 añada el selector completo.
+                        settingsViewModel.updateDefaultCountry(if (spain) "ES" else "XX")
+                    })
+                    is CountryResolution.Decided -> FinAIApp(
+                        importedDocument = importedDocument,
+                        onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },
+                        defaultCurrency = uiState.settings.defaultCurrency,
+                        floatingButtonPositions = uiState.floatingButtonPositions,
+                        onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
+                        settingsModel = settingsViewModel,
+                        installAttributionStore = installAttributionStore
+                    )
+                }
             }
         }
     }

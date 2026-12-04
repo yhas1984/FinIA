@@ -1,0 +1,70 @@
+package com.gastos
+
+import android.content.Context
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingConfigResponseListener
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.GetBillingConfigParams
+import com.android.billingclient.api.PendingPurchasesParams
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+
+/**
+ * País de residencia que declara Google Play. Si no hay Play (emulador, sin
+ * cuenta, sin red) devuelve null y la app pregunta en CountryGateScreen.
+ * Nunca usa Locale ni SIM.
+ */
+object PlayCountryProvider {
+
+    suspend fun countryCode(context: Context, timeoutMs: Long = 4_000): String? =
+        withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { continuation ->
+                val client = BillingClient.newBuilder(context)
+                    .setListener { _, _ -> }
+                    .enablePendingPurchases(
+                        PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
+                    )
+                    .build()
+
+                var finished = false
+                fun finish(code: String?) {
+                    if (finished) return
+                    finished = true
+                    runCatching { client.endConnection() }
+                    if (continuation.isActive) continuation.resume(code)
+                }
+
+                continuation.invokeOnCancellation { runCatching { client.endConnection() } }
+
+                client.startConnection(object : BillingClientStateListener {
+                    override fun onBillingSetupFinished(result: BillingResult) {
+                        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                            finish(null)
+                            return
+                        }
+                        client.getBillingConfigAsync(
+                            GetBillingConfigParams.newBuilder().build(),
+                            object : BillingConfigResponseListener {
+                                override fun onBillingConfigResponse(
+                                    billingResult: BillingResult,
+                                    billingConfig: com.android.billingclient.api.BillingConfig?
+                                ) {
+                                    finish(
+                                        if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                                            billingConfig?.countryCode
+                                        } else {
+                                            null
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+
+                    override fun onBillingServiceDisconnected() = finish(null)
+                })
+            }
+        }
+}

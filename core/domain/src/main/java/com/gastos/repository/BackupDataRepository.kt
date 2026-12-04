@@ -20,6 +20,8 @@ data class RestorableSettings(
     val systemInstructions: String = "",
     val defaultCurrency: String = "EUR",
     val defaultCountry: String = "ES",
+    /** null en backups antiguos: no se sabe si el usuario eligió país. */
+    val defaultCountryChosen: Boolean? = null,
     val darkMode: String = "system",
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),

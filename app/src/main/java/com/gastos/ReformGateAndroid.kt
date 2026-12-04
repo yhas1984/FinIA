@@ -1,28 +1,45 @@
 package com.gastos
 
 import android.content.Context
-import android.os.LocaleList
-import android.telephony.TelephonyManager
+import com.gastos.domain.reform.ReformCountryState
 import com.gastos.domain.reform.ReformGate
 import com.gastos.feature.settings.AppSettings
-import java.util.Locale
 
-/** Resuelve el país de la reforma en Android: fiscal elegido > región/SIM > España. */
+sealed interface CountryResolution {
+    data object Resolving : CountryResolution
+    data object NeedsGate : CountryResolution
+    data class Decided(val state: ReformCountryState, val country: String?) : CountryResolution
+}
+
+/**
+ * Resuelve el país sin Locale ni SIM: override guardado → BillingConfig de Play
+ * → pregunta. Un país desconocido no habilita la reforma.
+ */
 object ReformGateAndroid {
 
-    fun country(context: Context, settings: AppSettings): String {
-        val userCountry = settings.defaultCountry.takeIf { settings.defaultCountryChosen }
-        val systemRegion = runCatching {
-            LocaleList.getDefault().get(0).country.ifBlank { Locale.getDefault().country }
-        }.getOrDefault("")
-        val simCountry = runCatching {
-            val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-            telephony?.simCountryIso?.ifBlank { null }
-                ?: telephony?.networkCountryIso?.ifBlank { null }
-        }.getOrNull().orEmpty()
-        return ReformGate.resolveCountry(userCountry, systemRegion, simCountry)
-    }
+    fun fromSettings(settings: AppSettings): CountryResolution? =
+        if (settings.defaultCountryChosen) {
+            CountryResolution.Decided(
+                ReformGate.stateFor(settings.defaultCountry, true, null),
+                settings.defaultCountry
+            )
+        } else {
+            null
+        }
 
-    fun isReformEnabled(context: Context, settings: AppSettings): Boolean =
-        ReformGate.isEnabled(country(context, settings))
+    suspend fun resolve(context: Context, settings: AppSettings): CountryResolution {
+        if (settings.defaultCountryChosen) return fromSettings(settings)!!
+        ReformGate.debugOverride?.let {
+            return CountryResolution.Decided(
+                ReformGate.stateFor(null, false, null),
+                null
+            )
+        }
+        val billingCountry = PlayCountryProvider.countryCode(context)
+        return if (billingCountry.isNullOrBlank()) {
+            CountryResolution.NeedsGate
+        } else {
+            CountryResolution.Decided(ReformGate.stateForCountry(billingCountry), billingCountry)
+        }
+    }
 }

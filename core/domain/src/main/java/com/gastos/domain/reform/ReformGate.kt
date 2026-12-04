@@ -1,8 +1,11 @@
 package com.gastos.domain.reform
 
+/** Estado de la puerta de país: solo ES entra en la reforma 2.0. */
+enum class ReformCountryState { ES, NO_ES, UNKNOWN }
+
 /**
- * Puerta única de la reforma 2.0: solo España. Fuera de ES se mantiene el tema,
- * la navegación y los textos actuales. El override de depuración lo usa QA.
+ * Puerta única de la reforma 2.0. Sin GPS ni IP: país fiscal declarado o
+ * `BillingConfig.countryCode` de Play; si no hay dato, se pregunta.
  */
 object ReformGate {
     const val SPAIN = "ES"
@@ -11,23 +14,32 @@ object ReformGate {
     @Volatile
     var debugOverride: Boolean? = null
 
-    /**
-     * País efectivo: el fiscal elegido por el usuario manda; si no lo eligió,
-     * la región del sistema/SIM; y si no hay dato, España para no romper
-     * instalaciones existentes.
-     */
-    fun resolveCountry(
+    fun stateFor(
         userCountry: String?,
-        systemRegion: String?,
-        simCountry: String?
-    ): String = sequenceOf(userCountry, systemRegion, simCountry)
-        .mapNotNull { it?.trim()?.uppercase()?.takeIf { code -> code.length == 2 } }
-        .firstOrNull()
-        ?: SPAIN
-
-    fun isEnabled(country: String?): Boolean {
-        debugOverride?.let { return it }
-        val resolved = country?.trim()?.uppercase()?.takeIf { it.isNotBlank() } ?: SPAIN
-        return resolved == SPAIN
+        userChosen: Boolean,
+        billingCountry: String?
+    ): ReformCountryState {
+        debugOverride?.let { return if (it) ReformCountryState.ES else ReformCountryState.NO_ES }
+        if (userChosen) return stateForCountry(userCountry)
+        if (!billingCountry.isNullOrBlank()) return stateForCountry(billingCountry)
+        return ReformCountryState.UNKNOWN
     }
+
+    fun stateForCountry(country: String?): ReformCountryState {
+        val code = country?.trim()?.uppercase()
+        return if (code == SPAIN) ReformCountryState.ES else ReformCountryState.NO_ES
+    }
+
+    fun isEnabled(state: ReformCountryState): Boolean = state == ReformCountryState.ES
+
+    /** Un backup antiguo sin el flag no cuenta como país elegido. */
+    fun stateAfterRestore(
+        restoredCountry: String?,
+        restoredChosen: Boolean?,
+        billingCountry: String?
+    ): ReformCountryState = stateFor(
+        userCountry = restoredCountry.takeIf { restoredChosen == true },
+        userChosen = restoredChosen == true,
+        billingCountry = billingCountry
+    )
 }

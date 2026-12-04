@@ -30,6 +30,7 @@ object FinDimens {
     val IconButton = 48.dp
     val TopAppBarHeight = 64.dp
     val MonthRowHeight = 40.dp
+    val MonthTouchHeight = 48.dp
     val BottomNavHeight = 80.dp
     val FabSize = 56.dp
     val ProgressHeight = 8.dp

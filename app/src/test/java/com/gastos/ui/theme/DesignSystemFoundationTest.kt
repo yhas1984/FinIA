@@ -46,6 +46,16 @@ class DesignSystemFoundationTest {
     }
 
     @Test
+    fun `income and warning tokens are wired in both themes`() {
+        val theme = File(root, "Theme.kt").readText()
+        assertTrue(theme.contains("secondaryContainer = FinIncomeContainerLight"))
+        assertTrue(theme.contains("secondaryContainer = FinIncomeContainerDark"))
+        assertTrue(theme.contains("FinWarningContainerLight, FinOnWarningContainerLight"))
+        assertTrue(theme.contains("FinWarningContainerDark, FinOnWarningContainerDark"))
+        assertTrue(theme.contains("LocalExtendedColors provides extended"))
+    }
+
+    @Test
     fun `reform gate keeps the current theme outside spain`() {
         val theme = File(root, "Theme.kt").readText()
         assertTrue(theme.contains("reformEnabled && useDark -> ReformDarkColorScheme"))

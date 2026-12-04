@@ -349,6 +349,7 @@ class SettingsRepository @Inject constructor(
             systemInstructions = current.systemInstructions,
             defaultCurrency = current.defaultCurrency,
             defaultCountry = current.defaultCountry,
+            defaultCountryChosen = current.defaultCountryChosen,
             darkMode = current.darkMode,
             dashboardWidgetOrder = layout.widgetOrder,
             dashboardHiddenWidgets = layout.hiddenWidgets.toList(),
@@ -361,7 +362,7 @@ class SettingsRepository @Inject constructor(
             preferences[Keys.SYSTEM_INSTRUCTIONS] = settings.systemInstructions
             preferences[Keys.DEFAULT_CURRENCY] = settings.defaultCurrency
             preferences[Keys.DEFAULT_COUNTRY] = settings.defaultCountry
-            preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = true
+            preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = settings.defaultCountryChosen ?: false
             preferences[Keys.DARK_MODE] = settings.darkMode
             if (settings.dashboardWidgetOrder.isEmpty()) {
                 preferences.remove(Keys.DASHBOARD_WIDGET_ORDER)

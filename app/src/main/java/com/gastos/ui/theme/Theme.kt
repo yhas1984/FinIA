@@ -8,20 +8,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.gastos.common.design.EssentialLayout
+import com.gastos.common.design.ExtendedColors
+import com.gastos.common.design.LocalExtendedColors
 
 internal val ReformDarkColorScheme = darkColorScheme(
     primary = FinPrimaryDark, onPrimary = FinOnPrimaryDark,
     primaryContainer = FinPrimaryContainerDark, onPrimaryContainer = FinOnPrimaryContainerDark,
     secondary = FinIncomeDark, onSecondary = FinOnIncomeDark,
-    // Tonal buttons/segments usan el violeta de marca; el verde de ingreso vive en
-    // FinIncomeContainer* para chips de éxito (Fase 1).
-    secondaryContainer = FinPrimaryContainerDark, onSecondaryContainer = FinOnPrimaryContainerDark,
+    secondaryContainer = FinIncomeContainerDark, onSecondaryContainer = FinOnIncomeContainerDark,
     tertiary = FinExpenseDark, onTertiary = FinOnExpenseDark,
     tertiaryContainer = FinExpenseContainerDark, onTertiaryContainer = FinOnExpenseContainerDark,
     background = FinBackgroundDark, onBackground = FinOnBackgroundDark,
@@ -41,7 +42,7 @@ internal val ReformLightColorScheme = lightColorScheme(
     primary = FinPrimaryLight, onPrimary = FinOnPrimaryLight,
     primaryContainer = FinPrimaryContainerLight, onPrimaryContainer = FinOnPrimaryContainerLight,
     secondary = FinIncomeLight, onSecondary = FinOnIncomeLight,
-    secondaryContainer = FinPrimaryContainerLight, onSecondaryContainer = FinOnPrimaryContainerLight,
+    secondaryContainer = FinIncomeContainerLight, onSecondaryContainer = FinOnIncomeContainerLight,
     tertiary = FinExpenseLight, onTertiary = FinOnExpenseLight,
     tertiaryContainer = FinExpenseContainerLight, onTertiaryContainer = FinOnExpenseContainerLight,
     background = FinBackgroundLight, onBackground = FinOnBackgroundLight,
@@ -94,6 +95,12 @@ fun GastosEIngresosTheme(
         }
     }
 
+    val extended = when {
+        reformEnabled && useDark -> ExtendedColors(FinWarningContainerDark, FinOnWarningContainerDark)
+        reformEnabled -> ExtendedColors(FinWarningContainerLight, FinOnWarningContainerLight)
+        else -> ExtendedColors(colorScheme.errorContainer, colorScheme.onErrorContainer)
+    }
+
     MaterialTheme(
         colorScheme = colorScheme,
         typography = if (reformEnabled) Typography else LegacyTypography,
@@ -102,7 +109,10 @@ fun GastosEIngresosTheme(
             medium = EssentialLayout.cardShape,
             large = EssentialLayout.cardShape,
             extraLarge = RoundedCornerShape(24.dp)
-        ),
-        content = content
-    )
+        )
+    ) {
+        CompositionLocalProvider(LocalExtendedColors provides extended) {
+            content()
+        }
+    }
 }

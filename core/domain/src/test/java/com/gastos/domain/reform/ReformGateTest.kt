@@ -15,36 +15,53 @@ class ReformGateTest {
 
     @Test
     fun `spain enables the reform`() {
-        assertTrue(ReformGate.isEnabled("ES"))
-        assertTrue(ReformGate.isEnabled("es"))
+        assertEquals(ReformCountryState.ES, ReformGate.stateFor("ES", true, null))
+        assertEquals(ReformCountryState.ES, ReformGate.stateForCountry("es"))
+        assertTrue(ReformGate.isEnabled(ReformCountryState.ES))
     }
 
     @Test
-    fun `other countries keep the current app`() {
-        listOf("US", "FR", "DE", "GB").forEach { country ->
-            assertFalse(country, ReformGate.isEnabled(country))
+    fun `france mexico and other countries keep the current app`() {
+        listOf("FR", "MX", "US", "DE", "GB").forEach { country ->
+            val state = ReformGate.stateForCountry(country)
+            assertEquals(ReformCountryState.NO_ES, state)
+            assertFalse(ReformGate.isEnabled(state))
         }
     }
 
     @Test
-    fun `missing country falls back to spain`() {
-        assertEquals("ES", ReformGate.resolveCountry(null, null, null))
-        assertTrue(ReformGate.isEnabled(null))
-        assertTrue(ReformGate.isEnabled(""))
+    fun `unknown country is not enabled and asks the gate`() {
+        assertEquals(ReformCountryState.UNKNOWN, ReformGate.stateFor(null, false, null))
+        assertEquals(ReformCountryState.UNKNOWN, ReformGate.stateFor("", false, ""))
+        assertFalse(ReformGate.isEnabled(ReformCountryState.UNKNOWN))
     }
 
     @Test
-    fun `user country wins over system and sim`() {
-        assertEquals("US", ReformGate.resolveCountry("us", "ES", "ES"))
-        assertEquals("FR", ReformGate.resolveCountry(null, "fr", "ES"))
-        assertEquals("DE", ReformGate.resolveCountry(null, "", "de"))
+    fun `saved override wins over play billing`() {
+        assertEquals(ReformCountryState.NO_ES, ReformGate.stateFor("FR", true, "ES"))
+        assertEquals(ReformCountryState.ES, ReformGate.stateFor("ES", true, "FR"))
+    }
+
+    @Test
+    fun `play billing decides when there is no saved override`() {
+        assertEquals(ReformCountryState.ES, ReformGate.stateFor(null, false, "ES"))
+        assertEquals(ReformCountryState.NO_ES, ReformGate.stateFor(null, false, "FR"))
+        assertEquals(ReformCountryState.UNKNOWN, ReformGate.stateFor(null, false, null))
+    }
+
+    @Test
+    fun `old backup without chosen flag does not enable reform outside spain`() {
+        assertEquals(ReformCountryState.NO_ES, ReformGate.stateAfterRestore("ES", null, "FR"))
+        assertEquals(ReformCountryState.NO_ES, ReformGate.stateAfterRestore("ES", false, "FR"))
+        assertEquals(ReformCountryState.ES, ReformGate.stateAfterRestore("ES", true, "FR"))
+        assertEquals(ReformCountryState.UNKNOWN, ReformGate.stateAfterRestore("ES", null, null))
     }
 
     @Test
     fun `debug override can force both paths`() {
         ReformGate.debugOverride = true
-        assertTrue(ReformGate.isEnabled("US"))
+        assertEquals(ReformCountryState.ES, ReformGate.stateFor("US", true, null))
         ReformGate.debugOverride = false
-        assertFalse(ReformGate.isEnabled("ES"))
+        assertEquals(ReformCountryState.NO_ES, ReformGate.stateFor("ES", true, null))
     }
 }

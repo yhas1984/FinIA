@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.gastos.R
+import com.gastos.common.design.brandTonalButtonColors
 import com.gastos.domain.model.Category
 import com.gastos.domain.model.DocumentKind
 import com.gastos.domain.model.TransactionCategories
@@ -81,7 +82,7 @@ internal fun OrganizationMenu(name: String, enabled: Boolean, actions: List<Pair
 
 @Composable
 internal fun NewItemButton(label: Int, enabled: Boolean, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, enabled = enabled) {
+    FilledTonalButton(onClick = onClick, enabled = enabled, colors = brandTonalButtonColors()) {
         Icon(Icons.Default.Add, null, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(stringResource(label))

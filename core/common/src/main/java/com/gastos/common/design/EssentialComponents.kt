@@ -168,6 +168,13 @@ fun MoneySummary(title: String, amount: Double?, currency: String, summary: Conv
     }
 }
 
+/** Botón tonal de marca: violeta, sin invadir el verde reservado a ingresos. */
+@Composable
+fun brandTonalButtonColors(): ButtonColors = ButtonDefaults.filledTonalButtonColors(
+    containerColor = MaterialTheme.colorScheme.primaryContainer,
+    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
 @Composable
 fun EssentialSection(title: String, initiallyExpanded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
