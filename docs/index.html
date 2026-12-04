@@ -998,35 +998,35 @@
         </div>
       </section>
 
-      <section class="panel section" id="video-sheets" aria-labelledby="video-sheets-title">
+      <section class="panel section" id="video-demo" aria-labelledby="video-demo-title">
         <div class="video-grid">
           <div class="video-copy">
-            <span class="eyebrow"><span class="dot-live" aria-hidden="true"></span>Demostración pública · Google Sheets</span>
-            <h2 id="video-sheets-title">Así funciona FinAI con Google Sheets</h2>
+            <span class="eyebrow"><span class="dot-live" aria-hidden="true"></span>Demostración pública · FinAI</span>
+            <h2 id="video-demo-title">Gastos, facturas e IVA, sin teclear nada</h2>
             <p class="hero-copy">
-              El flujo real de exportación y sincronización: el usuario conecta su cuenta, crea o vincula su spreadsheet
-              y decide cuándo enviar sus gastos, ingresos, productos y resumen.
+              El flujo real de la app: registra un gasto con una foto del ticket o hablando,
+              y FinAI extrae la factura y el IVA, sin tener que teclear los importes.
             </p>
             <ul class="list">
-              <li><span class="dot" aria-hidden="true"></span><span>La conexión con Google es opcional y requiere autorización OAuth.</span></li>
-              <li><span class="dot" aria-hidden="true"></span><span>Los datos se guardan en un spreadsheet propiedad del usuario.</span></li>
-              <li><span class="dot" aria-hidden="true"></span><span>El acceso puede revocarse en cualquier momento desde la cuenta de Google.</span></li>
+              <li><span class="dot" aria-hidden="true"></span><span>Puedes registrar gastos hablando, escribiendo o con una foto del ticket.</span></li>
+              <li><span class="dot" aria-hidden="true"></span><span>El OCR extrae base, IVA, IRPF y NIF, y admite facturas de varios países.</span></li>
+              <li><span class="dot" aria-hidden="true"></span><span>El IVA queda desglosado para que puedas revisarlo antes de guardarlo.</span></li>
             </ul>
             <div class="hero-actions">
-              <a class="button primary" href="https://youtube.com/shorts/CP_M2QxYI3s?feature=share" target="_blank" rel="noopener noreferrer">Ver video en YouTube</a>
-              <a class="pill" href="#datos-google">Cómo usamos los datos</a>
+              <a class="button primary" href="https://youtube.com/shorts/aqUCjbBVunw?feature=share" target="_blank" rel="noopener noreferrer">Ver video en YouTube</a>
+              <a class="pill" href="#capturas">Ver las capturas</a>
             </div>
           </div>
           <div class="video-shell">
-            <button type="button" class="video-facade" data-youtube="CP_M2QxYI3s" aria-label="Reproducir la demostración de FinAI con Google Sheets">
+            <button type="button" class="video-facade" data-youtube="aqUCjbBVunw" aria-label="Reproducir la demostración de FinAI: gastos, facturas e IVA sin teclear">
               <picture>
-                <source srcset="video-sheets-poster.webp" type="image/webp">
-                <img width="1080" height="1920" loading="lazy" decoding="async" src="video-sheets-poster.png" alt="Vista previa del vídeo de demostración: FinAI abre Google Sheets desde la pantalla de backup">
+                <source srcset="video-demo-poster.webp" type="image/webp">
+                <img width="1080" height="1920" loading="lazy" decoding="async" src="video-demo-poster.png" alt="Vista previa del vídeo de demostración de FinAI: un pago en el datáfono, del short Gastos, facturas e IVA sin teclear nada">
               </picture>
               <span class="play" aria-hidden="true"><span class="play-icon"></span></span>
             </button>
             <noscript>
-              <a class="button primary" href="https://www.youtube.com/shorts/CP_M2QxYI3s" rel="noopener noreferrer">Ver el vídeo en YouTube</a>
+              <a class="button primary" href="https://www.youtube.com/shorts/aqUCjbBVunw" rel="noopener noreferrer">Ver el vídeo en YouTube</a>
             </noscript>
           </div>
         </div>
@@ -1126,7 +1126,7 @@
         var id = btn.getAttribute("data-youtube");
         var iframe = document.createElement("iframe");
         iframe.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(id) + "?rel=0&autoplay=1";
-        iframe.title = "Demostración de la integración de FinAI con Google Sheets";
+        iframe.title = "Demostración de FinAI: gastos, facturas e IVA sin teclear";
         iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
         iframe.setAttribute("allowfullscreen", "");
         iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
