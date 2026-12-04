@@ -170,7 +170,8 @@ fun EditIncomeScreen(
                             onClick = { viewModel.updateActivityScope(value) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                     }
                 }
@@ -192,7 +193,8 @@ fun EditIncomeScreen(
                         onClick = { viewModel.markWithholdingUnknown() },
                         label = { Text("Sin identificar") },
                         enabled = !uiState.isSaving,
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                 }
                 val irpfVal = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
@@ -406,19 +408,29 @@ fun EditIncomeScreen(
                 summary = manualTaxSummary(form.taxes, form.ivaPercent, locale)) {
                 Text("Tratamiento IVA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val selectedVat = LocalizedNumbers.parse(form.ivaPercent, locale)
+                    listOf(21.0 to "21 %", 10.0 to "10 %", 4.0 to "4 %", 0.0 to "0 %").forEach { (rate, label) ->
+                        FilterChip(
+                            selected = form.taxes.isEmpty() && form.vatTreatment != TaxTreatment.UNKNOWN.name && selectedVat == rate,
+                            onClick = { viewModel.selectVatPreset(rate, locale) },
+                            label = { Text(label) },
+                            enabled = !uiState.isSaving,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
+                        )
+                    }
                     listOf(
-                        TaxTreatment.TAXABLE to "Sujeta",
-                        TaxTreatment.ZERO_RATED to "0 %",
                         TaxTreatment.EXEMPT to "Exenta",
                         TaxTreatment.OUT_OF_SCOPE to "No sujeta",
                         TaxTreatment.UNKNOWN to "Sin identificar"
                     ).forEach { (treatment, label) ->
                         FilterChip(
                             selected = form.vatTreatment == treatment.name,
-                            onClick = { viewModel.selectVatTreatment(treatment) },
+                            onClick = { viewModel.selectVatTreatment(treatment, locale) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                     }
                 }

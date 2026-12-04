@@ -14,14 +14,16 @@ internal fun managedSheetDefinitions(
             descriptor.recibidasTitle, SheetsSchema.recibidasHeaders(locale, profile), 14,
             dateColumns = setOf(1), rateColumns = setOf(18),
             numberColumns = setOf(5,6,7,8,9,10,16) + if (fiscal) setOf(30,33) else emptySet(),
-            percentColumns = setOf(6,9), key = SheetMetadata.EXPENSES, datePattern = datePattern
+            percentColumns = setOf(6,9), key = SheetMetadata.EXPENSES, datePattern = datePattern,
+            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList()
         ),
         ManagedSheet(
             descriptor.ingresosTitle, SheetsSchema.ingresosHeaders(locale, profile), 10,
             dateColumns = setOf(1), rateColumns = setOf(15),
             numberColumns = setOf(2,3,4,5,11,12,13) + if (fiscal) setOf(28,30,31) else emptySet(),
             percentColumns = setOf(5) + if (fiscal) setOf(29) else emptySet(),
-            key = SheetMetadata.INCOMES, datePattern = datePattern
+            key = SheetMetadata.INCOMES, datePattern = datePattern,
+            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList()
         ),
         ManagedSheet(
             descriptor.productosTitle, descriptor.productosHeaders, 8,

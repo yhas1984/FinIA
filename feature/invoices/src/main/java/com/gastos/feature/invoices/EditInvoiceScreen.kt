@@ -299,7 +299,18 @@ fun EditInvoiceScreen(
                         )
                     }
                 }
-                if (!form.vatEnabled) {
+                val nonTaxable = form.vatTreatment in setOf(TaxTreatment.EXEMPT.name, TaxTreatment.OUT_OF_SCOPE.name)
+                if (nonTaxable) {
+                    Text(
+                        text = if (form.vatTreatment == TaxTreatment.EXEMPT.name) {
+                            "No incluida en el resultado de IVA: operación exenta."
+                        } else {
+                            "No incluida en el resultado de IVA: operación no sujeta."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (!form.vatEnabled) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Este ticket no entrará en el resumen de IVA.",
@@ -335,17 +346,33 @@ fun EditInvoiceScreen(
                     )
                 }
                 Text("IVA deducible", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(VatDeductible.YES to "Sí", VatDeductible.NO to "No", VatDeductible.UNKNOWN to "Sin identificar").forEach { (value, label) ->
-                        FilterChip(
-                            selected = form.vatDeductible == value.name,
-                            onClick = { viewModel.updateVatDeductible(value) },
-                            label = { Text(label) },
-                            enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            colors = brandFilterChipColors()
-                        )
+                val activity = runCatching { FiscalActivity.valueOf(form.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
+                val treatment = runCatching { TaxTreatment.valueOf(form.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN)
+                val deductibleApplies = activity == FiscalActivity.BUSINESS &&
+                    treatment in setOf(TaxTreatment.TAXABLE, TaxTreatment.ZERO_RATED)
+                val forcedNo = activity == FiscalActivity.PERSONAL || nonTaxable
+                if (deductibleApplies) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(VatDeductible.YES to "Sí", VatDeductible.NO to "No", VatDeductible.UNKNOWN to "Sin identificar").forEach { (value, label) ->
+                            FilterChip(
+                                selected = form.vatDeductible == value.name,
+                                onClick = { viewModel.updateVatDeductible(value) },
+                                label = { Text(label) },
+                                enabled = !uiState.isSaving,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
+                            )
+                        }
                     }
+                } else {
+                    Text(
+                        text = when {
+                            forcedNo -> "No aplica"
+                            else -> "Sin identificar"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 form.recalcFiscal(locale)?.let { fiscal ->
                     val baseStr = com.gastos.domain.model.formatMoney(fiscal.baseImponible ?: 0.0, form.moneda, locale)

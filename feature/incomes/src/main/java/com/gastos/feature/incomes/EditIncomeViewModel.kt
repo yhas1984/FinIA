@@ -323,12 +323,33 @@ class EditIncomeViewModel @Inject constructor(
 
     fun markWithholdingUnknown() { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(withholdingState = WithholdingState.UNKNOWN.name) } }
 
-    fun selectVatTreatment(treatment: TaxTreatment) {
+    fun selectVatPreset(percent: Double, locale: Locale) {
         if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
         _form.update {
             it.copy(
+                vatTreatment = if (percent == 0.0) TaxTreatment.ZERO_RATED.name else TaxTreatment.TAXABLE.name,
+                ivaPercent = LocalizedNumbers.format(percent, locale),
+                taxes = emptyList()
+            )
+        }
+    }
+
+    fun selectVatTreatment(treatment: TaxTreatment, locale: Locale) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            val current = LocalizedNumbers.parse(it.ivaPercent, locale)
+            val rate = when (treatment) {
+                TaxTreatment.TAXABLE -> if (current == null || current <= 0.0) {
+                    LocalizedNumbers.format(21.0, locale)
+                } else {
+                    it.ivaPercent
+                }
+                TaxTreatment.ZERO_RATED -> "0"
+                else -> ""
+            }
+            it.copy(
                 vatTreatment = treatment.name,
-                ivaPercent = if (treatment == TaxTreatment.ZERO_RATED) "0" else it.ivaPercent,
+                ivaPercent = rate,
                 taxes = emptyList()
             )
         }

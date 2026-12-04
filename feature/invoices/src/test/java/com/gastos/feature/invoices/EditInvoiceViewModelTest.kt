@@ -536,4 +536,60 @@ class EditInvoiceViewModelTest {
 
         assertTrue(vm.uiState.value.saveState is com.gastos.common.SaveState.Error)
     }
+
+    @Test
+    fun `personal activity forces VAT deductible no`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateActivityScope(FiscalActivity.PERSONAL)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+        vm.updateVatDeductible(VatDeductible.YES)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+    }
+
+    @Test
+    fun `business taxable suggests deductible yes and exempt forces no without losing base`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val es = java.util.Locale.forLanguageTag("es-ES")
+        vm.updateActivityScope(FiscalActivity.BUSINESS)
+        vm.selectVatTreatment(TaxTreatment.TAXABLE, es)
+        assertEquals(VatDeductible.YES.name, vm.form.value.vatDeductible)
+        assertEquals("21", vm.form.value.ivaPercent)
+        vm.updateTotal("100")
+        vm.updateBaseImponible("100")
+        vm.selectVatTreatment(TaxTreatment.EXEMPT, es)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+        assertEquals("100", vm.form.value.baseImponible)
+        assertEquals("", vm.form.value.ivaPercent)
+    }
+
+    @Test
+    fun `exempt invoice saves informative base and zero quota`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 12L
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateBaseImponible("100")
+        vm.selectVatTreatment(TaxTreatment.EXEMPT, locale)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.EXEMPT &&
+                    it.baseImponible == 100.0 &&
+                    it.cuotaIva == 0.0 &&
+                    it.ivaPercent == null &&
+                    it.vatDeductible == VatDeductible.NO
+            })
+        }
+    }
 }

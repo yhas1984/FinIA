@@ -55,6 +55,20 @@ class SheetsWorkbookEngineTest {
         assertTrue(formulas.none { it.contains("12.1") }) // A local amount is never a summary literal.
         assertTrue(formulas.any { it.contains("No disponible") && it.contains("=B7") })
     }
+    @Test fun `tax tab publishes readable labels instead of enum names`() = runTest {
+        prepare()
+        val invoice = Invoice(id=1,tipo=InvoiceType.GASTO,fecha=1_700_000_000_000,proveedor="Store",total=12.1,moneda="EUR",
+            taxes=listOf(DocumentTax("VAT",21.0,10.0,2.1,TaxTreatment.TAXABLE,TaxEffect.CHARGE)))
+        SheetsWorkbookEngine(api,"book",conversion).write(listOf(invoice),emptyList(),emptyList())
+        val values = batches.single().requests.mapNotNull { it.updateCells }
+            .filter { it.start.sheetId == 3 && it.start.rowIndex == 1 }
+            .flatMap { it.rows.orEmpty() }
+            .flatMap { it.getValues() }
+            .mapNotNull { it.userEnteredValue?.stringValue }
+        assertTrue(values.containsAll(listOf("Gasto", "Documento", "Sujeta", "Cargo")))
+        assertTrue(values.none { it in setOf("EXPENSE", "DOCUMENT", "TAXABLE", "CHARGE") })
+    }
+
     @Test fun `applied timeout retry updates document at existing row without duplicate append`() = runTest {
         val invoice = Invoice(id=1,tipo=InvoiceType.GASTO,fecha=1_700_000_000_000,proveedor="Store",total=12.1,moneda="EUR",ivaPercent=null)
         prepare(listOf(descriptor.recibidasHeaders, SheetsSchema.expenseRow(invoice,conversion)))

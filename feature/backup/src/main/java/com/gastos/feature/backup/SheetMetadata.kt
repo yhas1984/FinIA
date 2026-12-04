@@ -41,23 +41,36 @@ internal object SheetMetadata {
 
     /**
      * A header row is trusted only when it contains the expected headers in order (extra user
-     * columns are allowed) or matches the expected first cell. An empty summary/personal sheet is
-     * accepted because it is the placeholder FinAI fills; an empty managed table is not.
+     * columns are allowed), one of the accepted legacy header sets, or matches the expected first
+     * cell. A v10 GENERIC table is a valid legacy structure for the ES fiscal profile: the
+     * workbook plan then appends the new fiscal columns at the end. An empty summary/personal
+     * sheet is accepted because it is the placeholder FinAI fills; an empty managed table is not.
      */
-    fun matches(headerRow: List<Any>?, expectedHeaders: List<Any>, expectedFirstCell: String?): Boolean {
+    fun matches(
+        headerRow: List<Any>?,
+        expectedHeaders: List<Any>,
+        expectedFirstCell: String?,
+        legacyHeaderSets: List<List<Any>> = emptyList()
+    ): Boolean {
         if (headerRow.isNullOrEmpty()) {
             return expectedHeaders.isEmpty() && expectedFirstCell != null
         }
         if (expectedHeaders.isNotEmpty()) {
-            val actual = headerRow.map { it.toString() }
-            val expected = expectedHeaders.map { it.toString() }
-            var cursor = 0
-            for (value in actual) {
-                if (cursor < expected.size && SheetsSchema.columnAliases(expected[cursor]).contains(value)) cursor++
-            }
-            return cursor == expected.size
+            if (orderedHeadersMatch(headerRow, expectedHeaders)) return true
+            return legacyHeaderSets.any { orderedHeadersMatch(headerRow, it) }
         }
         return expectedFirstCell != null && headerRow.firstOrNull()?.toString() == expectedFirstCell
+    }
+
+    private fun orderedHeadersMatch(actualRow: List<Any>, expectedHeaders: List<Any>): Boolean {
+        if (expectedHeaders.isEmpty()) return false
+        val actual = actualRow.map { it.toString() }
+        val expected = expectedHeaders.map { it.toString() }
+        var cursor = 0
+        for (value in actual) {
+            if (cursor < expected.size && SheetsSchema.columnAliases(expected[cursor]).contains(value)) cursor++
+        }
+        return cursor == expected.size
     }
 
     /**
@@ -70,11 +83,12 @@ internal object SheetMetadata {
         expectedTitle: String,
         expectedHeaders: List<Any> = emptyList(),
         expectedFirstCell: String? = null,
+        legacyHeaderSets: List<List<Any>> = emptyList(),
         headerRowOf: (Sheet) -> List<Any>? = { null }
     ): Sheet? {
         keyed(book, key)?.let { return it }
         val candidate = titleCandidate(book, expectedTitle) ?: return null
-        return candidate.takeIf { matches(headerRowOf(it), expectedHeaders, expectedFirstCell) }
+        return candidate.takeIf { matches(headerRowOf(it), expectedHeaders, expectedFirstCell, legacyHeaderSets) }
     }
 
     fun tagRequest(sheetId: Int, key: String): Request = Request().setCreateDeveloperMetadata(
@@ -87,7 +101,8 @@ internal data class SheetSlot(
     val key: String,
     val expectedTitle: String,
     val expectedHeaders: List<Any> = emptyList(),
-    val expectedFirstCell: String? = null
+    val expectedFirstCell: String? = null,
+    val legacyHeaderSets: List<List<Any>> = emptyList()
 )
 
 internal data class SheetIdentityResolution(
@@ -115,8 +130,12 @@ internal object SheetIdentityPlan {
             val candidate = SheetMetadata.titleCandidate(book, slot.expectedTitle)
             if (candidate != null) {
                 val header = headerRows[candidate.properties.sheetId]
-                val structurallyValid = SheetMetadata.matches(header, slot.expectedHeaders, slot.expectedFirstCell) ||
-                    (slot.key in allowEmptyHeaders && header.isNullOrEmpty())
+                val structurallyValid = SheetMetadata.matches(
+                    header,
+                    slot.expectedHeaders,
+                    slot.expectedFirstCell,
+                    slot.legacyHeaderSets
+                ) || (slot.key in allowEmptyHeaders && header.isNullOrEmpty())
                 check(structurallyValid) { "SHEETS_SHEET_TITLE_CONFLICT: ${slot.expectedTitle}" }
                 resolved[slot.key] = candidate.properties
                 requests += SheetMetadata.tagRequest(candidate.properties.sheetId, slot.key)

@@ -30,11 +30,13 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             check(sheets.spreadsheets().values().get(id, "'${properties.title.replace("'", "''")}'").execute().getValues().isNullOrEmpty()) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
             properties.title = descriptor.recibidasTitle
         }
-        val slots: List<SheetSlot> = definitions.map { SheetSlot(it.key, it.title, it.headers) } +
-            listOf(
-                SheetSlot(SheetMetadata.SUMMARY, descriptor.resumenTitle, expectedFirstCell = descriptor.summaryTitle),
-                SheetSlot(SheetMetadata.PERSONAL, personalTitle, expectedFirstCell = personalTitle)
-            )
+        val slots: List<SheetSlot> = definitions.map { definition ->
+            SheetSlot(definition.key, definition.title, definition.headers,
+                legacyHeaderSets = definition.legacyHeaderSets)
+        } + listOf(
+            SheetSlot(SheetMetadata.SUMMARY, descriptor.resumenTitle, expectedFirstCell = descriptor.summaryTitle),
+            SheetSlot(SheetMetadata.PERSONAL, personalTitle, expectedFirstCell = personalTitle)
+        )
         val initializingSingleSheet = initializeWorkbook && metadata.sheets.size == 1
         val candidateTitles: List<String> = slots.mapNotNull { slot ->
             if (initializingSingleSheet && slot.key == SheetMetadata.EXPENSES) null
@@ -111,7 +113,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             val provider: String = invoice?.proveedor ?: requireNotNull(legacy).concepto
             val currency: String = invoice?.moneda ?: requireNotNull(legacy).moneda
             val date: Long = invoice?.fecha ?: requireNotNull(legacy).fecha
-            productPlan.upsert(ManagedRecord(SheetsSchema.productRow(product, provider, currency, conversion, uuid, date), product.id,
+            productPlan.upsert(ManagedRecord(SheetsSchema.productRow(product, provider, currency, conversion, uuid, date,
+                fiscal = profile == SheetsFiscalProfile.ES_AUTONOMO), product.id,
                 mapOf(7 to product.invoiceId, 0 to product.descripcion, 1 to product.cantidad, 10 to product.subtotal, 12 to currency)))
             taxes(taxPlan, uuid, if (legacy != null || invoice?.tipo == InvoiceType.INGRESO) "INCOME" else "EXPENSE",
                 "PRODUCT:${product.id}", product.taxes, currency, date)
@@ -122,9 +125,9 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
                 val changed = when (plan) {
                     expensePlan -> key in changedExpenses
                     incomePlan -> key in changedIncomes
-                    taxPlan -> when (row[2].toString()) {
-                        "EXPENSE" -> key in changedExpenses
-                        "INCOME" -> key in changedIncomes
+                    taxPlan -> when {
+                        SheetsSchema.taxKindMatches(row[2].toString(), "EXPENSE", conversion.locale) -> key in changedExpenses
+                        SheetsSchema.taxKindMatches(row[2].toString(), "INCOME", conversion.locale) -> key in changedIncomes
                         else -> false
                     }
                     // Legacy product rows have no movement kind. Preserve ambiguous shared parents.
@@ -238,9 +241,13 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     }.getOrDefault(1024)
 
     private fun taxes(plan: SheetsWorkbookPlan, uuid: String, kind: String, scope: String, taxes: List<DocumentTax>, currency: String, date: Long) {
-        taxes.forEachIndexed { index, tax -> plan.upsert(ManagedRecord(listOf("$uuid:$kind:$scope:tax:$index", uuid, kind, scope,
-            tax.name ?: "", tax.rate ?: "", tax.base ?: "", tax.amount ?: "", currency, tax.treatment.name, tax.effect.name,
-            SheetsSchema.month(date), SheetsSchema.year(date)))) }
+        val fiscal = profile == SheetsFiscalProfile.ES_AUTONOMO
+        taxes.forEachIndexed { index, tax -> plan.upsert(ManagedRecord(listOf("$uuid:$kind:$scope:tax:$index", uuid,
+            SheetsSchema.taxKindLabel(kind, conversion.locale), SheetsSchema.taxScopeLabel(scope, conversion.locale),
+            tax.name ?: "", tax.rate ?: "", tax.base ?: "", tax.amount ?: "", currency,
+            SheetsSchema.taxTreatmentLabel(tax.treatment, conversion.locale),
+            SheetsSchema.taxEffectLabel(tax.effect, conversion.locale),
+            SheetsSchema.month(date, fiscal), SheetsSchema.year(date, fiscal)))) }
     }
 
     private companion object {

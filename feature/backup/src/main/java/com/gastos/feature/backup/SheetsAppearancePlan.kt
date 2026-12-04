@@ -34,7 +34,8 @@ internal object SheetsAppearancePlan {
         val spanish = locale == SheetsSchema.LocaleCode.ES
         val allSheets = book.sheets.orEmpty()
         for (expected in managedSheetDefinitions(locale, profile)) {
-            val sheet = SheetMetadata.find(book, expected.key, expected.title, expected.headers) {
+            val sheet = SheetMetadata.find(book, expected.key, expected.title, expected.headers,
+                legacyHeaderSets = expected.legacyHeaderSets) {
                 headerRow(it)
             } ?: continue
             val definition = if (expected.key.isBlank()) expected else expected.copy(title = sheet.properties.title)
@@ -43,7 +44,8 @@ internal object SheetsAppearancePlan {
             // Reuse exactly the finance engine's physical column mapping, including personal interleaved columns.
             val plan = SheetsWorkbookPlan(definition, SheetSnapshot(id, definition.title, listOf(headers),
                 sheet.properties.gridProperties.rowCount, sheet.properties.gridProperties.columnCount))
-            check(plan.columns.all { it < headers.size }) { "SHEETS_APPEARANCE_HEADERS_MISSING" }
+            // A v10 GENERIC sheet legitimately lacks the new fiscal columns. Style only the
+            // columns that already exist; the workbook engine appends the rest on the next sync.
             removeOwnedRules(sheet, out)
             var ruleIndex = sheet.conditionalFormats.orEmpty().count { !owned(it) }
             val keyColumn = plan.columns[definition.keyIndex]
@@ -51,6 +53,7 @@ internal object SheetsAppearancePlan {
                 .keys.maxOfOrNull { it.first + 1 } ?: 2
             definition.headers.forEachIndexed { logical, name ->
                 val physical = plan.columns[logical]
+                if (physical >= headers.size) return@forEachIndexed
                 val body = range(id, 1, lastDataRow, physical, physical + 1)
                 out += format(body, CellFormat().setTextFormat(TextFormat().setFontSize(11).setForegroundColor(ink))
                     .setVerticalAlignment("MIDDLE").setWrapStrategy("WRAP"), "textFormat.fontSize,textFormat.foregroundColor,verticalAlignment,wrapStrategy")
@@ -94,7 +97,7 @@ internal object SheetsAppearancePlan {
             }
             // Keep all active criteria and sort specs intact. Never recreate an existing filter.
             if (sheet.basicFilter == null) out += Request().setSetBasicFilter(SetBasicFilterRequest().setFilter(BasicFilter()
-                .setRange(range(id, 0, null, 0, plan.columns.max() + 1))))
+                .setRange(range(id, 0, null, 0, minOf(plan.columns.max() + 1, sheet.properties.gridProperties.columnCount)))))
             if ((sheet.properties.gridProperties.frozenRowCount ?: 0) < 1) out += Request().setUpdateSheetProperties(UpdateSheetPropertiesRequest()
                 .setProperties(SheetProperties().setSheetId(id).setGridProperties(GridProperties().setFrozenRowCount(1))).setFields("gridProperties.frozenRowCount"))
         }

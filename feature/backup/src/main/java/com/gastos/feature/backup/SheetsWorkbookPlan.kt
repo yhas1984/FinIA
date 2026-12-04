@@ -16,7 +16,7 @@ internal data class LegacySheetDate(val timestamp: Long) {
 internal data class SheetFormula(val value: String)
 internal data class ManagedSheet(val title: String, val headers: List<Any>, val keyIndex: Int,
     val dateColumns: Set<Int> = emptySet(), val rateColumns: Set<Int> = emptySet(), val numberColumns: Set<Int> = emptySet(), val percentColumns: Set<Int> = emptySet(),
-    val key: String = "", val datePattern: String = "yyyy-mm-dd")
+    val key: String = "", val datePattern: String = "yyyy-mm-dd", val legacyHeaderSets: List<List<Any>> = emptyList())
 internal data class SheetSnapshot(val id: Int, val title: String, val rows: List<List<Any>>, val rowCount: Int = 1000, val columnCount: Int = 26)
 internal data class ManagedRecord(val values: List<Any>, val legacyKey: Long? = null, val legacyChecks: Map<Int, Any> = emptyMap())
 
@@ -34,8 +34,9 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
         columns = definition.headers.mapIndexed { index, name ->
             val canonical = name.toString()
             val aliases: Set<String> = SheetsSchema.columnAliases(canonical)
-            val exact: List<Int> = headers.indices.filter { headers[it] == canonical }
-            val matches: List<Int> = exact.ifEmpty { headers.indices.filter { headers[it] in aliases } }
+            // A canonical header and its legacy alias in the same row are ambiguous: adopting one
+            // silently would split the user's data between two columns. Fail instead.
+            val matches: List<Int> = headers.indices.filter { headers[it] in aliases }
             check(matches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
             matches.firstOrNull() ?: nextColumn++
         }

@@ -50,6 +50,18 @@ class SheetsWorkbookPlanTest {
         assertTrue(runCatching { duplicate.upsert(ManagedRecord(listOf("uuid",20,9))) }.isFailure)
         assertTrue(runCatching { SheetsWorkbookPlan(definition,SheetSnapshot(1,"Expenses",listOf(listOf("UUID","UUID","Amount","Month")))) }.isFailure)
     }
+
+    @Test fun `canonical header plus legacy alias is rejected instead of splitting data`() {
+        val income = ManagedSheet("Ingresos", listOf("Importe cobrado", "UUID"), 1)
+        assertTrue(runCatching {
+            SheetsWorkbookPlan(income, SheetSnapshot(1, "Ingresos", listOf(listOf("Importe", "Importe cobrado", "UUID"))))
+        }.isFailure)
+        val expense = ManagedSheet("Recibidas", listOf("Total del documento (a pagar)", "UUID"), 1)
+        assertTrue(runCatching {
+            SheetsWorkbookPlan(expense, SheetSnapshot(1, "Recibidas",
+                listOf(listOf("Total del documento", "Total del documento (a pagar)", "UUID"))))
+        }.isFailure)
+    }
     @Test fun `date money and exchange rate formats follow mapped columns in either language`() {
         for (language in SheetsSchema.LocaleCode.entries) {
             val descriptor = SheetsSchema.descriptor(language)

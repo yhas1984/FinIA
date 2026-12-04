@@ -367,4 +367,28 @@ class EditIncomeViewModelTest {
             })
         }
     }
+
+    @Test
+    fun `selecting taxable income preselects 21 percent and saves it`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.IncomeRepository>()
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val context = mockContext()
+        every { repo.getAllIncomes() } returns flowOf(emptyList())
+        coEvery { repo.insertIncome(any()) } returns 1L
+        val es = java.util.Locale.forLanguageTag("es-ES")
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateConcepto("Factura cliente")
+        vm.updateMonto("100")
+        vm.selectVatTreatment(TaxTreatment.TAXABLE, es)
+        assertEquals("21", vm.form.value.ivaPercent)
+        vm.saveIncome(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertIncome(match {
+                it.vatTreatment == TaxTreatment.TAXABLE && it.ivaPercent == 21.0 && it.taxes.isEmpty()
+            })
+        }
+    }
 }

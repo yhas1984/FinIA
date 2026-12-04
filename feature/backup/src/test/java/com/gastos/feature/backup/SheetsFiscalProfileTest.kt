@@ -125,4 +125,66 @@ class SheetsFiscalProfileTest {
         assertEquals("yyyy-mm-dd", generic[1].datePattern)
         assertEquals("dd/MM/yyyy", fiscal[1].datePattern)
     }
+
+    @Test fun `multiple VAT rates leave the rate blank with a Varios marker`() {
+        val taxes = listOf(
+            DocumentTax("IVA 21", 21.0, 100.0, 21.0, TaxTreatment.TAXABLE, TaxEffect.CHARGE),
+            DocumentTax("IVA 10", 10.0, 100.0, 10.0, TaxTreatment.TAXABLE, TaxEffect.CHARGE),
+            DocumentTax("IVA 4", 4.0, 100.0, 4.0, TaxTreatment.TAXABLE, TaxEffect.CHARGE)
+        )
+        val expense = invoice.copy(taxes = taxes, ivaPercent = 21.0)
+        assertEquals("Varios", SheetsSchema.expenseRow(expense, conversion, SheetsFiscalProfile.ES_AUTONOMO)[6])
+        val income21 = income.copy(taxes = taxes, ivaPercent = 21.0)
+        assertEquals("Varios", SheetsSchema.incomeRow(income21, conversion, SheetsFiscalProfile.ES_AUTONOMO)[29])
+        val single = income.copy(taxes = listOf(taxes.first()), ivaPercent = 21.0)
+        assertEquals(21.0, SheetsSchema.incomeRow(single, conversion, SheetsFiscalProfile.ES_AUTONOMO)[29])
+    }
+
+    @Test fun `deductible VAT is forced no for personal and exempt records`() {
+        val personal = invoice.copy(activityScope = FiscalActivity.PERSONAL, vatDeductible = VatDeductible.YES)
+        assertEquals("No", SheetsSchema.expenseRow(personal, conversion, SheetsFiscalProfile.ES_AUTONOMO)[32])
+        val exempt = invoice.copy(vatTreatment = TaxTreatment.EXEMPT, taxes = emptyList(), vatDeductible = VatDeductible.YES)
+        assertEquals("No", SheetsSchema.expenseRow(exempt, conversion, SheetsFiscalProfile.ES_AUTONOMO)[32])
+        val business = invoice.copy(activityScope = FiscalActivity.BUSINESS,
+            vatTreatment = TaxTreatment.TAXABLE, vatDeductible = VatDeductible.YES)
+        assertEquals("Sí", SheetsSchema.expenseRow(business, conversion, SheetsFiscalProfile.ES_AUTONOMO)[32])
+        val unknown = business.copy(activityScope = FiscalActivity.UNKNOWN, vatDeductible = VatDeductible.UNKNOWN)
+        assertEquals("Sin identificar", SheetsSchema.expenseRow(unknown, conversion, SheetsFiscalProfile.ES_AUTONOMO)[32])
+    }
+
+    @Test fun `zero rated quota and known zero withholding are explicit zeros`() {
+        val zero = invoice.copy(vatTreatment = TaxTreatment.ZERO_RATED, taxes = emptyList(), cuotaIva = null,
+            baseImponible = 100.0, ivaPercent = 0.0,
+            withholdingState = WithholdingState.KNOWN, irpfPercent = 0.0)
+        val row = SheetsSchema.expenseRow(zero, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals(100.0, row[5])
+        assertEquals(0.0, row[6])
+        assertEquals(0.0, row[7])
+        assertEquals(0.0, row[30])
+    }
+
+    @Test fun `exempt invoice keeps its informative base and writes a zero quota`() {
+        val exempt = invoice.copy(vatTreatment = TaxTreatment.EXEMPT, taxes = emptyList(),
+            baseImponible = 100.0, cuotaIva = null)
+        val row = SheetsSchema.expenseRow(exempt, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals(100.0, row[5])
+        assertEquals(0.0, row[6])
+        assertEquals(0.0, row[7])
+    }
+
+    @Test fun `tax tab labels are readable in both languages`() {
+        assertEquals("Gasto", SheetsSchema.taxKindLabel("EXPENSE", SheetsSchema.LocaleCode.ES))
+        assertEquals("Ingreso", SheetsSchema.taxKindLabel("INCOME", SheetsSchema.LocaleCode.ES))
+        assertEquals("Expense", SheetsSchema.taxKindLabel("EXPENSE", SheetsSchema.LocaleCode.EN))
+        assertEquals("Documento", SheetsSchema.taxScopeLabel("DOCUMENT", SheetsSchema.LocaleCode.ES))
+        assertEquals("Producto 7", SheetsSchema.taxScopeLabel("PRODUCT:7", SheetsSchema.LocaleCode.ES))
+        assertEquals("Sujeta", SheetsSchema.taxTreatmentLabel(TaxTreatment.TAXABLE, SheetsSchema.LocaleCode.ES))
+        assertEquals("0 %", SheetsSchema.taxTreatmentLabel(TaxTreatment.ZERO_RATED, SheetsSchema.LocaleCode.ES))
+        assertEquals("Exenta", SheetsSchema.taxTreatmentLabel(TaxTreatment.EXEMPT, SheetsSchema.LocaleCode.ES))
+        assertEquals("No sujeta", SheetsSchema.taxTreatmentLabel(TaxTreatment.OUT_OF_SCOPE, SheetsSchema.LocaleCode.ES))
+        assertEquals("Sin identificar", SheetsSchema.taxTreatmentLabel(TaxTreatment.UNKNOWN, SheetsSchema.LocaleCode.ES))
+        assertEquals("Cargo", SheetsSchema.taxEffectLabel(TaxEffect.CHARGE, SheetsSchema.LocaleCode.ES))
+        assertEquals("Retención", SheetsSchema.taxEffectLabel(TaxEffect.WITHHOLDING, SheetsSchema.LocaleCode.ES))
+        assertEquals("Withholding", SheetsSchema.taxEffectLabel(TaxEffect.WITHHOLDING, SheetsSchema.LocaleCode.EN))
+    }
 }
