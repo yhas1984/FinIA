@@ -434,10 +434,13 @@ class EditInvoiceViewModel @Inject constructor(
                     )
                 }
                 ExpenseEntryKind.TICKET -> {
+                    val activity = runCatching { FiscalActivity.valueOf(current.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
                     current.copy(
                         entryKind = kind,
                         vatEnabled = false,
                         ivaPercent = "",
+                        vatTreatment = TaxTreatment.UNKNOWN.name,
+                        vatDeductible = suggestedDeductible(activity, TaxTreatment.UNKNOWN),
                         taxes = emptyList(),
                         withheldAmountRead = null,
                         withheldRateRead = null,
@@ -708,7 +711,10 @@ class EditInvoiceViewModel @Inject constructor(
                 ?.let { only -> fiscal.baseImponible?.let { base -> listOf(only.copy(base = base)) } }
                 ?: parsedTaxes
             val nonTaxable = form.vatTreatment in setOf(TaxTreatment.EXEMPT.name, TaxTreatment.OUT_OF_SCOPE.name)
-            val vatDisabled = !form.vatEnabled && form.taxes.isEmpty() && !nonTaxable
+            val unknownWithoutData = form.vatTreatment == TaxTreatment.UNKNOWN.name && form.taxes.isEmpty() &&
+                (LocalizedNumbers.parse(form.ivaPercent, locale) ?: 0.0) == 0.0 &&
+                enteredBase == null && enteredCuota == null
+            val vatDisabled = (!form.vatEnabled && form.taxes.isEmpty() && !nonTaxable) || unknownWithoutData
             val effectiveBase = if (vatDisabled) null else fiscal.baseImponible
             val effectiveVatAmount = if (vatDisabled) null else if (nonTaxable) 0.0 else fiscal.ivaAmount
             val effectiveVatPercent = if (vatDisabled || nonTaxable) null else fiscal.ivaPercent

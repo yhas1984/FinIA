@@ -219,6 +219,17 @@ class SheetsFiscalProfileTest {
         assertEquals(0.0, row[7])
     }
 
+    @Test fun `unknown income rate matches the row and the VAT summary`() {
+        for (declared in listOf<Double?>(null, 0.0, 10.0)) {
+            val unknown = income.copy(vatTreatment = TaxTreatment.UNKNOWN, taxes = emptyList(), ivaPercent = declared,
+                evidence = DocumentEvidence(ScannedDocument(taxBase = 1_000.0, vatAmount = 210.0)))
+            val row = SheetsSchema.incomeRow(unknown, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            assertEquals(21.0, row[29])
+            val component = VatSummaryCalculator.incomeComponents(unknown).taxable.single()
+            assertEquals(java.math.BigDecimal("21.00"), component.rate)
+        }
+    }
+
     @Test fun `profile switch requires filter and appearance refresh`() {
         val changed = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION, SheetsFiscalProfile.GENERIC,
             SheetsFiscalProfile.ES_AUTONOMO)

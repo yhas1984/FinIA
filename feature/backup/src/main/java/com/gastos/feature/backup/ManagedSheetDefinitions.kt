@@ -9,6 +9,10 @@ internal fun managedSheetDefinitions(
     val taxTitle = if (spanish) "Impuestos" else "Taxes"
     val fiscal = profile == SheetsFiscalProfile.ES_AUTONOMO
     val datePattern = if (fiscal) "dd/MM/yyyy" else "yyyy-mm-dd"
+    val expenseFiscalMarkers = SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.ES_AUTONOMO)
+        .takeLast(4).map { it.toString() }.toSet()
+    val incomeFiscalMarkers = SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.ES_AUTONOMO)
+        .takeLast(5).map { it.toString() }.toSet()
     return listOf(
         ManagedSheet(
             descriptor.recibidasTitle, SheetsSchema.recibidasHeaders(locale, profile), 14,
@@ -16,7 +20,7 @@ internal fun managedSheetDefinitions(
             numberColumns = setOf(5,6,7,8,9,10,16) + if (fiscal) setOf(30,33) else emptySet(),
             percentColumns = setOf(6,9), key = SheetMetadata.EXPENSES, datePattern = datePattern,
             legacyHeaderSets = if (fiscal) listOf(SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList(),
-            strictAliasMatch = fiscal
+            strictAliasMatch = fiscal, fiscalMarkers = expenseFiscalMarkers
         ),
         ManagedSheet(
             descriptor.ingresosTitle, SheetsSchema.ingresosHeaders(locale, profile), 10,
@@ -25,7 +29,7 @@ internal fun managedSheetDefinitions(
             percentColumns = setOf(5) + if (fiscal) setOf(29) else emptySet(),
             key = SheetMetadata.INCOMES, datePattern = datePattern,
             legacyHeaderSets = if (fiscal) listOf(SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList(),
-            strictAliasMatch = fiscal
+            strictAliasMatch = fiscal, fiscalMarkers = incomeFiscalMarkers
         ),
         ManagedSheet(
             descriptor.productosTitle, descriptor.productosHeaders, 8,

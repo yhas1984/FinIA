@@ -257,7 +257,7 @@ class EditInvoiceViewModelTest {
         vm.saveInvoice()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.saveState == com.gastos.common.SaveState.Success)
-        coVerify(exactly = 1) { repo.insertInvoice(match { it.total == 12.5 && it.ivaPercent == 0.0 }) }
+        coVerify(exactly = 1) { repo.insertInvoice(match { it.total == 12.5 && it.ivaPercent == null && it.baseImponible == null && it.cuotaIva == null }) }
     }
 
     @Test fun `changing stored VAT recalculates base and retains manual choice on reload`() = runTest(dispatcher) {

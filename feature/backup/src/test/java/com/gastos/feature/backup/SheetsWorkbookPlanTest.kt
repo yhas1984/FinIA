@@ -83,14 +83,31 @@ class SheetsWorkbookPlanTest {
         assertTrue(plan.finish().none { it.appendDimension?.dimension == "COLUMNS" })
     }
 
+    @Test fun `generic plan prefers the managed fiscal header over a personal Importe`() {
+        val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            .toMutableList().apply { add("Importe") }
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 40))
+        assertEquals(2, plan.columns[2])
+        assertTrue(plan.finish().mapNotNull { it.updateCells }
+            .none { it.start.rowIndex == 0 && it.start.columnIndex == headers.lastIndex })
+    }
+
     @Test fun `ES to GENERIC to ES round trip does not duplicate headers`() {
         val fiscal = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)[1]
         val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
         val first = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(fiscal.headers), columnCount = 40))
         assertEquals(2, first.columns[2])
-        assertTrue(first.finish().none { it.appendDimension?.dimension == "COLUMNS" })
-        val roundTripped = generic.headers + fiscal.headers.drop(generic.headers.size)
-        val back = SheetsWorkbookPlan(fiscal, SheetSnapshot(1, "Ingresos", listOf(roundTripped), columnCount = 40))
+        val afterGeneric = fiscal.headers.toMutableList()
+        first.finish().mapNotNull { it.updateCells }.filter { it.start.rowIndex == 0 }.forEach { update ->
+            update.rows.orEmpty().single().getValues().forEachIndexed { offset, cell ->
+                val value = cell.userEnteredValue?.stringValue ?: return@forEachIndexed
+                afterGeneric[update.start.columnIndex + offset] = value
+            }
+        }
+        assertEquals("Importe", afterGeneric[2])
+        assertTrue(first.requests.none { it.appendDimension?.dimension == "COLUMNS" })
+        val back = SheetsWorkbookPlan(fiscal, SheetSnapshot(1, "Ingresos", listOf(afterGeneric), columnCount = 40))
         assertEquals(fiscal.headers.size, back.columns.size)
         assertEquals(fiscal.headers.size, back.columns.distinct().size)
         assertEquals(2, back.columns[2])

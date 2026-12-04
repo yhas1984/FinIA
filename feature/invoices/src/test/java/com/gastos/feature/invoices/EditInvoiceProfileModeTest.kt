@@ -96,6 +96,41 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
+    fun `ticket resets a taxable VAT treatment`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val vm = createVm(ProfileMode.AUTONOMO)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.selectVatPreset(21.0, es)
+        assertEquals(TaxTreatment.TAXABLE.name, vm.form.value.vatTreatment)
+        vm.selectEntryKind(ExpenseEntryKind.TICKET, es)
+        assertFalse(vm.form.value.vatEnabled)
+        assertEquals("", vm.form.value.ivaPercent)
+        assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
+    }
+
+    @Test
+    fun `new invoice without VAT saves no derived base or quota`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 11L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN &&
+                    it.baseImponible == null && it.cuotaIva == null && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
     fun `personal profile defaults to Ticket without VAT and saves null VAT`() = runTest(dispatcher) {
         val repo = mockk<InvoiceRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())

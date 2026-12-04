@@ -336,7 +336,11 @@ object VatSummaryCalculator {
             val rate = income.ivaPercent
             val docBase = income.evidence?.document?.taxBase
             val docQuota = income.evidence?.document?.vatAmount
+            val inferredRate = if (docBase != null && docBase > 0.0 && docQuota != null) {
+                moneyOrRate(docQuota * 100.0 / docBase)
+            } else null
             when {
+                inferredRate != null -> listOf(Component(inferredRate, money(docBase!!), money(docQuota!!)))
                 rate != null && docQuota != null -> {
                     val base = docBase ?: if (rate > 0.0) docQuota * 100.0 / rate else 0.0
                     listOf(Component(moneyOrRate(rate), money(base), money(docQuota)))
