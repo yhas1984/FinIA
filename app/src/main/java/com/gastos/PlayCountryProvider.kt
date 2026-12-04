@@ -19,7 +19,13 @@ import kotlin.coroutines.resume
 object PlayCountryProvider {
 
     internal suspend fun <T> safeLookup(block: suspend () -> T?): T? =
-        runCatching { block() }.getOrNull()
+        try {
+            block()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
 
     suspend fun countryCode(context: Context, timeoutMs: Long = 4_000): String? = safeLookup {
         withTimeoutOrNull(timeoutMs) {

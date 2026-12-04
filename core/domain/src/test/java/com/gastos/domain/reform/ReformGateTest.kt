@@ -70,6 +70,14 @@ class ReformGateTest {
     }
 
     @Test
+    fun `legacy rescue row appears with Play France and unknown country`() {
+        assertTrue(ReformGate.shouldShowRescue(null, null, false, "FR"))
+        assertTrue(ReformGate.shouldShowRescue(null, null, false, null))
+        assertTrue(ReformGate.shouldShowRescue(ReformGate.OTHER, "ES", false, "FR"))
+        assertFalse(ReformGate.shouldShowRescue(null, "ES", true, "FR"))
+    }
+
+    @Test
     fun `debug override can force both paths`() {
         ReformGate.setDebugOverride(true, isDebug = true)
         assertEquals(ReformCountryState.ES, ReformGate.stateFor(null, "US", true, null))

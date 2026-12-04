@@ -25,7 +25,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.*
 import com.gastos.domain.model.fiscalCountryLabel
-import com.gastos.domain.reform.ReformCountryState
 import com.gastos.domain.reform.ReformGate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +54,7 @@ fun SettingsScreen(
     onNavigateToSection: (SettingsPage) -> Unit = {},
     onNavigateToPersonalize: () -> Unit = {},
     onNavigateToWelcome: () -> Unit = {},
+    onReformActivated: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -636,22 +636,25 @@ fun SettingsScreen(
             if (page == SettingsPage.HELP) {
                 SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
                     // Puente mínimo de la UI actual: solo aparece si la reforma está desactivada.
-                    val gateState = ReformGate.stateFor(
+                    val showRescue = ReformGate.shouldShowRescue(
                         uiState.settings.reformCountryOverride,
                         uiState.settings.defaultCountry,
                         uiState.settings.defaultCountryChosen,
                         billingCountry = null
                     )
-                    if (gateState == ReformCountryState.NO_ES) {
-                        val countryLabel = if (uiState.settings.reformCountryOverride == ReformGate.OTHER) {
-                            "Otro país"
-                        } else {
-                            fiscalCountryLabel(uiState.settings.defaultCountry)
+                    if (showRescue) {
+                        val countryLabel = when {
+                            uiState.settings.reformCountryOverride == ReformGate.OTHER -> "Otro país"
+                            uiState.settings.defaultCountryChosen -> fiscalCountryLabel(uiState.settings.defaultCountry)
+                            else -> "Sin determinar"
                         }
                         Text("País: $countryLabel", style = MaterialTheme.typography.bodyMedium)
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
-                            onClick = { viewModel.updateReformCountryOverride(ReformGate.SPAIN) },
+                            onClick = {
+                                viewModel.updateReformCountryOverride(ReformGate.SPAIN)
+                                onReformActivated()
+                            },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Text("Usar FinAI 2.0 en España")

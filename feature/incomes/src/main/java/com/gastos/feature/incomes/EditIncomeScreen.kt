@@ -2,6 +2,7 @@ package com.gastos.feature.incomes
 
 import com.gastos.common.LocalizedNumbers
 import com.gastos.common.SaveState
+import com.gastos.common.design.brandFilterChipColors
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -167,7 +168,8 @@ fun EditIncomeScreen(
                             onClick = { viewModel.selectIrpfPreset(rate) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                     }
                 }
@@ -340,7 +342,7 @@ fun EditIncomeScreen(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "Ingreso general", "factura_emitida" to "Factura cobrada",
                     "nomina" to "Nómina").forEach { (value, label) ->
-                    FilterChip(enabled = !uiState.isSaving, selected = if (value.isEmpty()) form.documentKind !in listOf("factura_emitida", "nomina") else form.documentKind == value, onClick = { viewModel.updateDocumentField("kind", value) }, label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp))
+                    FilterChip(enabled = !uiState.isSaving, selected = if (value.isEmpty()) form.documentKind !in listOf("factura_emitida", "nomina") else form.documentKind == value, onClick = { viewModel.updateDocumentField("kind", value) }, label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp), colors = brandFilterChipColors())
                 }
             }
             if (form.documentKind == "factura_emitida") {

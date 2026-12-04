@@ -206,7 +206,9 @@ class MainActivity : ComponentActivity() {
             val reformEnabled = when (val resolution = countryResolution) {
                 CountryResolution.NeedsGate -> true // el gate es una pantalla 2.0
                 is CountryResolution.Decided -> resolution.state == com.gastos.domain.reform.ReformCountryState.ES
-                CountryResolution.Resolving -> false
+                // El override se aplica en el sitio (Ayuda) sin esperar a releer Play.
+                CountryResolution.Resolving ->
+                    uiState.settings.reformCountryOverride == com.gastos.domain.reform.ReformGate.SPAIN
             }
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
@@ -663,7 +665,8 @@ fun FinAIApp(
                     onNavigateToBackup = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } },
                     onNavigateToSection = { section -> navController.navigate("settings/${section.name}") },
                     onNavigateToPersonalize = { navController.navigate(Routes.PERSONALIZE) },
-                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } }
+                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
+                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
                 )
             }
             composable(Routes.SETTINGS_PAGE) { entry ->
@@ -673,7 +676,8 @@ fun FinAIApp(
                     onNavigateBack = { navController.popBackStack() },
                     viewModel = settingsModel,
                     page = section,
-                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } }
+                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
+                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
                 )
             }
             composable(Routes.PERSONALIZE) {

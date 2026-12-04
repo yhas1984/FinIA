@@ -55,6 +55,14 @@ object ReformGate {
 
     fun isEnabled(state: ReformCountryState): Boolean = state == ReformCountryState.ES
 
+    /** La fila de rescate del legacy se muestra en NO_ES y también en UNKNOWN. */
+    fun shouldShowRescue(
+        reformOverride: String?,
+        userCountry: String?,
+        userChosen: Boolean,
+        billingCountry: String?
+    ): Boolean = stateFor(reformOverride, userCountry, userChosen, billingCountry) != ReformCountryState.ES
+
     /** Un backup antiguo sin el flag no cuenta como país elegido. */
     fun stateAfterRestore(
         restoredCountry: String?,

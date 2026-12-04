@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gastos.domain.model.*
+import com.gastos.common.design.brandFilterChipColors
 import com.gastos.common.design.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -155,21 +156,24 @@ fun InvoicesScreen(
                             selected = uiState.selectedCategoryFilter == null,
                             onClick = { viewModel.filterByCategory(null) },
                             label = { Text("Todas") },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                         if (primaryCategory != null) {
                             FilterChip(
                                 selected = uiState.selectedCategoryFilter == primaryCategory,
                                 onClick = { viewModel.filterByCategory(primaryCategory) },
                                 label = { Text(TransactionCategories.displayCategory(primaryCategory, language)) },
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
                             )
                         }
                         FilterChip(
                             selected = activeFilterCount > 0 && uiState.selectedCategoryFilter != primaryCategory,
                             onClick = { showFiltersSheet = true },
                             label = { Text(if (activeFilterCount > 0) "Filtros ($activeFilterCount)" else "Filtros") },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                     }
                 }
@@ -237,20 +241,23 @@ fun InvoicesScreen(
                         selected = uiState.selectedCategoryFilter == null,
                         onClick = { viewModel.filterByCategory(null); showFiltersSheet = false },
                         label = { Text("Todas") },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                     FilterChip(
                         selected = uiState.selectedCategoryFilter == UNCATEGORIZED_FILTER,
                         onClick = { viewModel.filterByCategory(UNCATEGORIZED_FILTER); showFiltersSheet = false },
                         label = { Text(TransactionCategories.currentUncategorizedLabel(language)) },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                     uiState.availableCategories.forEach { category ->
                         FilterChip(
                             selected = uiState.selectedCategoryFilter == category,
                             onClick = { viewModel.filterByCategory(category); showFiltersSheet = false },
                             label = { Text(TransactionCategories.displayCategory(category, language)) },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                     }
                 }
@@ -261,14 +268,16 @@ fun InvoicesScreen(
                             selected = uiState.selectedSubcategoryFilter == null,
                             onClick = { viewModel.filterBySubcategory(null); showFiltersSheet = false },
                             label = { Text("Todas") },
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                         uiState.availableSubcategories.forEach { sub ->
                             FilterChip(
                                 selected = uiState.selectedSubcategoryFilter == sub,
                                 onClick = { viewModel.filterBySubcategory(sub); showFiltersSheet = false },
                                 label = { Text(TransactionCategories.displayCategory(sub, language)) },
-                                modifier = Modifier.heightIn(min = 48.dp)
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
                             )
                         }
                     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gastos.common.design.brandFilterChipColors
 import com.gastos.common.design.EssentialHeader
 import com.gastos.common.design.brandTonalButtonColors
 import com.gastos.domain.model.formatMoney
@@ -471,7 +472,8 @@ fun QuarterPickerSheet(
                         selected = pickedYear == yr,
                         onClick = { pickedYear = yr },
                         label = { Text(yr.toString()) },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                 }
             }
