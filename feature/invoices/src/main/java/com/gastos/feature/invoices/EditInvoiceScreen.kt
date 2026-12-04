@@ -117,8 +117,8 @@ fun EditInvoiceScreen(
     Scaffold(
         topBar = {
             EssentialHeader(if (invoiceId > 0) stringResource(R.string.edit_invoice) else "Nuevo gasto", { requestBack() }) {
-                TextButton(onClick = onScanWithAi, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Escanear con IA")
+                IconButton(onClick = onScanWithAi, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = "Escanear con IA")
                 }
             }
         },

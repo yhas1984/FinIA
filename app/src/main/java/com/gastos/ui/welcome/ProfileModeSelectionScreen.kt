@@ -15,7 +15,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.Button
@@ -25,6 +24,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,10 +100,10 @@ fun ProfileModeSelectionScreen(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(
-                            text = if (selected == null) {
-                                "Elige un perfil para continuar"
-                            } else {
-                                "Continuar sin cuenta"
+                            text = when (selected) {
+                                UserProfileMode.PARTICULAR -> "Continuar con Particular"
+                                UserProfileMode.AUTONOMO -> "Continuar con Autónomo"
+                                null -> "Elige un perfil para continuar"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )
@@ -297,11 +298,8 @@ private fun ProfileModeOptionCard(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
+    val accent = if (title == "Particular") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+    val borderColor = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
 
     Card(
         modifier = Modifier
@@ -345,13 +343,12 @@ private fun ProfileModeOptionCard(
                         )
                     }
                 }
-                if (selected) {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = "Seleccionado",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                RadioButton(
+                    selected = selected,
+                    onClick = null,
+                    modifier = Modifier.size(24.dp),
+                    colors = RadioButtonDefaults.colors(selectedColor = accent)
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

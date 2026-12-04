@@ -320,12 +320,7 @@ fun FinAIApp(
     LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
     val floatingButton = when (currentDestination?.route) {
-        Screen.Dashboard.route -> FloatingButtonSpec(
-            id = FloatingButtonIds.DASHBOARD_AI,
-            icon = Icons.Filled.SmartToy,
-            contentDescription = stringResource(R.string.open_ai_assistant),
-            onClick = { navController.navigate(Routes.CHATBOT) }
-        )
+        // Inicio usa una fila «Asistente IA» dentro del contenido (v4.4); sin FAB que tape tarjetas.
         Screen.Invoices.route -> FloatingButtonSpec(
             id = FloatingButtonIds.EXPENSES_ADD,
             icon = Icons.Filled.Add,
@@ -427,7 +422,7 @@ fun FinAIApp(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
+                NavigationBar(modifier = androidx.compose.ui.Modifier.navigationBarsPadding()) {
                     screens.forEach { screen ->
                         val selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
                         NavigationBarItem(

@@ -33,19 +33,11 @@ fun PremiumScreen(
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
     var forcedAccountMode by remember { mutableStateOf<ProAccountMode?>(null) }
     var showLegacyPreview by remember { mutableStateOf(false) }
+    var showWaitlist by remember { mutableStateOf(false) }
     var previewState by remember { mutableStateOf<ProPurchaseState?>(null) }
     var showLegacyProBanner by remember { mutableStateOf(true) }
 
     // Estados reales de Play Billing (BillingManager) mapeados a la hoja estática v4.4.
-    if (uiState.isDebug && !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
-        LaunchedEffect(uiState.purchaseError) {
-            proPurchaseStateFromBilling(uiState.purchaseError, uiState.hasPendingPurchase)
-                ?.let { previewState = it }
-        }
-        LaunchedEffect(uiState.hasPendingPurchase) {
-            if (uiState.hasPendingPurchase) previewState = ProPurchaseState.PENDING
-        }
-    }
 
     Scaffold(
         topBar = { com.gastos.common.design.EssentialHeader(stringResource(R.string.settings_premium_title), onNavigateBack) }
@@ -146,6 +138,8 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
+                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
+                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -242,6 +236,8 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
+                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
+                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -331,13 +327,19 @@ fun PremiumScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
-                if (uiState.isDebug) ProStatesPreview(
-                    onPick = { previewState = it },
-                    onShowLegacyBanner = {
-                        showLegacyPreview = true
-                        showLegacyProBanner = true
-                    }
-                )
+                if (staticPro) {
+                    Button(
+                        onClick = { showWaitlist = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                    ) { Text("Avísame cuando esté") }
+                    Text(
+                        "Lista de espera simulada: el correo se guarda solo en este móvil, no se envía a ningún servidor.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             // Bloque IA Incluida (solo visible cuando el feature flag está activo)
@@ -352,6 +354,46 @@ fun PremiumScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    if (showWaitlist) {
+        var waitlistEmail by remember { mutableStateOf("") }
+        var waitlistSaved by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showWaitlist = false },
+            title = { Text("Avísame cuando esté") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Déjanos un correo para avisarte cuando Pro esté disponible. Es una lista de espera local, sin servidor.")
+                    OutlinedTextField(
+                        value = waitlistEmail,
+                        onValueChange = { waitlistEmail = it },
+                        label = { Text("Correo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    )
+                    if (waitlistSaved) {
+                        Text("Guardado en este móvil.", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = waitlistEmail.contains("@"),
+                    onClick = {
+                        if (waitlistEmail.contains("@")) {
+                            context.getSharedPreferences("finai_waitlist", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("pro_email", waitlistEmail.trim()).apply()
+                            waitlistSaved = true
+                            showWaitlist = false
+                        }
+                    }
+                ) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWaitlist = false }) { Text("Ahora no") }
+            }
+        )
     }
 
     val accountAction = showAccountFor

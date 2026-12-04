@@ -137,9 +137,9 @@ fun SettingsScreen(
                     HorizontalDivider()
                     EssentialRow(stringResource(R.string.settings_premium_title), if (uiState.isPremium) stringResource(R.string.settings_premium_enabled) else stringResource(R.string.settings_premium_pitch), Icons.Outlined.StarBorder, onNavigateToPremium)
                     EssentialRow(
-                        "Cuenta · próximamente",
-                        "Solo si creas cuenta podrás borrarla; llegará en Fase B. La compra de Play se conserva.",
-                        Icons.Outlined.DeleteForever,
+                        "Cuenta y sincronización",
+                        "Próximamente: guarda tu perfil y tu compra.",
+                        Icons.Outlined.Cloud,
                         { showDeleteAccount = true }
                     )
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_help), stringResource(com.gastos.common.R.string.essential_help_hint), Icons.Outlined.HelpOutline, { onNavigateToSection(SettingsPage.HELP) })
@@ -681,7 +681,7 @@ fun SettingsScreen(
             title = { Text(stringResource(R.string.settings_api_key_dialog_title)) },
             text = {
                 Column {
-                    Text(stringResource(R.string.gemini_guide_step, apiGuideStep + 1), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.gemini_guide_step), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
                     when (apiGuideStep) {
                         0 -> Text(stringResource(R.string.gemini_guide_why))
@@ -765,7 +765,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                Button(
                     enabled = !uiState.isApiKeyValidating &&
                         (apiGuideStep < 2 || canSaveGeminiKey(apiKeyInput, geminiBillingConsent)),
                     onClick = {
@@ -824,10 +824,13 @@ fun SettingsScreen(
     }
 
     if (showDeleteAccount) {
-        DeleteAccountDialog(
-            hasAccount = false,
-            onDismiss = { showDeleteAccount = false },
-            onConfirm = { showDeleteAccount = false }
+        AlertDialog(
+            onDismissRequest = { showDeleteAccount = false },
+            title = { Text("Cuenta y sincronización") },
+            text = { Text("Próximamente podrás crear una cuenta para guardar tu perfil y tu compra de Pro. El uso gratuito y tus movimientos siguen sin cuenta.") },
+            confirmButton = {
+                TextButton(onClick = { showDeleteAccount = false }) { Text("Entendido") }
+            }
         )
     }
 

@@ -1,7 +1,7 @@
 <resources>
     <string name="settings_title">Configuración</string>
     <string name="back">Volver</string>
-    <string name="settings_ai_section">Inteligencia Artificial</string>
+    <string name="settings_ai_section">Asistente IA · Gemini</string>
     <string name="settings_ai_description">El asistente IA usa tu propia clave de la API de Gemini. Es opcional: sin clave, FinAI funciona en modo manual y offline.</string>
     <string name="settings_api_key_validating">Validando API key…</string>
     <string name="settings_api_key_not_configured">API key no configurada</string>
@@ -11,7 +11,7 @@
     <string name="settings_delete_api_key">Eliminar API Key</string>
     <string name="settings_assistant_instructions">Instrucciones del asistente</string>
     <string name="settings_assistant_instructions_help">Personaliza cómo se comporta FinAI. Por ejemplo: el tono, en qué moneda responder, qué evitar, etc.</string>
-    <string name="settings_assistant_instructions_placeholder">Ej. Responde de forma breve. Usa siempre MXN como moneda.</string>
+    <string name="settings_assistant_instructions_placeholder">Ej. Responde de forma breve. Usa siempre EUR como moneda.</string>
     <string name="discard">Descartar</string>
     <string name="save_instructions">Guardar instrucciones</string>
     <string name="settings_appearance">Apariencia</string>
@@ -72,7 +72,7 @@
     <string name="invalid_link">El enlace solicitado no es válido o ya no es seguro abrirlo.</string>
     <string name="could_not_open_link">No se pudo abrir el enlace solicitado.</string>
     <string name="premium_features_vat_title">Resumen de IVA para tu gestor</string>
-    <string name="premium_features_vat_desc">Base, cuota y diferencia por trimestre. El PDF es gratis; el CSV, Premium.</string>
+    <string name="premium_features_vat_desc">Base, cuota y diferencia por trimestre. El PDF es gratis; el CSV, próximamente.</string>
     <string name="premium_features_sheets_title">Exportación a Google Sheets</string>
     <string name="premium_features_sheets_desc">Exporta y sincroniza tus datos con un Google Sheet organizado por hojas.</string>
     <string name="premium_features_drive_title">Fotos de facturas en Drive</string>
