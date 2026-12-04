@@ -208,6 +208,8 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { preferences ->
             preferences[Keys.DEFAULT_COUNTRY] = country
             preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = true
+            // Cambiar el país fiscal es una decisión explícita: limpia la elección del gate.
+            preferences.remove(Keys.REFORM_COUNTRY_OVERRIDE)
         }
     }
 

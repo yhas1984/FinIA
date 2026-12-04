@@ -10,7 +10,7 @@ class ReformGateTest {
 
     @After
     fun clearOverride() {
-        ReformGate.debugOverride = null
+        ReformGate.setDebugOverride(null, isDebug = true)
     }
 
     @Test
@@ -71,9 +71,16 @@ class ReformGateTest {
 
     @Test
     fun `debug override can force both paths`() {
-        ReformGate.debugOverride = true
+        ReformGate.setDebugOverride(true, isDebug = true)
         assertEquals(ReformCountryState.ES, ReformGate.stateFor(null, "US", true, null))
-        ReformGate.debugOverride = false
+        ReformGate.setDebugOverride(false, isDebug = true)
         assertEquals(ReformCountryState.NO_ES, ReformGate.stateFor(null, "ES", true, null))
+    }
+
+    @Test
+    fun `release builds ignore the debug override`() {
+        ReformGate.setDebugOverride(true, isDebug = false)
+        assertEquals(ReformCountryState.NO_ES, ReformGate.stateFor(null, "US", true, null))
+        assertEquals(ReformCountryState.ES, ReformGate.stateFor(null, "ES", true, null))
     }
 }

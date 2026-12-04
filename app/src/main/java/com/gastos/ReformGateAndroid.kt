@@ -37,7 +37,7 @@ object ReformGateAndroid {
 
     suspend fun resolve(context: Context, settings: AppSettings): CountryResolution {
         fromSettings(settings)?.let { return it }
-        ReformGate.debugOverride?.let {
+        ReformGate.debugOverrideValue()?.let {
             return CountryResolution.Decided(
                 ReformGate.stateFor(null, null, false, null),
                 null

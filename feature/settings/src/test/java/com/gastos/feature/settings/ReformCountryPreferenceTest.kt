@@ -3,6 +3,7 @@ package com.gastos.feature.settings
 import android.content.Context
 import com.gastos.domain.reform.ReformCountryState
 import com.gastos.domain.reform.ReformGate
+import com.gastos.repository.RestorableSettings
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,43 @@ class ReformCountryPreferenceTest {
             assertEquals(
                 ReformCountryState.ES,
                 ReformGate.stateFor(spain.reformCountryOverride, spain.defaultCountry, spain.defaultCountryChosen, "FR")
+            )
+
+            // Ida y vuelta Other -> España: cambiar el país fiscal limpia el override.
+            repo.updateReformCountryOverride(ReformGate.OTHER)
+            repo.updateDefaultCountry("ES")
+            val backToSpain = repo.settings.first()
+            assertEquals(null, backToSpain.reformCountryOverride)
+            assertEquals(
+                ReformCountryState.ES,
+                ReformGate.stateFor(backToSpain.reformCountryOverride, backToSpain.defaultCountry, backToSpain.defaultCountryChosen, "FR")
+            )
+
+            // ES -> FR: la reforma se apaga y el país fiscal queda como FR.
+            repo.updateDefaultCountry("FR")
+            val france = repo.settings.first()
+            assertEquals("FR", france.defaultCountry)
+            assertEquals(null, france.reformCountryOverride)
+            assertEquals(
+                ReformCountryState.NO_ES,
+                ReformGate.stateFor(france.reformCountryOverride, france.defaultCountry, france.defaultCountryChosen, "ES")
+            )
+
+            // Restauración real desde DataStore: se respeta el override guardado.
+            repo.restoreSettings(
+                RestorableSettings(
+                    defaultCountry = "ES",
+                    defaultCountryChosen = true,
+                    reformCountryOverride = ReformGate.OTHER,
+                    darkMode = "system"
+                )
+            )
+            val restored = repo.settings.first()
+            assertEquals("ES", restored.defaultCountry)
+            assertEquals(ReformGate.OTHER, restored.reformCountryOverride)
+            assertEquals(
+                ReformCountryState.NO_ES,
+                ReformGate.stateFor(restored.reformCountryOverride, restored.defaultCountry, restored.defaultCountryChosen, "ES")
             )
         } finally {
             tempDir.deleteRecursively()

@@ -56,6 +56,17 @@ class DesignSystemFoundationTest {
     }
 
     @Test
+    fun `brand chip and segmented helpers use primary container`() {
+        val essential = File("../core/common/src/main/java/com/gastos/common/design/EssentialComponents.kt").readText()
+        assertTrue(essential.contains("selectedContainerColor = MaterialTheme.colorScheme.primaryContainer"))
+        assertTrue(essential.contains("activeContainerColor = MaterialTheme.colorScheme.primaryContainer"))
+        assertTrue(essential.contains("activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer"))
+        val legacy = File(root, "LegacyTheme.kt").readText()
+        assertTrue(legacy.contains("primaryContainer = Color(0xFFF0EAF9)"))
+        assertTrue(legacy.contains("secondaryContainer = Color(0xFFF0EAF9)"))
+    }
+
+    @Test
     fun `reform gate keeps the current theme outside spain`() {
         val theme = File(root, "Theme.kt").readText()
         assertTrue(theme.contains("reformEnabled && useDark -> ReformDarkColorScheme"))

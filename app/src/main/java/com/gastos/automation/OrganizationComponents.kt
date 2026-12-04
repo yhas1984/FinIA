@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.gastos.R
+import com.gastos.common.design.brandSegmentedButtonColors
 import com.gastos.common.design.brandTonalButtonColors
 import com.gastos.domain.model.Category
 import com.gastos.domain.model.DocumentKind
@@ -58,7 +59,8 @@ internal fun MovementKindSelector(kind: DocumentKind, onSelected: (DocumentKind)
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         DocumentKind.entries.forEachIndexed { index, item ->
             SegmentedButton(selected = kind == item, onClick = { onSelected(item) }, enabled = enabled,
-                shape = SegmentedButtonDefaults.itemShape(index, DocumentKind.entries.size)) {
+                shape = SegmentedButtonDefaults.itemShape(index, DocumentKind.entries.size),
+                colors = brandSegmentedButtonColors()) {
                 Text(stringResource(if (item == DocumentKind.EXPENSE) R.string.expenses_title else R.string.income_title))
             }
         }

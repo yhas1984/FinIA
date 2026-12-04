@@ -14,7 +14,17 @@ object ReformGate {
 
     /** `null` = decidir por país; true/false = forzar para QA (solo builds debug). */
     @Volatile
-    var debugOverride: Boolean? = null
+    private var debugOverride: Boolean? = null
+
+    /** Devuelve true si cambió. En release ignora cualquier valor y lo deja a null. */
+    fun setDebugOverride(value: Boolean?, isDebug: Boolean): Boolean {
+        val next = if (isDebug) value else null
+        val changed = debugOverride != next
+        debugOverride = next
+        return changed
+    }
+
+    fun debugOverrideValue(): Boolean? = debugOverride
 
     /**
      * [reformOverride] es la elección explícita del gate (ES/OTHER) y no contamina

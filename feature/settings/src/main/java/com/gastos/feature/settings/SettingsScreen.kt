@@ -24,6 +24,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.*
+import com.gastos.domain.model.fiscalCountryLabel
+import com.gastos.domain.reform.ReformCountryState
+import com.gastos.domain.reform.ReformGate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -481,12 +484,14 @@ fun SettingsScreen(
                     FilterChip(
                         selected = currentMode == com.gastos.domain.model.UserProfileMode.PARTICULAR,
                         onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.PARTICULAR) },
-                        label = { Text("Particular") }
+                        label = { Text("Particular") },
+                        colors = brandFilterChipColors()
                     )
                     FilterChip(
                         selected = currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO,
                         onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.AUTONOMO) },
-                        label = { Text("Autónomo") }
+                        label = { Text("Autónomo") },
+                        colors = brandFilterChipColors()
                     )
                 }
             }
@@ -536,12 +541,14 @@ fun SettingsScreen(
                         FilterChip(
                             selected = uiState.settings.remindersPerDay <= 1,
                             onClick = { viewModel.updateRemindersPerDay(1) },
-                            label = { Text(stringResource(R.string.settings_reminders_once)) }
+                            label = { Text(stringResource(R.string.settings_reminders_once)) },
+                            colors = brandFilterChipColors()
                         )
                         FilterChip(
                             selected = uiState.settings.remindersPerDay >= 2,
                             onClick = { viewModel.updateRemindersPerDay(2) },
-                            label = { Text(stringResource(R.string.settings_reminders_twice)) }
+                            label = { Text(stringResource(R.string.settings_reminders_twice)) },
+                            colors = brandFilterChipColors()
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -628,6 +635,29 @@ fun SettingsScreen(
 
             if (page == SettingsPage.HELP) {
                 SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
+                    // Puente mínimo de la UI actual: solo aparece si la reforma está desactivada.
+                    val gateState = ReformGate.stateFor(
+                        uiState.settings.reformCountryOverride,
+                        uiState.settings.defaultCountry,
+                        uiState.settings.defaultCountryChosen,
+                        billingCountry = null
+                    )
+                    if (gateState == ReformCountryState.NO_ES) {
+                        val countryLabel = if (uiState.settings.reformCountryOverride == ReformGate.OTHER) {
+                            "Otro país"
+                        } else {
+                            fiscalCountryLabel(uiState.settings.defaultCountry)
+                        }
+                        Text("País: $countryLabel", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { viewModel.updateReformCountryOverride(ReformGate.SPAIN) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text("Usar FinAI 2.0 en España")
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
                     Text(stringResource(R.string.essential_help_body), style = MaterialTheme.typography.bodyMedium)
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
