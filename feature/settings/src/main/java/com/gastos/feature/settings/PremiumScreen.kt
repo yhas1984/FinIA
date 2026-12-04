@@ -29,6 +29,7 @@ fun PremiumScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
     var forcedAccountMode by remember { mutableStateOf<ProAccountMode?>(null) }
     var showLegacyPreview by remember { mutableStateOf(false) }
@@ -36,12 +37,14 @@ fun PremiumScreen(
     var showLegacyProBanner by remember { mutableStateOf(true) }
 
     // Estados reales de Play Billing (BillingManager) mapeados a la hoja estática v4.4.
-    LaunchedEffect(uiState.purchaseError) {
-        proPurchaseStateFromBilling(uiState.purchaseError, uiState.hasPendingPurchase)
-            ?.let { previewState = it }
-    }
-    LaunchedEffect(uiState.hasPendingPurchase) {
-        if (uiState.hasPendingPurchase) previewState = ProPurchaseState.PENDING
+    if (uiState.isDebug && !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
+        LaunchedEffect(uiState.purchaseError) {
+            proPurchaseStateFromBilling(uiState.purchaseError, uiState.hasPendingPurchase)
+                ?.let { previewState = it }
+        }
+        LaunchedEffect(uiState.hasPendingPurchase) {
+            if (uiState.hasPendingPurchase) previewState = ProPurchaseState.PENDING
+        }
     }
 
     Scaffold(
@@ -55,7 +58,7 @@ fun PremiumScreen(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if ((uiState.isPremium || showLegacyPreview) && showLegacyProBanner) {
+            if (uiState.isDebug && (uiState.isPremium || showLegacyPreview) && showLegacyProBanner) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -187,7 +190,7 @@ fun PremiumScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                uiState.billingNotice?.let { notice ->
+                if (!staticPro) uiState.billingNotice?.let { notice ->
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = notice,
@@ -208,16 +211,29 @@ fun PremiumScreen(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = price ?: "5,99 € · ejemplo",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Pago único · No se renueva. 5,99 € es un importe de ejemplo; el precio real lo marca Google Play.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (staticPro) {
+                            Text(
+                                text = "Próximamente",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "La compra de FinAI Pro aún no está disponible. Estas son las funciones que incluirá.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text(
+                                text = price ?: "Precio de Google Play",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Pago único · No se renueva.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
@@ -243,7 +259,7 @@ fun PremiumScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                uiState.purchaseError?.let { err ->
+                if (!staticPro) uiState.purchaseError?.let { err ->
                     Text(
                         text = err,
                         style = MaterialTheme.typography.bodySmall,
@@ -251,7 +267,7 @@ fun PremiumScreen(
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
                 }
-                uiState.billingNotice?.let { notice ->
+                if (!staticPro) uiState.billingNotice?.let { notice ->
                     Text(
                         text = notice,
                         style = MaterialTheme.typography.bodySmall,
@@ -260,60 +276,62 @@ fun PremiumScreen(
                     )
                 }
 
+                if (!staticPro) {
                 Button(
-                    onClick = {
-                        // Con STATIC_PRO_FLOW activo (Fase A) no hay ningún camino a Play Billing.
-                        val accountMode = proAccountModeFor(ProFlowAction.PURCHASE)
-                        when (proPurchaseDecision(
-                            accountRequired = accountMode != null,
-                            hasProduct = uiState.productDetails != null
-                        )) {
-                            ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
-                            ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
-                            ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
-                                viewModel.purchasePremium(activity)
+                        onClick = {
+                            // Con STATIC_PRO_FLOW activo (Fase A) no hay ningún camino a Play Billing.
+                            val accountMode = proAccountModeFor(ProFlowAction.PURCHASE)
+                            when (proPurchaseDecision(
+                                accountRequired = accountMode != null,
+                                hasProduct = uiState.productDetails != null
+                            )) {
+                                ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
+                                ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
+                                ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
+                                    viewModel.purchasePremium(activity)
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 64.dp)
-                        .minimumInteractiveComponentSize(),
-                    enabled = !uiState.isBillingConnecting && !uiState.hasPendingPurchase
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        when {
-                            uiState.hasPendingPurchase -> "Compra pendiente de confirmación."
-                            uiState.isBillingConnecting -> "Procesando compra…"
-                            price == null -> "Comprar Pro · vista previa"
-                            else -> "Comprar Pro"
-                        }
-                    )
-                }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .minimumInteractiveComponentSize(),
+                        enabled = !uiState.isBillingConnecting && !uiState.hasPendingPurchase
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            when {
+                                uiState.hasPendingPurchase -> "Compra pendiente de confirmación."
+                                uiState.isBillingConnecting -> "Procesando compra…"
+                                price == null -> "Comprar Pro · vista previa"
+                                else -> "Comprar Pro"
+                            }
+                        )
+                    }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                TextButton(
-                    onClick = {
-                        if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
-                            previewState = ProPurchaseState.RESTORE_NOT_FOUND
-                        } else if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
-                            showAccountFor = ProFlowAction.RESTORE
-                        } else {
-                            viewModel.refreshBilling()
-                        }
-                    },
-                    enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .minimumInteractiveComponentSize()
-                ) {
-                    Text("Restaurar compra")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
+                                previewState = ProPurchaseState.RESTORE_NOT_FOUND
+                            } else if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
+                                showAccountFor = ProFlowAction.RESTORE
+                            } else {
+                                viewModel.refreshBilling()
+                            }
+                        },
+                        enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .minimumInteractiveComponentSize()
+                    ) {
+                        Text("Restaurar compra")
+                    }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
-                ProStatesPreview(
+                if (uiState.isDebug) ProStatesPreview(
                     onPick = { previewState = it },
                     onShowLegacyBanner = {
                         showLegacyPreview = true

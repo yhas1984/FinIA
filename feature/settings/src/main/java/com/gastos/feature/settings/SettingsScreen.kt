@@ -85,6 +85,7 @@ fun SettingsScreen(
     }
 
     var showApiKeyDialog by rememberSaveable { mutableStateOf(false) }
+    var geminiBillingConsent by rememberSaveable { mutableStateOf(false) }
     var apiGuideStep by remember { mutableIntStateOf(0) }
     var apiKeyInput by remember { mutableStateOf(uiState.settings.geminiApiKey) }
     var showDeleteApiKeyConfirmation by remember { mutableStateOf(false) }
@@ -136,8 +137,8 @@ fun SettingsScreen(
                     HorizontalDivider()
                     EssentialRow(stringResource(R.string.settings_premium_title), if (uiState.isPremium) stringResource(R.string.settings_premium_enabled) else stringResource(R.string.settings_premium_pitch), Icons.Outlined.StarBorder, onNavigateToPremium)
                     EssentialRow(
-                        "Eliminar cuenta",
-                        "Solo si creas cuenta podrás borrarla. La compra de Play se conserva.",
+                        "Cuenta · próximamente",
+                        "Solo si creas cuenta podrás borrarla; llegará en Fase B. La compra de Play se conserva.",
                         Icons.Outlined.DeleteForever,
                         { showDeleteAccount = true }
                     )
@@ -210,6 +211,7 @@ fun SettingsScreen(
                         apiKeyInput = uiState.settings.geminiApiKey
                         viewModel.resetApiKeyValidation()
                         apiGuideStep = if (uiState.settings.geminiApiKey.isBlank()) 0 else 2
+                        geminiBillingConsent = false
                         showApiKeyDialog = true
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -222,6 +224,27 @@ fun SettingsScreen(
                     )
                 }
 
+                if (uiState.settings.geminiApiKey.isNotEmpty() && !uiState.settings.geminiConsentV1) {
+                    Button(
+                        onClick = {
+                            apiKeyInput = uiState.settings.geminiApiKey
+                            apiGuideStep = 2
+                            geminiBillingConsent = false
+                            showApiKeyDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    ) {
+                        Text(stringResource(R.string.gemini_consent_activate))
+                    }
+                }
+                if (uiState.settings.geminiConsentV1) {
+                    TextButton(
+                        onClick = { viewModel.withdrawGeminiConsent() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.gemini_consent_withdraw), color = MaterialTheme.colorScheme.error)
+                    }
+                }
                 if (uiState.settings.geminiApiKey.isNotEmpty()) {
                     TextButton(
                         onClick = { showDeleteApiKeyConfirmation = true },
@@ -670,9 +693,29 @@ fun SettingsScreen(
                         }
                         2 -> {
                             Text(stringResource(R.string.gemini_guide_paste))
+                            Text(
+                                stringResource(R.string.gemini_consent_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it; viewModel.resetApiKeyValidation() },
                                 label = { Text(stringResource(R.string.settings_api_key_label)) }, singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = geminiBillingConsent,
+                                    onCheckedChange = { geminiBillingConsent = it }
+                                )
+                                Text(
+                                    stringResource(R.string.gemini_billing_consent),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                     apiKeyDialogError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -723,10 +766,23 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !uiState.isApiKeyValidating,
-                    onClick = { if (apiGuideStep < 2) apiGuideStep++ else viewModel.updateGeminiApiKey(apiKeyInput) }
+                    enabled = !uiState.isApiKeyValidating &&
+                        (apiGuideStep < 2 || canSaveGeminiKey(apiKeyInput, geminiBillingConsent)),
+                    onClick = {
+                        when {
+                            apiGuideStep < 2 -> apiGuideStep++
+                            canSaveGeminiKey(apiKeyInput, geminiBillingConsent) ->
+                                viewModel.activateGeminiKey(apiKeyInput)
+                        }
+                    }
                 ) {
-                    Text(if (apiGuideStep < 2) stringResource(R.string.gemini_guide_next) else if (uiState.isApiKeyValidating) stringResource(R.string.settings_api_key_validating_short) else stringResource(R.string.gemini_guide_validate))
+                    Text(
+                        when {
+                            apiGuideStep < 2 -> stringResource(R.string.gemini_guide_next)
+                            uiState.isApiKeyValidating -> stringResource(R.string.settings_api_key_validating_short)
+                            else -> stringResource(R.string.gemini_consent_activate)
+                        }
+                    )
                 }
             },
             dismissButton = {
@@ -735,7 +791,10 @@ fun SettingsScreen(
                     apiKeyDialogError = null
                     viewModel.resetApiKeyValidation()
                 }) {
-                    Text(stringResource(R.string.cancel))
+                    Text(
+                        if (apiGuideStep >= 2) stringResource(R.string.gemini_consent_manual)
+                        else stringResource(R.string.cancel)
+                    )
                 }
             }
         )

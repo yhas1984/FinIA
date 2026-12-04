@@ -436,17 +436,17 @@ private fun HomeProCard(onOpenPro: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "FINAI PRO · PAGO ÚNICO",
+                "FINAI PRO · PRÓXIMAMENTE",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                "Cierra el trimestre para tu gestoría",
+                "Lo que incluirá Pro",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                "5,99 € · ejemplo. CSV, libro con NIF y copias en Drive. El registro manual y el PDF siguen gratis.",
+                "CSV, libro con NIF y copias en Drive. El registro manual y el PDF siguen gratis.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -456,7 +456,7 @@ private fun HomeProCard(onOpenPro: () -> Unit) {
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
                     .minimumInteractiveComponentSize()
-            ) { Text("Ver Pro") }
+            ) { Text("Ver detalles") }
         }
     }
 }
