@@ -88,6 +88,7 @@ fun DashboardScreen(
     val listState = rememberLazyListState()
     // A 200 % el FAB del asistente crece y tapaba el final del contenido: damos más aire.
     val largeFontScale = LocalDensity.current.fontScale > 1.5f
+    val fabClearance = fabClearanceDp(LocalDensity.current.fontScale)
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
@@ -149,6 +150,9 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                // A 200 % el FAB tapaba el texto que quedaba al final del viewport: reservamos
+                // una banda inferior real para que el contenido nunca se dibuje debajo.
+                .padding(bottom = fabClearance.dp)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -410,6 +414,13 @@ fun DashboardScreen(
         )
     }
 }
+
+/**
+ * Banda inferior reservada al FAB del asistente. Con fuentes grandes el texto de los widgets
+ * quedaba debajo del botón; esta franja mantiene el contenido siempre por encima. A 100 % no
+ * cambia el diseño.
+ */
+internal fun fabClearanceDp(fontScale: Float): Float = if (fontScale > 1.5f) 96f else 0f
 
 /** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
 @Composable
