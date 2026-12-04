@@ -92,7 +92,7 @@
     <string name="settings_premium_title">FinAI Pro</string>
     <string name="settings_premium_chip">Pro</string>
     <string name="settings_premium_enabled">Funciones premium activadas ✓</string>
-    <string name="settings_premium_pitch">Próximamente: libro con NIF en Sheets, copia en Drive y chat con memoria.</string>
+    <string name="settings_premium_pitch">Próximamente: libro con NIF y copia en Drive.</string>
     <string name="settings_floating_buttons_title">Botones flotantes</string>
     <string name="settings_data_title">Datos</string>
     <string name="settings_debug_title">Debug</string>

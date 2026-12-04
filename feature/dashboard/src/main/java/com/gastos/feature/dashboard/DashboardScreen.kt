@@ -791,9 +791,27 @@ fun CashflowCard(totalGastos: String, totalIngresos: String) {
         Column(modifier = Modifier.padding(16.dp)) {
             val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
             if (largeFont) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AutoSizeMonetaryText(text = totalGastos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
-                    AutoSizeMonetaryText(text = totalIngresos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                // A 200 % se apilan etiqueta + importe para no perder el significado
+                // que antes solo daba el color (regresión de la ronda anterior).
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.expenses),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        AutoSizeMonetaryText(text = totalGastos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.income),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        AutoSizeMonetaryText(text = totalIngresos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                    }
                 }
             } else Row(
                 modifier = Modifier.fillMaxWidth(),

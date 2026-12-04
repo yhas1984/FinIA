@@ -326,17 +326,21 @@ fun PremiumScreen(
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 if (staticPro) {
+                    // Nota antes del CTA para que se lea incluso a 200 % sin depender del scroll.
+                    Text(
+                        PRO_WAITLIST_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Button(
                         onClick = { showWaitlist = true },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                    ) { Text("Avísame cuando esté") }
-                    Text(
-                        "Lista de espera local: el correo se guarda solo en este móvil hasta Fase B; no se envía a ningún servidor.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                            .heightIn(min = 56.dp)
+                            .minimumInteractiveComponentSize()
+                    ) { Text(PRO_WAITLIST_CTA) }
                 }
             }
 
@@ -359,10 +363,10 @@ fun PremiumScreen(
         var waitlistSaved by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showWaitlist = false },
-            title = { Text("Avísame cuando esté") },
+            title = { Text(PRO_WAITLIST_CTA) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Déjanos un correo para avisarte cuando Pro esté disponible. Es una lista de espera local, sin servidor.")
+                    Text(PRO_WAITLIST_DIALOG_HELP)
                     OutlinedTextField(
                         value = waitlistEmail,
                         onValueChange = { waitlistEmail = it },
@@ -372,7 +376,7 @@ fun PremiumScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     )
                     if (waitlistSaved) {
-                        Text("Guardado en este móvil hasta Fase B.", color = MaterialTheme.colorScheme.primary)
+                        Text(PRO_WAITLIST_SAVED, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             },
@@ -477,14 +481,15 @@ private fun ProIncludedFeatureRow(text: String) {
             .fillMaxWidth()
             .heightIn(min = 36.dp)
             .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        // A 200 % el texto ocupa varias líneas: el check se alinea con la primera, no con el centro.
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
             imageVector = Icons.Default.Check,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.padding(top = 2.dp).size(20.dp)
         )
         Text(text = text, style = MaterialTheme.typography.bodyMedium)
     }

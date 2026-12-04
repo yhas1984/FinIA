@@ -8,6 +8,15 @@ import com.gastos.domain.onboarding.OnboardingConfig
  */
 enum class ProAccountMode { REGISTER, LOGIN, LINK }
 
+// Lista de espera local de Fase A: se guarda en DataStore, sin red ni aviso real.
+const val PRO_WAITLIST_CTA = "Guardar interés"
+const val PRO_WAITLIST_NOTE =
+    "Lista de espera local: tu correo se guarda solo en este móvil y no se envía. " +
+        "No habrá aviso real hasta la Fase B."
+const val PRO_WAITLIST_DIALOG_HELP =
+    "Déjanos un correo para la Fase B. Se guarda solo en este móvil; no se envía a ningún servidor."
+const val PRO_WAITLIST_SAVED = "Guardado en este móvil hasta la Fase B."
+
 enum class ProFlowAction { PURCHASE, RESTORE, LINK }
 
 enum class ProPurchaseState {

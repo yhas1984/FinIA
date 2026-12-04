@@ -2,9 +2,12 @@ package com.gastos.feature.invoices
 
 import com.gastos.common.LocalizedNumbers
 import com.gastos.common.SaveState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -18,6 +21,7 @@ import com.gastos.common.design.EssentialSection
 import com.gastos.common.design.*
 import com.gastos.common.ManualField
 import com.gastos.common.ManualSection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import com.gastos.common.design.EssentialHeader
@@ -35,6 +39,47 @@ import com.gastos.extension.toDatePickerUtcMillis
 import com.gastos.feature.invoices.R
 import java.text.SimpleDateFormat
 import java.util.*
+
+/**
+ * Selector Factura/Ticket para fuente grande (200 %). Mantiene el estado visible
+ * con relleno, borde y check (no solo color) y expone semántica de radio button.
+ */
+@Composable
+private fun EntryKindChoice(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -154,16 +199,18 @@ fun EditInvoiceScreen(
             // 1. Tipo documental: Factura recibida / Ticket. A 200 % se apila para no solapar.
             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, locale) },
+                    EntryKindChoice(
+                        label = "Factura recibida",
+                        selected = form.entryKind == ExpenseEntryKind.FACTURA_RECIBIDA,
                         enabled = !uiState.isSaving,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    ) { Text("Factura recibida") }
-                    OutlinedButton(
-                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) },
+                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, locale) }
+                    )
+                    EntryKindChoice(
+                        label = "Ticket",
+                        selected = form.entryKind == ExpenseEntryKind.TICKET,
                         enabled = !uiState.isSaving,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                    ) { Text("Ticket") }
+                        onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) }
+                    )
                 }
             } else {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -468,7 +515,8 @@ fun EditInvoiceScreen(
                 }
             }
             uiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Spacer(Modifier.height(16.dp))
+            // Aire inferior real: a 200 % la barra fija de guardar no debe tocar el último campo.
+            Spacer(Modifier.height(32.dp))
         }
     }
 
