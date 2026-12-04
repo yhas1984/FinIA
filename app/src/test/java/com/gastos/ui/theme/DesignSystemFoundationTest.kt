@@ -14,9 +14,9 @@ class DesignSystemFoundationTest {
         val type = File(root, "Type.kt").readText()
         assertFalse(type.contains("FontFamily.Default"))
         assertTrue(type.contains("R.font.space_grotesk_semibold"))
-        assertTrue(type.contains("R.font.manrope_400"))
-        assertTrue(type.contains("R.font.manrope_700"))
-        assertTrue(type.contains("fontFeatureSettings = TabularFigures"))
+        assertTrue(type.contains("R.font.manrope_regular"))
+        assertTrue(type.contains("R.font.manrope_bold"))
+        assertTrue(type.contains("fontFeatureSettings = TNUM"))
     }
 
     @Test
@@ -43,5 +43,16 @@ class DesignSystemFoundationTest {
         assertTrue(theme.contains("else -> isSystemInDarkTheme()"))
         assertTrue(theme.contains("FinBackgroundDark"))
         assertTrue(theme.contains("FinBackgroundLight"))
+    }
+
+    @Test
+    fun `reform gate keeps the current theme outside spain`() {
+        val theme = File(root, "Theme.kt").readText()
+        assertTrue(theme.contains("reformEnabled && useDark -> ReformDarkColorScheme"))
+        assertTrue(theme.contains("else -> LegacyLightColorScheme"))
+        assertTrue(theme.contains("if (reformEnabled) Typography else LegacyTypography"))
+        val legacy = File(root, "LegacyTheme.kt").readText()
+        assertTrue(legacy.contains("FontFamily.Default"))
+        assertTrue(legacy.contains("LegacyLightColorScheme"))
     }
 }

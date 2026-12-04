@@ -15,10 +15,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.gastos.common.design.EssentialLayout
 
-private val DarkColorScheme = darkColorScheme(
+internal val ReformDarkColorScheme = darkColorScheme(
     primary = FinPrimaryDark, onPrimary = FinOnPrimaryDark,
     primaryContainer = FinPrimaryContainerDark, onPrimaryContainer = FinOnPrimaryContainerDark,
     secondary = FinIncomeDark, onSecondary = FinOnIncomeDark,
+    // Tonal buttons/segments usan el violeta de marca; el verde de ingreso vive en
+    // FinIncomeContainer* para chips de éxito (Fase 1).
     secondaryContainer = FinPrimaryContainerDark, onSecondaryContainer = FinOnPrimaryContainerDark,
     tertiary = FinExpenseDark, onTertiary = FinOnExpenseDark,
     tertiaryContainer = FinExpenseContainerDark, onTertiaryContainer = FinOnExpenseContainerDark,
@@ -29,11 +31,13 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainer = FinSurfaceDark, surfaceContainerHigh = FinSurfaceVariantDark,
     surfaceContainerHighest = FinSurfaceVariantDark,
     outline = FinOutlineDark, outlineVariant = FinOutlineVariantDark,
+    inverseSurface = FinInverseSurfaceDark, inverseOnSurface = FinInverseOnSurfaceDark,
+    inversePrimary = FinInversePrimaryDark,
     error = FinExpenseDark, onError = FinOnExpenseDark,
     errorContainer = FinExpenseContainerDark, onErrorContainer = FinOnExpenseContainerDark
 )
 
-private val LightColorScheme = lightColorScheme(
+internal val ReformLightColorScheme = lightColorScheme(
     primary = FinPrimaryLight, onPrimary = FinOnPrimaryLight,
     primaryContainer = FinPrimaryContainerLight, onPrimaryContainer = FinOnPrimaryContainerLight,
     secondary = FinIncomeLight, onSecondary = FinOnIncomeLight,
@@ -47,6 +51,8 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainer = FinSurfaceLight, surfaceContainerHigh = FinSurfaceVariantLight,
     surfaceContainerHighest = FinSurfaceLight,
     outline = FinOutlineLight, outlineVariant = FinOutlineVariantLight,
+    inverseSurface = FinInverseSurfaceLight, inverseOnSurface = FinInverseOnSurfaceLight,
+    inversePrimary = FinInversePrimaryLight,
     error = FinExpenseLight, onError = FinOnExpenseLight,
     errorContainer = FinExpenseContainerLight, onErrorContainer = FinOnExpenseContainerLight
 )
@@ -54,6 +60,7 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun GastosEIngresosTheme(
     darkMode: String = "system",
+    reformEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val useDark = when (darkMode) {
@@ -62,7 +69,12 @@ fun GastosEIngresosTheme(
         else -> isSystemInDarkTheme()
     }
 
-    val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
+    val colorScheme = when {
+        reformEnabled && useDark -> ReformDarkColorScheme
+        reformEnabled -> ReformLightColorScheme
+        useDark -> LegacyDarkColorScheme
+        else -> LegacyLightColorScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -82,7 +94,7 @@ fun GastosEIngresosTheme(
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
+        typography = if (reformEnabled) Typography else LegacyTypography,
         shapes = androidx.compose.material3.Shapes(
             small = EssentialLayout.fieldShape,
             medium = EssentialLayout.cardShape,

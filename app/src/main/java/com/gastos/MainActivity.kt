@@ -56,6 +56,11 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** QA: `adb shell am start ... --ez force_reform true|false` (solo debug). */
+        const val EXTRA_FORCE_REFORM = "force_reform"
+    }
+
     @Inject lateinit var installAttributionStore: InstallAttributionStore
     @Inject lateinit var installReferrerGateway: InstallReferrerGateway
     @Inject lateinit var inAppReviewTracker: InAppReviewTracker
@@ -84,6 +89,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         receiveDocument(intent)
+        if (applyReformOverride(intent)) recreate()
+    }
+
+    private fun applyReformOverride(intent: android.content.Intent?): Boolean {
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable || intent?.hasExtra(EXTRA_FORCE_REFORM) != true) return false
+        val value = intent.getBooleanExtra(EXTRA_FORCE_REFORM, false)
+        if (com.gastos.domain.reform.ReformGate.debugOverride == value) return false
+        com.gastos.domain.reform.ReformGate.debugOverride = value
+        return true
     }
     override fun onSaveInstanceState(outState: Bundle) {
         importedDocument?.let { outState.putString("pending_document", it.toString()) }
@@ -137,6 +152,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyReformOverride(intent)
         lifecycleScope.launch {
             runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
         }
@@ -169,7 +185,15 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            GastosEIngresosTheme(darkMode = uiState.settings.darkMode) {
+            // Reforma 2.0 solo en España; fuera de ES se queda el tema y el código actuales.
+            val reformEnabled = remember(
+                uiState.settings.defaultCountry,
+                uiState.settings.defaultCountryChosen
+            ) { ReformGateAndroid.isReformEnabled(this@MainActivity, uiState.settings) }
+            GastosEIngresosTheme(
+                darkMode = uiState.settings.darkMode,
+                reformEnabled = reformEnabled
+            ) {
                 FinAIApp(
                     importedDocument = importedDocument,
                     onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },
