@@ -87,16 +87,49 @@ class SheetsWorkbookPlanTest {
         val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
             .toMutableList().apply { add("Importe") }
         val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
-        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 40))
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 40),
+            preferFiscalAliases = true)
         assertEquals(2, plan.columns[2])
         assertTrue(plan.finish().mapNotNull { it.updateCells }
             .none { it.start.rowIndex == 0 && it.start.columnIndex == headers.lastIndex })
     }
 
+    @Test fun `generic plan keeps the managed Importe when personal fiscal columns exist`() {
+        val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
+            .toMutableList().apply { addAll(listOf("Base imponible", "IVA %", "Importe cobrado")) }
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 40))
+        assertEquals(2, plan.columns[2])
+        val touched = plan.finish().mapNotNull { it.updateCells }.filter { it.start.rowIndex == 0 }
+            .map { it.start.columnIndex }
+        assertTrue(touched.none { it >= headers.size - 3 })
+    }
+
+    @Test fun `downgrade prefers the fiscal total over a personal old alias`() {
+        val headers = SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            .toMutableList().apply { add("Total antes de retención") }
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[0]
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Recibidas", listOf(headers), columnCount = 40),
+            preferFiscalAliases = true)
+        assertEquals(10, plan.columns[10])
+        assertTrue(plan.finish().mapNotNull { it.updateCells }
+            .none { it.start.rowIndex == 0 && it.start.columnIndex == headers.lastIndex })
+    }
+
+    @Test fun `downgrade reuses the fiscal Importe in an expense sheet`() {
+        val headers = SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[0]
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Recibidas", listOf(headers), columnCount = 40),
+            preferFiscalAliases = true)
+        assertEquals(10, plan.columns[10])
+        assertEquals(generic.headers.size, plan.columns.size)
+    }
+
     @Test fun `ES to GENERIC to ES round trip does not duplicate headers`() {
         val fiscal = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)[1]
         val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
-        val first = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(fiscal.headers), columnCount = 40))
+        val first = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(fiscal.headers), columnCount = 40),
+            preferFiscalAliases = true)
         assertEquals(2, first.columns[2])
         val afterGeneric = fiscal.headers.toMutableList()
         first.finish().mapNotNull { it.updateCells }.filter { it.start.rowIndex == 0 }.forEach { update ->

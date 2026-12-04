@@ -230,6 +230,34 @@ class SheetsFiscalProfileTest {
         }
     }
 
+    @Test fun `exempt and zero rated income do not infer VAT from evidence`() {
+        val evidence = DocumentEvidence(ScannedDocument(taxBase = 1_000.0, vatAmount = 210.0))
+        for (treatment in listOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) {
+            val sample = income.copy(vatTreatment = treatment, taxes = emptyList(), ivaPercent = null, evidence = evidence)
+            val row = SheetsSchema.incomeRow(sample, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            assertEquals(0.0, row[29])
+            assertEquals(0.0, row[30])
+            val components = VatSummaryCalculator.incomeComponents(sample)
+            if (treatment == TaxTreatment.ZERO_RATED) {
+                assertEquals(java.math.BigDecimal.ZERO, components.taxable.single().rate)
+            } else {
+                assertTrue(components.taxable.isEmpty())
+                assertTrue(components.hasExempt)
+            }
+        }
+    }
+
+    @Test fun `income without evidence leaves base and quota blank in the book`() {
+        val noEvidence = income.copy(taxes = emptyList(), evidence = null, ivaPercent = 21.0,
+            vatTreatment = TaxTreatment.TAXABLE)
+        val row = SheetsSchema.incomeRow(noEvidence, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals("", row[28])
+        assertEquals(21.0, row[29])
+        assertEquals("", row[30])
+        // The app summary may estimate from monto; the book follows the spec and does not invent a base.
+        assertTrue(VatSummaryCalculator.incomeComponents(noEvidence).taxable.isNotEmpty())
+    }
+
     @Test fun `profile switch requires filter and appearance refresh`() {
         val changed = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION, SheetsFiscalProfile.GENERIC,
             SheetsFiscalProfile.ES_AUTONOMO)

@@ -17,12 +17,13 @@ internal data class SheetFormula(val value: String)
 internal data class ManagedSheet(val title: String, val headers: List<Any>, val keyIndex: Int,
     val dateColumns: Set<Int> = emptySet(), val rateColumns: Set<Int> = emptySet(), val numberColumns: Set<Int> = emptySet(), val percentColumns: Set<Int> = emptySet(),
     val key: String = "", val datePattern: String = "yyyy-mm-dd", val legacyHeaderSets: List<List<Any>> = emptyList(),
-    val strictAliasMatch: Boolean = false, val fiscalMarkers: Set<String> = emptySet())
+    val strictAliasMatch: Boolean = false, val fiscalCanonicalHeaders: Map<String, String> = emptyMap())
 internal data class SheetSnapshot(val id: Int, val title: String, val rows: List<List<Any>>, val rowCount: Int = 1000, val columnCount: Int = 26)
 internal data class ManagedRecord(val values: List<Any>, val legacyKey: Long? = null, val legacyChecks: Map<Int, Any> = emptyMap())
 
 /** Pure request planner. Only FinAI cells change; personal cells never move with a deleted row. */
-internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: SheetSnapshot) {
+internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: SheetSnapshot,
+    private val preferFiscalAliases: Boolean = false) {
     val requests: MutableList<Request> = mutableListOf()
     private val headers: List<String> = snapshot.rows.firstOrNull().orEmpty().map { it.toString() }
     val columns: List<Int>
@@ -37,14 +38,17 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
             val aliases: Set<String> = SheetsSchema.columnAliases(canonical)
             val exact: List<Int> = headers.indices.filter { headers[it] == canonical }
             val aliasMatches: List<Int> = headers.indices.filter { headers[it] in aliases }
-            val aliasOnly: List<Int> = aliasMatches.filter { it !in exact }
-            val looksFiscal = definition.fiscalMarkers.count { it in headers } >= 2
-            // Generic definitions prefer the exact header, unless the sheet already looks fiscal:
-            // then a personal "Importe" must not win over the managed "Importe cobrado". Fiscal
-            // definitions are always strict: canonical + legacy alias in one row is ambiguous.
+            val fiscalCanonical = definition.fiscalCanonicalHeaders[canonical]
+            val fiscalCanonicalMatches: List<Int> = if (fiscalCanonical != null) {
+                headers.indices.filter { headers[it] == fiscalCanonical }
+            } else emptyList()
+            check(fiscalCanonicalMatches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
+            // The service passes the previous profile. Only a downgrade from ES prefers the
+            // fiscal canonical header over a personal generic-named one; otherwise the exact
+            // generic header wins and does not adopt a personal fiscal-named column.
             val matches: List<Int> = when {
                 definition.strictAliasMatch -> aliasMatches
-                looksFiscal && exact.isNotEmpty() && aliasOnly.isNotEmpty() -> aliasOnly
+                preferFiscalAliases && fiscalCanonicalMatches.isNotEmpty() -> fiscalCanonicalMatches
                 else -> exact.ifEmpty { aliasMatches }
             }
             check(matches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }

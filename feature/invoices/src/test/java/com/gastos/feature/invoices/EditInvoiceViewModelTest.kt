@@ -253,6 +253,7 @@ class EditInvoiceViewModelTest {
         val vm = EditInvoiceViewModel(mockContext(), repo, products, sync)
         vm.updateProveedor("Acme")
         vm.updateTotal("12,50")
+        vm.updateIvaPercent("")
         vm.saveInvoice(java.util.Locale.forLanguageTag("es-ES"))
         vm.saveInvoice()
         advanceUntilIdle()

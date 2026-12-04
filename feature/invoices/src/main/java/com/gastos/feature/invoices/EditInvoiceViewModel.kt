@@ -712,8 +712,7 @@ class EditInvoiceViewModel @Inject constructor(
                 ?: parsedTaxes
             val nonTaxable = form.vatTreatment in setOf(TaxTreatment.EXEMPT.name, TaxTreatment.OUT_OF_SCOPE.name)
             val unknownWithoutData = form.vatTreatment == TaxTreatment.UNKNOWN.name && form.taxes.isEmpty() &&
-                (LocalizedNumbers.parse(form.ivaPercent, locale) ?: 0.0) == 0.0 &&
-                enteredBase == null && enteredCuota == null
+                form.ivaPercent.isBlank() && enteredBase == null && enteredCuota == null
             val vatDisabled = (!form.vatEnabled && form.taxes.isEmpty() && !nonTaxable) || unknownWithoutData
             val effectiveBase = if (vatDisabled) null else fiscal.baseImponible
             val effectiveVatAmount = if (vatDisabled) null else if (nonTaxable) 0.0 else fiscal.ivaAmount

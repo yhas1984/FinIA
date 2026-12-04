@@ -327,8 +327,10 @@ internal object SheetsSchema {
         // quota are kept; only genuinely absent values stay blank. The new fiscal text columns do
         // stay unknown.
         val base = invoice.baseImponible ?: chargeBase(invoice.taxes)
-        val quota = invoice.cuotaIva ?: chargeAmount(invoice.taxes)
-            ?: if (treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) 0.0 else null
+        val quota = when {
+            treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED) -> 0.0
+            else -> invoice.cuotaIva ?: chargeAmount(invoice.taxes)
+        }
         val charges = chargeRates(invoice.taxes)
         val rate: Any? = when (treatment) {
             TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED -> 0.0
@@ -400,8 +402,10 @@ internal object SheetsSchema {
         val treatment = effectiveTreatment(income.vatTreatment, income.taxes)
         // As in expenses: UNKNOWN keeps whatever base/rate/quota the app already has.
         val base = chargeBase(income.taxes) ?: income.evidence?.document?.taxBase
-        val quota = chargeAmount(income.taxes) ?: income.evidence?.document?.vatAmount
-            ?: if (treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) 0.0 else null
+        val quota = when {
+            treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED) -> 0.0
+            else -> chargeAmount(income.taxes) ?: income.evidence?.document?.vatAmount
+        }
         val charges = chargeRates(income.taxes)
         val rate: Any? = when (treatment) {
             TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED -> 0.0

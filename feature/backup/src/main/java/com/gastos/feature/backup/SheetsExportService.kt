@@ -155,7 +155,7 @@ class SheetsExportService @Inject constructor(
             val profile = SheetsFiscalProfile.fromValue(fiscalProfile.fiscalProfile.value)
             val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
             val refresh = sheetsRefreshDecision(version, previousProfile, profile)
-            SheetsWorkbookEngine(sheets, id, conversion(locale), profile) { verifyWriter(drive, id) }.write(invoices, incomes, products,
+            SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile) { verifyWriter(drive, id) }.write(invoices, incomes, products,
                 full = true,
                 initializeFilters = refresh.initializeFilters,
                 initializeWorkbook = properties["finaiInitializing"] == "true")

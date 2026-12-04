@@ -10,12 +10,15 @@ import kotlinx.coroutines.runInterruptible
 internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: String,
     private val conversion: SheetsSchema.ConversionSnapshot,
     private val profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
+    private val previousProfile: SheetsFiscalProfile? = null,
     private val beforeCommit: suspend () -> Unit = {}) {
     private val descriptor: SheetsSchema.Descriptor = SheetsSchema.descriptor(conversion.locale)
     private val spanish: Boolean = conversion.locale == SheetsSchema.LocaleCode.ES
     private val taxTitle: String = if (spanish) "Impuestos" else "Taxes"
     private val personalTitle: String = if (spanish) "Análisis personal" else "Personal analysis"
     private val definitions = managedSheetDefinitions(conversion.locale, profile)
+    private val preferFiscalAliases = profile == SheetsFiscalProfile.GENERIC &&
+        previousProfile == SheetsFiscalProfile.ES_AUTONOMO
 
     suspend fun write(invoices: List<Invoice>, incomes: List<Income>, products: List<Product>, full: Boolean = false,
         initializeFilters: Boolean = false, deletions: Set<SheetsDocumentKey> = emptySet(), initializeWorkbook: Boolean = false) {
@@ -80,7 +83,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             val properties: SheetProperties = resolved.getValue(definition.key)
             val actualDefinition: ManagedSheet = if (definition.key.isBlank()) definition else definition.copy(title = properties.title)
             SheetsWorkbookPlan(actualDefinition, SheetSnapshot(properties.sheetId, properties.title, valuesById[properties.sheetId].orEmpty(),
-                properties.gridProperties.rowCount, properties.gridProperties.columnCount))
+                properties.gridProperties.rowCount, properties.gridProperties.columnCount), preferFiscalAliases)
         }
         val expensePlan: SheetsWorkbookPlan = plans[0]
         val incomePlan: SheetsWorkbookPlan = plans[1]

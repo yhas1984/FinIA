@@ -131,6 +131,53 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
+    fun `manual base and quota are kept when VAT percent is blank`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 12L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("121")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == 100.0 &&
+                    it.cuotaIva == 21.0 && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `explicit zero VAT with manual base and quota is kept`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 13L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateIvaPercent("0")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("0")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == 100.0 &&
+                    it.cuotaIva == 0.0 && it.ivaPercent == 0.0
+            })
+        }
+    }
+
+    @Test
     fun `personal profile defaults to Ticket without VAT and saves null VAT`() = runTest(dispatcher) {
         val repo = mockk<InvoiceRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())

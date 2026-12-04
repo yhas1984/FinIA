@@ -330,17 +330,21 @@ object VatSummaryCalculator {
         if (baseComponents.hasAmountWithoutRate || baseComponents.hasMissingAmount || baseComponents.hasExempt) {
             return baseComponents
         }
+        val exempt = income.vatTreatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
+        val zeroRated = income.vatTreatment == TaxTreatment.ZERO_RATED
         val taxable = if (baseComponents.taxable.isNotEmpty()) {
             baseComponents.taxable
         } else {
             val rate = income.ivaPercent
             val docBase = income.evidence?.document?.taxBase
             val docQuota = income.evidence?.document?.vatAmount
-            val inferredRate = if (docBase != null && docBase > 0.0 && docQuota != null) {
+            val inferredRate = if (!exempt && !zeroRated && docBase != null && docBase > 0.0 && docQuota != null) {
                 moneyOrRate(docQuota * 100.0 / docBase)
             } else null
             when {
                 inferredRate != null -> listOf(Component(inferredRate, money(docBase!!), money(docQuota!!)))
+                zeroRated -> listOf(Component(BigDecimal.ZERO, money(docBase ?: 0.0), money(0.0)))
+                exempt -> emptyList()
                 rate != null && docQuota != null -> {
                     val base = docBase ?: if (rate > 0.0) docQuota * 100.0 / rate else 0.0
                     listOf(Component(moneyOrRate(rate), money(base), money(docQuota)))
@@ -367,7 +371,8 @@ object VatSummaryCalculator {
                 it / (1.0 + (income.ivaPercent ?: 0.0) / 100.0)
             }
         )
-        return baseComponents.copy(taxable = taxable, withholding = withholding)
+        return baseComponents.copy(taxable = taxable, withholding = withholding,
+            hasExempt = baseComponents.hasExempt || exempt)
     }
 
     internal fun invoiceComponents(invoice: Invoice): DocComponents {
