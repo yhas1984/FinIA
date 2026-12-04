@@ -42,7 +42,9 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
             val fiscalCanonicalMatches: List<Int> = if (fiscalCanonical != null) {
                 headers.indices.filter { headers[it] == fiscalCanonical }
             } else emptyList()
-            check(fiscalCanonicalMatches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
+            if (preferFiscalAliases) {
+                check(fiscalCanonicalMatches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
+            }
             // The service passes the previous profile. Only a downgrade from ES prefers the
             // fiscal canonical header over a personal generic-named one; otherwise the exact
             // generic header wins and does not adopt a personal fiscal-named column.
