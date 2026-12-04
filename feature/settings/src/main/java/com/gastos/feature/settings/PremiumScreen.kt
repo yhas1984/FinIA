@@ -142,7 +142,7 @@ fun PremiumScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
-                ProIncludedFeatureRow("Fotos en Drive y copia automática")
+                ProIncludedFeatureRow("Fotos de facturas en Drive")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -225,7 +225,7 @@ fun PremiumScreen(
 
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
-                ProIncludedFeatureRow("Fotos en Drive y copia automática")
+                ProIncludedFeatureRow("Fotos de facturas en Drive")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
