@@ -717,7 +717,9 @@ class EditInvoiceViewModel @Inject constructor(
             val partialManual = unknownNoRate && ((enteredBase == null) != (enteredCuota == null))
             val orphanPositiveQuota = unknownNoRate && enteredCuota != null && enteredCuota > 0.0 &&
                 (enteredBase == null || enteredBase == 0.0)
-            val vatDisabled = (!form.vatEnabled && form.taxes.isEmpty() && !nonTaxable) || unknownWithoutData
+            val manualZeroPair = unknownNoRate && enteredBase == 0.0 && enteredCuota == 0.0
+            val vatDisabled = (!form.vatEnabled && form.taxes.isEmpty() && !nonTaxable) ||
+                unknownWithoutData || manualZeroPair
             val effectiveBase = if (vatDisabled || (partialManual && enteredBase == null)) null else fiscal.baseImponible
             val effectiveVatAmount = if (vatDisabled || orphanPositiveQuota || (partialManual && enteredCuota == null)) null
                 else if (nonTaxable) 0.0 else fiscal.ivaAmount

@@ -32,6 +32,10 @@ internal object SheetsRecoveryPlan {
         }
     }
 
+    fun buildResolvingProfile(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode,
+        profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC): Plan =
+        build(saved, current, locale, profile, preferFiscalAliases(saved, locale, profile))
+
     fun build(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode,
         profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
         preferFiscalAliases: Boolean = false): Plan {

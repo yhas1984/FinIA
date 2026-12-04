@@ -62,14 +62,27 @@ class SheetsWorkbookPlanTest {
         assertEquals(listOf(1, 2), totalPlan.columns)
     }
 
-    @Test fun `fiscal markers make the generic plan prefer the managed header without a flag`() {
-        val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
-            .toMutableList().apply { add("Importe") }
+    @Test fun `complete fiscal set does not override a managed generic exact header`() {
+        val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
+            .toMutableList().apply {
+                addAll(SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO).takeLast(5))
+                add("Importe cobrado")
+            }
         val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
-        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 40))
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 50))
         assertEquals(2, plan.columns[2])
         assertTrue(plan.finish().mapNotNull { it.updateCells }
             .none { it.start.rowIndex == 0 && it.start.columnIndex == headers.lastIndex })
+    }
+
+    @Test fun `generic plan with prefer and two exact managed headers is rejected`() {
+        val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
+            .toMutableList().apply { add("Importe") }
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
+        assertTrue(runCatching {
+            SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(headers), columnCount = 40),
+                preferFiscalAliases = true)
+        }.isFailure)
     }
 
     @Test fun `two aliases without a canonical header are rejected`() {

@@ -267,6 +267,24 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
+    fun `manual zero base and quota are not saved as a derived zero percent`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateBaseImponible("0")
+        vm.updateCuotaIva("0")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.saveState is com.gastos.common.SaveState.Error)
+        coVerify(exactly = 0) { repo.insertInvoice(any()) }
+    }
+
+    @Test
     fun `personal profile defaults to Ticket without VAT and saves null VAT`() = runTest(dispatcher) {
         val repo = mockk<InvoiceRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())

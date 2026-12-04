@@ -69,8 +69,8 @@ class SheetsRecoveryPlanTest {
         val prefer = SheetsRecoveryPlan.preferFiscalAliases(saved, SheetsSchema.LocaleCode.ES,
             SheetsFiscalProfile.GENERIC)
         assertTrue(prefer)
-        val plan = SheetsRecoveryPlan.build(saved, current, SheetsSchema.LocaleCode.ES,
-            SheetsFiscalProfile.GENERIC, preferFiscalAliases = prefer)
+        val plan = SheetsRecoveryPlan.buildResolvingProfile(saved, current, SheetsSchema.LocaleCode.ES,
+            SheetsFiscalProfile.GENERIC)
         assertEquals(4, plan.restoredRows)
         assertTrue(plan.requests.isNotEmpty())
         val personalIncome = current.sheets[1].data.single().rowData.first().getValues().size - 1

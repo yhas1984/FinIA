@@ -326,25 +326,31 @@ object VatSummaryCalculator {
     )
 
     internal fun incomeComponents(income: Income): DocComponents {
-        val baseComponents = componentsOf(income.taxes, null)
-        if (baseComponents.hasAmountWithoutRate || baseComponents.hasMissingAmount || baseComponents.hasExempt) {
-            return baseComponents
-        }
+        val fromTaxes = componentsOf(income.taxes, null)
         val exempt = income.vatTreatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
         val zeroRated = income.vatTreatment == TaxTreatment.ZERO_RATED
+        if (exempt || zeroRated) {
+            val base = income.evidence?.document?.taxBase
+            val taxable = if (zeroRated) {
+                listOf(Component(BigDecimal.ZERO, money(base ?: 0.0), money(0.0)))
+            } else emptyList()
+            return DocComponents(taxable, fromTaxes.withholding, hasAmountWithoutRate = false, hasExempt = exempt)
+        }
+        if (fromTaxes.hasAmountWithoutRate || fromTaxes.hasMissingAmount || fromTaxes.hasExempt) {
+            return fromTaxes
+        }
+        val baseComponents = fromTaxes
         val taxable = if (baseComponents.taxable.isNotEmpty()) {
             baseComponents.taxable
         } else {
             val rate = income.ivaPercent
             val docBase = income.evidence?.document?.taxBase
             val docQuota = income.evidence?.document?.vatAmount
-            val inferredRate = if (!exempt && !zeroRated && docBase != null && docBase > 0.0 && docQuota != null) {
+            val inferredRate = if (docBase != null && docBase > 0.0 && docQuota != null) {
                 moneyOrRate(docQuota * 100.0 / docBase)
             } else null
             when {
                 inferredRate != null -> listOf(Component(inferredRate, money(docBase!!), money(docQuota!!)))
-                zeroRated -> listOf(Component(BigDecimal.ZERO, money(docBase ?: 0.0), money(0.0)))
-                exempt -> emptyList()
                 rate != null && docQuota != null -> {
                     val base = docBase ?: if (rate > 0.0) docQuota * 100.0 / rate else 0.0
                     listOf(Component(moneyOrRate(rate), money(base), money(docQuota)))

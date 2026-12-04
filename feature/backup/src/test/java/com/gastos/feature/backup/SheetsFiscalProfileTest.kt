@@ -258,6 +258,23 @@ class SheetsFiscalProfileTest {
         assertTrue(VatSummaryCalculator.incomeComponents(noEvidence).taxable.isNotEmpty())
     }
 
+    @Test fun `exempt and zero income ignore taxable tax rows`() {
+        for (treatment in listOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) {
+            val sample = income.copy(vatTreatment = treatment, ivaPercent = 21.0,
+                taxes = listOf(DocumentTax("IVA", 21.0, 1_000.0, 210.0, TaxTreatment.TAXABLE, TaxEffect.CHARGE)))
+            val components = VatSummaryCalculator.incomeComponents(sample)
+            if (treatment == TaxTreatment.ZERO_RATED) {
+                assertEquals(java.math.BigDecimal.ZERO, components.taxable.single().rate)
+            } else {
+                assertTrue(components.taxable.isEmpty())
+                assertTrue(components.hasExempt)
+            }
+            val row = SheetsSchema.incomeRow(sample, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            assertEquals(0.0, row[29])
+            assertEquals(0.0, row[30])
+        }
+    }
+
     @Test fun `exempt and zero invoice summary match the sheet`() {
         for (treatment in listOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED)) {
             val sample = invoice.copy(vatTreatment = treatment, taxes = emptyList(), ivaPercent = null,
