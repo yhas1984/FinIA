@@ -1,0 +1,98 @@
+package com.gastos.feature.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProFlowTest {
+
+    @Test
+    fun `phase A account gate is inactive and pro actions keep working`() {
+        assertFalse(proAccountGateActive())
+        ProFlowAction.entries.forEach { action ->
+            assertNull(proAccountModeFor(action))
+        }
+    }
+
+    @Test
+    fun `purchase states have distinct honest copy`() {
+        val pending = proPurchaseCopy(ProPurchaseState.PENDING)
+        assertEquals("Compra pendiente", pending.title)
+        assertTrue(pending.message.contains("restaurar", ignoreCase = true))
+        assertEquals("Restaurar compra", pending.secondary)
+
+        val cancelled = proPurchaseCopy(ProPurchaseState.CANCELLED)
+        assertEquals("Compra cancelada", cancelled.title)
+        assertTrue(cancelled.message.contains("no se te ha cobrado", ignoreCase = true))
+
+        val rejected = proPurchaseCopy(ProPurchaseState.REJECTED)
+        assertEquals("Pago rechazado", rejected.title)
+        assertTrue(rejected.message.contains("método", ignoreCase = true))
+
+        val activating = proPurchaseCopy(ProPurchaseState.ACTIVATING)
+        assertTrue(activating.title.contains("activando", ignoreCase = true))
+        assertTrue(activating.message.contains("sin volver a cobrar", ignoreCase = true))
+
+        val activated = proPurchaseCopy(ProPurchaseState.ACTIVATED)
+        assertEquals("Empezar a usar Pro", activated.primary)
+
+        val restored = proPurchaseCopy(ProPurchaseState.RESTORE_SUCCESS)
+        assertEquals("Pro restaurado", restored.title)
+
+        val notFound = proPurchaseCopy(ProPurchaseState.RESTORE_NOT_FOUND)
+        assertEquals("No encontramos una compra", notFound.title)
+        assertEquals("Volver a Pro", notFound.primary)
+    }
+
+    @Test
+    fun `pro account copy covers register login and link without promising free use`() {
+        val register = proAccountCopy(ProAccountMode.REGISTER, ProFlowAction.PURCHASE)
+        assertEquals("Cuenta para guardar Pro", register.title)
+        assertTrue(register.subtitle.contains("Tus movimientos siguen"))
+        assertFalse(register.helper.contains("Continuar sin cuenta"))
+
+        val restoreLogin = proAccountCopy(ProAccountMode.LOGIN, ProFlowAction.RESTORE)
+        assertEquals("Entra para restaurar Pro", restoreLogin.title)
+        assertEquals("Entrar y restaurar", restoreLogin.cta)
+
+        val link = proAccountCopy(ProAccountMode.LINK, ProFlowAction.LINK)
+        assertEquals("Vincula tu cuenta para no perder Pro", link.title)
+        assertEquals("Entrar y vincular", link.cta)
+    }
+
+    @Test
+    fun `billing errors map to the right static state`() {
+        assertEquals(
+            ProPurchaseState.CANCELLED,
+            proPurchaseStateFromBilling("Compra cancelada.", hasPendingPurchase = false)
+        )
+        assertEquals(
+            ProPurchaseState.REJECTED,
+            proPurchaseStateFromBilling("Error en la compra (código 5).", hasPendingPurchase = false)
+        )
+        assertEquals(
+            ProPurchaseState.ACTIVATING,
+            proPurchaseStateFromBilling("No se pudo conectar con Google Play (código 6).", hasPendingPurchase = false)
+        )
+        assertEquals(
+            ProPurchaseState.ACTIVATING,
+            proPurchaseStateFromBilling("Sin conexión.", hasPendingPurchase = false)
+        )
+        assertEquals(
+            ProPurchaseState.PENDING,
+            proPurchaseStateFromBilling(null, hasPendingPurchase = true)
+        )
+        assertNull(proPurchaseStateFromBilling(null, hasPendingPurchase = false))
+    }
+
+    @Test
+    fun `delete copy separates account purchase and local data`() {
+        val copy = deleteAccountCopy()
+        assertTrue(copy.accountScope.contains("perfil", ignoreCase = true))
+        assertTrue(copy.purchaseScope.contains("se conserva", ignoreCase = true))
+        assertTrue(copy.localDataScope.contains("solo si marcas", ignoreCase = true))
+        assertEquals("Borrar también los datos de este móvil", copy.checkboxLabel)
+    }
+}

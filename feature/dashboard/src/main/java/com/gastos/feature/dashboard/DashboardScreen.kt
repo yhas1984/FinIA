@@ -60,7 +60,9 @@ fun DashboardScreen(
     onOpenMovement: (isExpense: Boolean, id: Long) -> Unit = { _, _ -> },
     onOpenReference: ((com.gastos.domain.model.MovementReference) -> Unit)? = null,
     customizationOnly: Boolean = false,
-    onNavigateBack: () -> Unit = {}
+    onNavigateBack: () -> Unit = {},
+    isPro: Boolean = false,
+    onOpenPro: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(customizationOnly) { if (customizationOnly) viewModel.setEditMode(true) }
@@ -279,6 +281,12 @@ fun DashboardScreen(
                 }
             }
 
+            if (!customizationOnly && !isPro && !uiState.isEditMode) {
+                item(key = "pro_card") {
+                    HomeProCard(onOpenPro = onOpenPro)
+                }
+            }
+
             item {
                 Spacer(modifier = Modifier.height(80.dp)) // Space for FAB
             }
@@ -397,6 +405,42 @@ fun DashboardScreen(
             },
             onDismiss = viewModel::clearSelectedDay
         )
+    }
+}
+
+/** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
+@Composable
+private fun HomeProCard(onOpenPro: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "FINAI PRO · PAGO ÚNICO",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                "Cierra el trimestre para tu gestoría",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "5,99 € · ejemplo. CSV, libro con NIF y Drive. El registro manual y el PDF siguen gratis.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = onOpenPro,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) { Text("Ver Pro") }
+        }
     }
 }
 

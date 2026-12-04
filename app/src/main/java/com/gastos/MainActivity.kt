@@ -516,7 +516,9 @@ fun FinAIApp(
                     onNavigateToBackup = {
                         navController.navigate(Routes.BACKUP) { launchSingleTop = true }
                     },
-                    onOpenReference = ::openMovement
+                    onOpenReference = ::openMovement,
+                    isPro = settingsState.isPremium,
+                    onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } }
                 )
             }
             composable(Screen.Invoices.route) {

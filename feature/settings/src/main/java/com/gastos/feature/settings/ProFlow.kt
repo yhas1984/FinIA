@@ -1,0 +1,168 @@
+package com.gastos.feature.settings
+
+import com.gastos.domain.onboarding.OnboardingConfig
+
+/**
+ * Copia y estados estáticos del flujo Pro v4.4 (Fase A). No hay auth ni compra real:
+ * toda la UI es navegable y los estados se pueden previsualizar.
+ */
+enum class ProAccountMode { REGISTER, LOGIN, LINK }
+
+enum class ProFlowAction { PURCHASE, RESTORE, LINK }
+
+enum class ProPurchaseState {
+    PENDING,
+    CANCELLED,
+    REJECTED,
+    ACTIVATING,
+    ACTIVATED,
+    RESTORE_SUCCESS,
+    RESTORE_NOT_FOUND
+}
+
+data class ProAccountCopy(
+    val title: String,
+    val subtitle: String,
+    val cta: String,
+    val helper: String
+)
+
+data class ProStateCopy(
+    val title: String,
+    val message: String,
+    val primary: String,
+    val secondary: String?
+)
+
+data class DeleteAccountCopy(
+    val title: String,
+    val accountScope: String,
+    val purchaseScope: String,
+    val localDataScope: String,
+    val confirmLabel: String,
+    val checkboxLabel: String
+)
+
+fun proAccountCopy(mode: ProAccountMode, action: ProFlowAction): ProAccountCopy = when (mode) {
+    ProAccountMode.REGISTER -> ProAccountCopy(
+        title = "Cuenta para guardar Pro",
+        subtitle = "La compra y el estado Pro se guardan en la nube para poder restaurarlos en otro móvil. " +
+            "Tus movimientos siguen en este móvil.",
+        cta = "Crear cuenta y continuar",
+        helper = "El uso gratuito no necesita cuenta. Solo Pro la pide para guardar y restaurar la compra."
+    )
+    ProAccountMode.LOGIN -> ProAccountCopy(
+        title = when (action) {
+            ProFlowAction.RESTORE -> "Entra para restaurar Pro"
+            ProFlowAction.LINK -> "Vincula tu cuenta para no perder Pro"
+            ProFlowAction.PURCHASE -> "Entra para guardar Pro"
+        },
+        subtitle = "Tu perfil y tu compra Pro, disponibles en otro móvil. Tus movimientos siguen aquí.",
+        cta = when (action) {
+            ProFlowAction.RESTORE -> "Entrar y restaurar"
+            ProFlowAction.LINK -> "Entrar y vincular"
+            ProFlowAction.PURCHASE -> "Entrar y continuar"
+        },
+        helper = "La cuenta aún no es operativa en Fase A; el formulario es una vista previa."
+    )
+    ProAccountMode.LINK -> ProAccountCopy(
+        title = "Vincula tu cuenta para no perder Pro",
+        subtitle = "Mantén tu compra Pro al cambiar de móvil. Tus datos locales están intactos y no se borran.",
+        cta = "Entrar y vincular",
+        helper = "Puedes seguir usando Pro sin vincular; este aviso no bloquea nada."
+    )
+}
+
+fun proPurchaseCopy(state: ProPurchaseState): ProStateCopy = when (state) {
+    ProPurchaseState.PENDING -> ProStateCopy(
+        title = "Compra pendiente",
+        message = "Google Play está confirmando el pago. Cuando se complete, Pro se activará solo. " +
+            "Puedes restaurar la compra si ya se cobró.",
+        primary = "Entendido · volver al Inicio",
+        secondary = "Restaurar compra"
+    )
+    ProPurchaseState.CANCELLED -> ProStateCopy(
+        title = "Compra cancelada",
+        message = "No se completó el pago y no se te ha cobrado nada. Puedes intentarlo de nuevo cuando quieras.",
+        primary = "Reintentar",
+        secondary = "Seguir sin Pro"
+    )
+    ProPurchaseState.REJECTED -> ProStateCopy(
+        title = "Pago rechazado",
+        message = "Google Play rechazó el pago; no se ha cobrado nada. Prueba otro método de pago.",
+        primary = "Cambiar método",
+        secondary = "Seguir sin Pro"
+    )
+    ProPurchaseState.ACTIVATING -> ProStateCopy(
+        title = "Pago recibido; activando Pro…",
+        message = "El cobro se completó. Estamos activando Pro; al reintentar quedará activo sin volver a cobrar.",
+        primary = "Reintentar activación",
+        secondary = "Volver al Inicio"
+    )
+    ProPurchaseState.ACTIVATED -> ProStateCopy(
+        title = "Pro activado",
+        message = "Ya puedes usar CSV, libro con NIF, Drive y el chat con más memoria con tu clave.",
+        primary = "Empezar a usar Pro",
+        secondary = null
+    )
+    ProPurchaseState.RESTORE_SUCCESS -> ProStateCopy(
+        title = "Pro restaurado",
+        message = "Encontramos tu compra y Pro vuelve a estar activo en este móvil.",
+        primary = "Empezar a usar Pro",
+        secondary = null
+    )
+    ProPurchaseState.RESTORE_NOT_FOUND -> ProStateCopy(
+        title = "No encontramos una compra",
+        message = "No hay una compra Pro asociada a esta cuenta. Puedes comprar Pro o volver al Inicio.",
+        primary = "Volver a Pro",
+        secondary = "Volver al Inicio"
+    )
+}
+
+/**
+ * Mapea el estado real de Play Billing (sin tocar BillingManager) a la hoja estática de v4.4.
+ * `purchaseError` llega de BillingManager.purchaseError; no distingue red de rechazo, así que
+ * se usa el texto que ya muestra la app.
+ */
+fun proPurchaseStateFromBilling(
+    purchaseError: String?,
+    hasPendingPurchase: Boolean
+): ProPurchaseState? {
+    val error = purchaseError?.lowercase().orEmpty()
+    return when {
+        error.contains("cancelada") -> ProPurchaseState.CANCELLED
+        error.contains("rechaz") || error.contains("error en la compra") -> ProPurchaseState.REJECTED
+        error.contains("conexión") || error.contains("conexion") ||
+            error.contains("red") || error.contains("no está listo") ||
+            error.contains("conectar con google play") -> ProPurchaseState.ACTIVATING
+        error.contains("no se pudo cargar") || error.contains("no se pudo iniciar") -> ProPurchaseState.REJECTED
+        hasPendingPurchase -> ProPurchaseState.PENDING
+        else -> null
+    }
+}
+
+fun deleteAccountCopy(): DeleteAccountCopy = DeleteAccountCopy(
+    title = "Eliminar cuenta",
+    accountScope = "Se borran tu perfil y el acceso a Pro en la nube.",
+    purchaseScope = "La compra de Google Play se conserva y se puede restaurar.",
+    localDataScope = "Tus movimientos y datos de este móvil se borran solo si marcas la casilla.",
+    confirmLabel = "Eliminar cuenta",
+    checkboxLabel = "Borrar también los datos de este móvil"
+)
+
+/**
+ * El gate de cuenta solo aplica a comprar/restaurar/vincular Pro. En Fase A está
+ * inactivo, así que la cuenta Pro es una vista previa y la compra real no cambia.
+ */
+fun proAccountGateActive(): Boolean = OnboardingConfig.requiresAccountForPremium()
+
+/**
+ * Decide qué hoja mostrar al pulsar una acción Pro. Con el gate activo (Fase B) siempre
+ * pasa por cuenta; en Fase A devuelve null y la acción sigue su curso.
+ */
+fun proAccountModeFor(action: ProFlowAction): ProAccountMode? = when {
+    !proAccountGateActive() -> null
+    action == ProFlowAction.RESTORE -> ProAccountMode.LOGIN
+    action == ProFlowAction.LINK -> ProAccountMode.LINK
+    else -> ProAccountMode.REGISTER
+}
