@@ -15,9 +15,8 @@ class SheetsWorkbookPlanTest {
         delete.clearWhere { it[0] == "uuid" }
         assertTrue(delete.finish().none { it.deleteDimension != null })
         assertTrue(delete.finish().none { it.updateCells?.start?.columnIndex == 1 })
-        assertTrue(delete.finish().filter { it.updateCells?.start?.rowIndex == 1 }.all {
-            it.updateCells.rows.single().getValues().single().userEnteredValue == null
-        })
+        assertTrue(delete.finish().filter { it.updateCells?.start?.rowIndex == 1 }.flatMap { it.updateCells.rows.orEmpty() }
+            .flatMap { it.getValues() }.all { it.userEnteredValue == null })
     }
     @Test fun `retry after applied timeout finds the same UUID without appending another row`() {
         val snapshot = SheetSnapshot(1, "Expenses", listOf(definition.headers, listOf("uuid",20.0,9)))
@@ -62,17 +61,62 @@ class SheetsWorkbookPlanTest {
             plan.put(1,10,100.25)
             plan.put(1,18,0.123456)
             plan.put(1,6,21.25)
-            val data = plan.finish().mapNotNull { it.updateCells }.filter { it.start.rowIndex == 1 }
-            assertEquals(2,data[0].start.columnIndex)
-            assertEquals("DATE",data[0].rows.single().getValues().single().userEnteredFormat.numberFormat.type)
-            assertEquals(45000.0,data[0].rows.single().getValues().single().userEnteredValue.numberValue,0.0)
-            assertEquals("#,##0.00",data[1].rows.single().getValues().single().userEnteredFormat.numberFormat.pattern)
-            assertEquals("0.000000",data[2].rows.single().getValues().single().userEnteredFormat.numberFormat.pattern)
-            val percentage = data[3].rows.single().getValues().single()
-            assertEquals("0.00\" %\"",percentage.userEnteredFormat.numberFormat.pattern)
-            assertEquals("NUMBER",percentage.userEnteredFormat.numberFormat.type)
-            assertEquals(21.25,percentage.userEnteredValue.numberValue,0.0)
+            val formats = plan.finish().mapNotNull { it.repeatCell }.filter { it.range.startRowIndex == 1 }
+            val date = formats.first { it.range.startColumnIndex == 2 }.cell.userEnteredFormat.numberFormat
+            assertEquals("DATE", date.type)
+            assertEquals(45000.0, plan.finish().mapNotNull { it.updateCells }
+                .first { it.start.rowIndex == 1 && it.start.columnIndex == 2 }
+                .rows.single().getValues().single().userEnteredValue.numberValue,0.0)
+            assertEquals("#,##0.00", formats.first { it.range.startColumnIndex == 11 }.cell.userEnteredFormat.numberFormat.pattern)
+            assertEquals("0.000000", formats.first { it.range.startColumnIndex == 19 }.cell.userEnteredFormat.numberFormat.pattern)
+            val percentage = formats.first { it.range.startColumnIndex == 7 }.cell.userEnteredFormat.numberFormat
+            assertEquals("0.00\" %\"", percentage.pattern)
+            assertEquals("NUMBER", percentage.type)
+            assertEquals(21.25, plan.finish().mapNotNull { it.updateCells }
+                .first { it.start.rowIndex == 1 && it.start.columnIndex == 7 }
+                .rows.single().getValues().single().userEnteredValue.numberValue,0.0)
         }
+    }
+
+    @Test fun `values are grouped per contiguous row run and never into a personal column`() {
+        val definition = ManagedSheet("Expenses", listOf("UUID", "Amount", "Month"), 0, numberColumns = setOf(1))
+        val snapshot = SheetSnapshot(1, "Expenses", listOf(listOf("UUID", "Personal note", "Amount", "Month")))
+        val plan = SheetsWorkbookPlan(definition, snapshot)
+        plan.upsert(ManagedRecord(listOf("uuid", 25.0, 9)))
+        val row = plan.finish().mapNotNull { it.updateCells }.filter { it.start.rowIndex == 1 }
+        assertEquals(listOf(0, 2), row.map { it.start.columnIndex })
+        assertEquals(1, row[0].rows.single().getValues().size)
+        assertEquals(2, row[1].rows.single().getValues().size)
+        assertTrue(plan.finish().none { it.updateCells?.start?.columnIndex == 1 })
+    }
+
+    @Test fun `number formats are applied once per column and not once per cell`() {
+        val definition = ManagedSheet("Formats", listOf("UUID", "Date", "Amount", "Percent"), 0,
+            dateColumns = setOf(1), numberColumns = setOf(2), percentColumns = setOf(3))
+        val plan = SheetsWorkbookPlan(definition, SheetSnapshot(1, "Formats", listOf(definition.headers)))
+        repeat(10) { index -> plan.upsert(ManagedRecord(listOf("uuid-$index", 45000.0 + index, index.toDouble(), 21.0))) }
+        val finished = plan.finish()
+        val formats = finished.mapNotNull { it.repeatCell }.filter { it.range.startRowIndex == 1 }
+            .filter { it.cell.userEnteredFormat.numberFormat != null }
+        assertEquals(3, formats.size)
+        assertTrue(formats.all { it.range.endRowIndex!! > it.range.startRowIndex!! })
+        assertTrue(finished.mapNotNull { it.updateCells }.flatMap { it.rows }.flatMap { it.getValues() }
+            .all { it.userEnteredFormat == null })
+    }
+
+    @Test fun `two thousand documents produce one value request per row`() {
+        val headers = List(28) { "Column $it" }
+        val definition = ManagedSheet("Bulk", headers, 0)
+        val plan = SheetsWorkbookPlan(definition, SheetSnapshot(1, "Bulk", listOf(headers)))
+        repeat(2_000) { index ->
+            plan.upsert(ManagedRecord(listOf("uuid-$index") + List(27) { index.toDouble() }))
+        }
+        val updates = plan.finish().mapNotNull { it.updateCells }
+        assertEquals(2_001, updates.size)
+        assertTrue(updates.all { it.rows.size == 1 })
+        assertTrue(updates.any { it.start.rowIndex == 2_000 })
+        assertTrue(updates.all { it.start.columnIndex == 0 })
+        assertTrue(plan.finish().size < 2_100)
     }
 
 }

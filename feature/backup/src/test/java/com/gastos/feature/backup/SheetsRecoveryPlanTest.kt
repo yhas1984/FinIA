@@ -15,6 +15,8 @@ class SheetsRecoveryPlanTest {
             val rows = listOf(headers) + if(withRecord) listOf(row) else emptyList()
             Sheet().setProperties(SheetProperties().setSheetId(id).setTitle(definition.title)
                 .setGridProperties(GridProperties().setColumnCount(50).setRowCount(1000)))
+                .setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY)
+                    .setMetadataValue(definition.key).setVisibility("DOCUMENT")))
                 .setData(listOf(GridData().setRowData(rows.map { values -> RowData().setValues(values.map { value ->
                     CellData().setNote(if(value is SheetFormula) "private" else null).setUserEnteredValue(
                         if(value is SheetFormula) ExtendedValue().setFormulaValue(value.value) else ExtendedValue().setStringValue(value.toString()))
@@ -38,5 +40,12 @@ class SheetsRecoveryPlanTest {
         assertEquals(4,plan.removedRows)
         assertEquals(0,plan.restoredRows)
         assertTrue(runCatching { SheetsRecoveryPlan.build(book(false,true).setSpreadsheetId("other"),book(true,true),SheetsSchema.LocaleCode.ES) }.isFailure)
+    }
+
+    @Test fun `recovery follows a renamed managed tab by metadata`() {
+        val current = book(false,true)
+        current.sheets.first { it.properties.sheetId == 0 }.properties.title = "Gastos 2026"
+        val plan = SheetsRecoveryPlan.build(book(false,true),current,SheetsSchema.LocaleCode.ES)
+        assertEquals(4,plan.restoredRows)
     }
 }

@@ -28,26 +28,30 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             check(sheets.spreadsheets().values().get(id, "'${properties.title.replace("'", "''")}'").execute().getValues().isNullOrEmpty()) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
             properties.title = descriptor.recibidasTitle
         }
-        var nextSheetId: Int = (metadata.sheets.maxOfOrNull { it.properties.sheetId } ?: 0) + 1
-        val byTitle: MutableMap<String, SheetProperties> = metadata.sheets.associate { it.properties.title to it.properties }.toMutableMap()
-        for (title: String in definitions.map { it.title } + listOf(descriptor.resumenTitle, personalTitle)) {
-            if (title !in byTitle) {
-                val properties: SheetProperties = SheetProperties().setTitle(title).setSheetId(nextSheetId++)
-                    .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(26).setFrozenRowCount(1))
-                byTitle[title] = properties
-                requests += Request().setAddSheet(AddSheetRequest().setProperties(properties))
-            }
+        val slots: List<SheetSlot> = definitions.map { SheetSlot(it.key, it.title) } +
+            listOf(SheetSlot(SheetMetadata.SUMMARY, descriptor.resumenTitle), SheetSlot(SheetMetadata.PERSONAL, personalTitle))
+        val identity = SheetIdentityPlan.resolve(metadata, slots)
+        requests += identity.requests
+        val resolved: Map<String, SheetProperties> = identity.sheets
+        val existingDefinitions: List<ManagedSheet> = definitions.filter { definition ->
+            val properties = resolved.getValue(definition.key)
+            metadata.sheets.any { it.properties.sheetId == properties.sheetId } &&
+                requests.none { it.updateSheetProperties?.properties?.sheetId == properties.sheetId }
         }
-        val existingDefinitions: List<ManagedSheet> = definitions.filter { definition -> metadata.sheets.any { it.properties.title == definition.title } &&
-            requests.none { it.updateSheetProperties?.properties?.title == definition.title } }
-        val valuesByTitle: Map<String, List<List<Any>>> = if (existingDefinitions.isEmpty()) emptyMap() else runInterruptible {
-            val result = sheets.spreadsheets().values().batchGet(id).setRanges(existingDefinitions.map { "'${it.title}'" })
+        val valuesById: Map<Int, List<List<Any>>> = if (existingDefinitions.isEmpty()) emptyMap() else runInterruptible {
+            val ranges = existingDefinitions.map { definition ->
+                "'${resolved.getValue(definition.key).title.replace("'", "''")}'"
+            }
+            val result = sheets.spreadsheets().values().batchGet(id).setRanges(ranges)
                 .setValueRenderOption("UNFORMATTED_VALUE").setDateTimeRenderOption("SERIAL_NUMBER").execute()
-            existingDefinitions.mapIndexed { index, definition -> definition.title to result.valueRanges[index].getValues().orEmpty() }.toMap()
+            existingDefinitions.mapIndexed { index, definition ->
+                resolved.getValue(definition.key).sheetId to result.valueRanges[index].getValues().orEmpty()
+            }.toMap()
         }
         val plans: List<SheetsWorkbookPlan> = definitions.map { definition ->
-            val properties: SheetProperties = byTitle.getValue(definition.title)
-            SheetsWorkbookPlan(definition, SheetSnapshot(properties.sheetId, definition.title, valuesByTitle[definition.title].orEmpty(),
+            val properties: SheetProperties = resolved.getValue(definition.key)
+            val actualDefinition: ManagedSheet = if (definition.key.isBlank()) definition else definition.copy(title = properties.title)
+            SheetsWorkbookPlan(actualDefinition, SheetSnapshot(properties.sheetId, properties.title, valuesById[properties.sheetId].orEmpty(),
                 properties.gridProperties.rowCount, properties.gridProperties.columnCount))
         }
         val expensePlan: SheetsWorkbookPlan = plans[0]
@@ -109,16 +113,17 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
 
             requests += plan.finish()
             // Keep the user's active filter criteria and sort order across background syncs.
-            if (metadata.sheets.none { it.properties.title == plan.definition.title } || initializeFilters) {
-                val filter: BasicFilter = metadata.sheets.firstOrNull { it.properties.title == plan.definition.title }
+            if (metadata.sheets.none { it.properties.sheetId == plan.snapshot.id } || initializeFilters) {
+                val filter: BasicFilter = metadata.sheets.firstOrNull { it.properties.sheetId == plan.snapshot.id }
                     ?.basicFilter?.clone() ?: BasicFilter()
                 requests += Request().setSetBasicFilter(SetBasicFilterRequest().setFilter(filter.setRange(GridRange()
                     .setSheetId(plan.snapshot.id).setStartRowIndex(0).setStartColumnIndex(0)
                     .setEndColumnIndex(plan.columns.maxOrNull()!! + 1))))
             }
         }
-        requests += summary(byTitle.getValue(descriptor.resumenTitle).sheetId, expensePlan, incomePlan,
-            initializeFilters || metadata.sheets.none { it.properties.title == descriptor.resumenTitle }, metadata.properties?.locale)
+        val summaryId: Int = resolved.getValue(SheetMetadata.SUMMARY).sheetId
+        requests += summary(summaryId, expensePlan, incomePlan,
+            initializeFilters || metadata.sheets.none { it.properties.sheetId == summaryId }, metadata.properties?.locale)
         val commitToken = java.util.UUID.randomUUID().toString()
         val commitKey = "finaiFinancialCommit"
         if (metadata.developerMetadata.orEmpty().any { it.metadataKey == commitKey }) {

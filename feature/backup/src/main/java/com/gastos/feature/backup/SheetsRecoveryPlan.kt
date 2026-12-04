@@ -21,15 +21,17 @@ internal object SheetsRecoveryPlan {
         var restored = 0
         var removed = 0
         for (definition in managedSheetDefinitions(locale)) {
-            val before = saved.sheets.orEmpty().singleOrNull { it.properties.title == definition.title }
+            val beforeSheet = SheetMetadata.find(saved, definition.key, definition.title)
                 ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
-            val now = current.sheets.orEmpty().singleOrNull { it.properties.title == definition.title }
+            val nowSheet = SheetMetadata.find(current, definition.key, definition.title)
                 ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
-            val sourceRows = rows(before)
-            val targetRows = rows(now)
-            val source = SheetsWorkbookPlan(definition, snapshot(before, sourceRows))
+            val beforeDefinition = if (definition.key.isBlank()) definition else definition.copy(title = beforeSheet.properties.title)
+            val nowDefinition = if (definition.key.isBlank()) definition else definition.copy(title = nowSheet.properties.title)
+            val sourceRows = rows(beforeSheet)
+            val targetRows = rows(nowSheet)
+            val source = SheetsWorkbookPlan(beforeDefinition, snapshot(beforeSheet, sourceRows))
             check(source.columns.all { it < sourceRows.firstOrNull().orEmpty().size }) { "SHEETS_RECOVERY_INCOMPATIBLE" }
-            val target = SheetsWorkbookPlan(definition, snapshot(now, targetRows))
+            val target = SheetsWorkbookPlan(nowDefinition, snapshot(nowSheet, targetRows))
             check(target.columns.all { it < targetRows.firstOrNull().orEmpty().size }) { "SHEETS_RECOVERY_INCOMPATIBLE" }
             val keys = mutableSetOf<String>()
             sourceRows.drop(1).forEach { raw ->

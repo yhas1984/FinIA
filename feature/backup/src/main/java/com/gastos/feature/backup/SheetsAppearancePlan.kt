@@ -33,8 +33,9 @@ internal object SheetsAppearancePlan {
         val descriptor = SheetsSchema.descriptor(locale)
         val spanish = locale == SheetsSchema.LocaleCode.ES
         val allSheets = book.sheets.orEmpty()
-        for (definition in managedSheetDefinitions(locale)) {
-            val sheet = allSheets.single { it.properties.title == definition.title }
+        for (expected in managedSheetDefinitions(locale)) {
+            val sheet = SheetMetadata.find(book, expected.key, expected.title) ?: continue
+            val definition = if (expected.key.isBlank()) expected else expected.copy(title = sheet.properties.title)
             val id = sheet.properties.sheetId
             val headers = cells(sheet).filterKeys { it.first == 0 }.let { row ->
                 (0..(row.keys.maxOfOrNull { it.second } ?: -1)).map { column -> row[0 to column]?.userEnteredValue?.stringValue.orEmpty() }
@@ -97,24 +98,26 @@ internal object SheetsAppearancePlan {
             if ((sheet.properties.gridProperties.frozenRowCount ?: 0) < 1) out += Request().setUpdateSheetProperties(UpdateSheetPropertiesRequest()
                 .setProperties(SheetProperties().setSheetId(id).setGridProperties(GridProperties().setFrozenRowCount(1))).setFields("gridProperties.frozenRowCount"))
         }
-        val summary = allSheets.single { it.properties.title == descriptor.resumenTitle }
-        summaryFormats(summary, out, book.properties?.locale)
+        val summary = SheetMetadata.find(book, SheetMetadata.SUMMARY, descriptor.resumenTitle)
         val allCharts = allSheets.flatMap { it.charts.orEmpty() }
         val ownedChart = old?.chartId?.let { id -> allCharts.firstOrNull { it.chartId == id } }
         val chartId = ownedChart?.chartId ?: ((allCharts.map { it.chartId } + allSheets.flatMap { it.slicers.orEmpty() }.map { it.slicerId } + allSheets.map { it.properties.sheetId }).maxOrNull() ?: 0) + 1
-        val spec = chartSpec(summary.properties.sheetId, spanish)
-        if (ownedChart != null) out += Request().setUpdateChartSpec(UpdateChartSpecRequest().setChartId(chartId).setSpec(spec))
-        else {
-            val anchor = chartAnchor(summary, book)
-            if (anchor.first + 18 > summary.properties.gridProperties.rowCount) out += Request().setAppendDimension(AppendDimensionRequest()
-                .setSheetId(summary.properties.sheetId).setDimension("ROWS").setLength(anchor.first + 18 - summary.properties.gridProperties.rowCount))
-            out += Request().setAddChart(AddChartRequest().setChart(EmbeddedChart().setChartId(chartId).setSpec(spec)
-                .setPosition(EmbeddedObjectPosition().setOverlayPosition(OverlayPosition().setAnchorCell(GridCoordinate()
-                    .setSheetId(summary.properties.sheetId).setRowIndex(anchor.first).setColumnIndex(anchor.second)).setWidthPixels(600).setHeightPixels(330)))))
+        if (summary != null) {
+            summaryFormats(summary, out, book.properties?.locale)
+            val spec = chartSpec(summary.properties.sheetId, spanish)
+            if (ownedChart != null) out += Request().setUpdateChartSpec(UpdateChartSpecRequest().setChartId(chartId).setSpec(spec))
+            else {
+                val anchor = chartAnchor(summary, book)
+                if (anchor.first + 18 > summary.properties.gridProperties.rowCount) out += Request().setAppendDimension(AppendDimensionRequest()
+                    .setSheetId(summary.properties.sheetId).setDimension("ROWS").setLength(anchor.first + 18 - summary.properties.gridProperties.rowCount))
+                out += Request().setAddChart(AddChartRequest().setChart(EmbeddedChart().setChartId(chartId).setSpec(spec)
+                    .setPosition(EmbeddedObjectPosition().setOverlayPosition(OverlayPosition().setAnchorCell(GridCoordinate()
+                        .setSheetId(summary.properties.sheetId).setRowIndex(anchor.first).setColumnIndex(anchor.second)).setWidthPixels(600).setHeightPixels(330)))))
+            }
         }
         val personalTitle = if (spanish) "Análisis personal" else "Personal analysis"
-        val personal = allSheets.single { it.properties.title == personalTitle }
-        if (cells(personal).values.none { occupied(it) } && personal.charts.isNullOrEmpty() && personal.slicers.isNullOrEmpty() && personal.merges.isNullOrEmpty()) {
+        val personal = SheetMetadata.find(book, SheetMetadata.PERSONAL, personalTitle)
+        if (personal != null && cells(personal).values.none { occupied(it) } && personal.charts.isNullOrEmpty() && personal.slicers.isNullOrEmpty() && personal.merges.isNullOrEmpty()) {
             out += Request().setUpdateCells(UpdateCellsRequest().setStart(GridCoordinate().setSheetId(personal.properties.sheetId).setRowIndex(0).setColumnIndex(0))
                 .setRows(listOf(RowData().setValues(listOf(CellData().setUserEnteredValue(ExtendedValue().setStringValue(personalTitle)))),
                     RowData().setValues(listOf(CellData().setUserEnteredValue(ExtendedValue().setStringValue(if (spanish)

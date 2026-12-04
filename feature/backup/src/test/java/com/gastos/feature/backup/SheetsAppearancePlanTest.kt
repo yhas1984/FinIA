@@ -59,6 +59,16 @@ class SheetsAppearancePlanTest {
         assertTrue(requests.none { it.updateCells != null })
         assertTrue(requests.single { it.addChart != null }.addChart.chart.position.overlayPosition.anchorCell.rowIndex >= 12)
     }
+    @Test fun `renamed managed tab is styled through metadata without needing its old title`() {
+        val source = book()
+        source.sheets[0].properties.title = "Gastos 2026"
+        source.sheets[0].setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY)
+            .setMetadataValue(SheetMetadata.EXPENSES).setVisibility("DOCUMENT")))
+        val requests = SheetsAppearancePlan.requests(source,SheetsSchema.LocaleCode.ES)
+        assertTrue(requests.filter { it.repeatCell?.range?.sheetId == 0 }.isNotEmpty())
+        assertTrue(requests.none { it.updateSheetProperties?.properties?.title == "Facturas Recibidas" })
+    }
+
     @Test fun `reset updates only owned chart and preserves foreign chart and custom conditional rule`() {
         val source = mark(book())
         source.sheets[4].charts = listOf(EmbeddedChart().setChartId(41),EmbeddedChart().setChartId(99))

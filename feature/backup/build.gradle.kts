@@ -23,6 +23,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests.all {
+            it.maxHeapSize = "1024m"
+        }
+    }
 }
 
 dependencies {
