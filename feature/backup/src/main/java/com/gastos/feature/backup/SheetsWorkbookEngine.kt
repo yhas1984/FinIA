@@ -190,19 +190,47 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         val chunks = mutableListOf<MutableList<Request>>()
         var current = mutableListOf<Request>()
         var bytes = 0
-        for (request in requests) {
-            val size = estimatedBytes(request)
-            if (current.isNotEmpty() && (current.size >= MAX_BATCH_REQUESTS || bytes + size > MAX_BATCH_BYTES)) {
+        for (bundle in requestBundles(requests)) {
+            val bundleBytes = bundle.requests.sumOf { estimatedBytes(it) }
+            if (current.isNotEmpty() && (current.size + bundle.requests.size > MAX_BATCH_REQUESTS || bytes + bundleBytes > MAX_BATCH_BYTES)) {
                 chunks += current
                 current = mutableListOf()
                 bytes = 0
             }
-            current += request
-            bytes += size
+            current += bundle.requests
+            bytes += bundleBytes
         }
         if (current.isNotEmpty()) chunks += current
         return chunks
     }
+
+    /**
+     * All requests for the same physical row (UUID and its split value runs when a personal column
+     * is interleaved) travel in the same bundle. A retry can therefore never see a data row whose
+     * UUID landed in a different batch.
+     */
+    private fun requestBundles(requests: List<Request>): List<RequestBundle> {
+        val bundles = mutableListOf<RequestBundle>()
+        var currentKey: String? = null
+        var current: RequestBundle? = null
+        for (request in requests) {
+            val key = rowKey(request)
+            if (current == null || key == null || key != currentKey) {
+                current = RequestBundle(mutableListOf())
+                bundles += current
+                currentKey = key
+            }
+            current.requests += request
+        }
+        return bundles
+    }
+
+    private fun rowKey(request: Request): String? {
+        val start = request.updateCells?.start ?: return null
+        return "row:${start.sheetId}:${start.rowIndex}"
+    }
+
+    private data class RequestBundle(val requests: MutableList<Request>)
 
     private fun estimatedBytes(request: Request): Int = runCatching {
         GsonFactory.getDefaultInstance().toString(request).toByteArray(Charsets.UTF_8).size + 32

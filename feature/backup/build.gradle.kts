@@ -26,7 +26,7 @@ android {
 
     testOptions {
         unitTests.all {
-            it.maxHeapSize = "1024m"
+            it.maxHeapSize = "2048m"
         }
     }
 }

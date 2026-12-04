@@ -16,10 +16,9 @@ class SheetsWorkbookEngineTest {
     private val conversion = SheetsSchema.ConversionSnapshot("EUR", SheetsSchema.LocaleCode.ES, rates)
     private val descriptor = SheetsSchema.descriptor(SheetsSchema.LocaleCode.ES)
     private val batches = mutableListOf<BatchUpdateSpreadsheetRequest>()
-    private fun prepare(rows: List<List<Any>> = emptyList(), incomes: List<List<Any>> = emptyList(),
-        products: List<List<Any>> = emptyList(), taxes: List<List<Any>> = emptyList(),
-        expenseTitle: String = descriptor.recibidasTitle, tagSheets: Boolean = true) {
-        val sheets = listOf(
+    private val requestedRanges = mutableListOf<List<String>>()
+    private fun metadataSheets(expenseTitle: String = descriptor.recibidasTitle, tagSheets: Boolean = true): List<Sheet> =
+        listOf(
             expenseTitle to SheetMetadata.EXPENSES,
             descriptor.ingresosTitle to SheetMetadata.INCOMES,
             descriptor.productosTitle to SheetMetadata.PRODUCTS,
@@ -27,12 +26,16 @@ class SheetsWorkbookEngineTest {
             descriptor.resumenTitle to SheetMetadata.SUMMARY,
             "Análisis personal" to SheetMetadata.PERSONAL
         ).mapIndexed { index, (title, key) ->
-            Sheet().setProperties(SheetProperties().setSheetId(index).setTitle(title).setGridProperties(GridProperties().setRowCount(1000).setColumnCount(26)))
+            Sheet().setProperties(SheetProperties().setSheetId(index).setTitle(title).setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
                 .setDeveloperMetadata(if (tagSheets) listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY).setMetadataValue(key).setVisibility("DOCUMENT")) else emptyList())
                 .setBasicFilter(BasicFilter().setRange(GridRange().setSheetId(index)).setCriteria(mapOf("1" to FilterCriteria().setHiddenValues(listOf("private filter")))))
         }
+    private fun prepare(rows: List<List<Any>> = emptyList(), incomes: List<List<Any>> = emptyList(),
+        products: List<List<Any>> = emptyList(), taxes: List<List<Any>> = emptyList(),
+        expenseTitle: String = descriptor.recibidasTitle, tagSheets: Boolean = true) {
+        val sheets = metadataSheets(expenseTitle, tagSheets)
         every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(sheets)
-        every { api.spreadsheets().values().batchGet("book").setRanges(any()).setValueRenderOption("UNFORMATTED_VALUE").setDateTimeRenderOption("SERIAL_NUMBER").execute() } returns
+        every { api.spreadsheets().values().batchGet("book").setRanges(capture(requestedRanges)).setValueRenderOption("UNFORMATTED_VALUE").setDateTimeRenderOption("SERIAL_NUMBER").execute() } returns
             BatchGetValuesResponse().setValueRanges(listOf(ValueRange().setValues(rows), ValueRange().setValues(incomes),
                 ValueRange().setValues(products),ValueRange().setValues(taxes)))
         every { api.spreadsheets().batchUpdate("book",capture(batches)).execute() } returns BatchUpdateSpreadsheetResponse()
@@ -151,6 +154,13 @@ class SheetsWorkbookEngineTest {
             assertTrue("payload ${payload.size} bytes", payload.size < 10 * 1024 * 1024)
             assertTrue(batch.requests.size <= 801)
         }
+        val rowBatches = mutableMapOf<String, MutableSet<Int>>()
+        batches.forEachIndexed { index, batch ->
+            batch.requests.mapNotNull { it.updateCells?.start }.forEach { start ->
+                rowBatches.getOrPut("${start.sheetId}:${start.rowIndex}") { mutableSetOf() }.add(index)
+            }
+        }
+        assertTrue(rowBatches.values.all { it.size == 1 })
         val updates = batches.flatMap { it.requests }.mapNotNull { it.updateCells }
         assertEquals(4_002,updates.count { it.start.sheetId == 0 }) // two contiguous runs per row because of the personal column
         assertEquals(2_001,updates.count { it.start.sheetId == 2 })
@@ -158,6 +168,24 @@ class SheetsWorkbookEngineTest {
         assertTrue(updates.filter { it.start.sheetId == 0 }.map { it.start.rowIndex }.distinct().size == 2_001)
         assertTrue(batches.last().requests.any { it.createDeveloperMetadata != null })
         assertTrue(batches.dropLast(1).none { batch -> batch.requests.any { it.createDeveloperMetadata != null } })
+    }
+
+    @Test fun `initial single empty sheet is reused and renamed once`() = runTest {
+        val empty = Sheet().setProperties(SheetProperties().setSheetId(0).setTitle("Sheet1")
+            .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
+        every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(listOf(empty))
+        every { api.spreadsheets().values().get("book", "'Sheet1'").execute() } returns ValueRange().setValues(emptyList())
+        every {
+            api.spreadsheets().values().batchGet("book").setRanges(any()).setValueRenderOption("UNFORMATTED_VALUE")
+                .setDateTimeRenderOption("SERIAL_NUMBER").execute()
+        } returns BatchGetValuesResponse().setValueRanges(emptyList())
+        every { api.spreadsheets().batchUpdate("book", capture(batches)).execute() } returns BatchUpdateSpreadsheetResponse()
+        SheetsWorkbookEngine(api,"book",conversion).write(emptyList(),emptyList(),emptyList(),initializeWorkbook=true)
+        val requests = batches.flatMap { it.requests }
+        assertEquals(1, requests.count { it.updateSheetProperties?.properties?.title == descriptor.recibidasTitle })
+        val added = requests.mapNotNull { it.addSheet?.properties?.title }
+        assertTrue(added.containsAll(listOf(descriptor.ingresosTitle, descriptor.productosTitle, "Impuestos", descriptor.resumenTitle, "Análisis personal")))
+        assertTrue(added.none { it == "Sheet1" })
     }
 
     @Test fun `legacy sheets without keys are tagged only after their headers match`() = runTest {
@@ -171,6 +199,56 @@ class SheetsWorkbookEngineTest {
         assertEquals(6, requests.count { it.createDeveloperMetadata?.developerMetadata?.metadataKey == SheetMetadata.KEY })
         assertTrue(requests.none { it.addSheet != null })
         assertTrue(requests.any { it.createDeveloperMetadata?.developerMetadata?.metadataKey == "finaiFinancialCommit" })
+        assertTrue(requestedRanges.flatten().any { it.endsWith("!1:1") })
+    }
+
+    @Test fun `retry after a failed earlier batch does not duplicate rows with personal columns`() = runTest {
+        val personalHeaders = descriptor.recibidasHeaders.toMutableList().apply { add(1, "Personal note") }
+        val taxHeaders = managedSheetDefinitions(SheetsSchema.LocaleCode.ES)[3].headers
+        val state = FakeSheetState(mapOf(
+            0 to personalHeaders,
+            1 to descriptor.ingresosHeaders,
+            2 to descriptor.productosHeaders,
+            3 to taxHeaders
+        ))
+        val sheets = metadataSheets()
+        every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(sheets)
+        every {
+            api.spreadsheets().values().batchGet("book").setRanges(any()).setValueRenderOption("UNFORMATTED_VALUE")
+                .setDateTimeRenderOption("SERIAL_NUMBER").execute()
+        } answers {
+            BatchGetValuesResponse().setValueRanges(listOf(0, 1, 2, 3).map { ValueRange().setValues(state.values(it)) })
+        }
+        var phase = 1
+        val batchLog = mutableListOf<BatchUpdateSpreadsheetRequest>()
+        every { api.spreadsheets().batchUpdate("book", capture(batchLog)).execute() } answers {
+            val batch = batchLog.last()
+            if (phase == 1) {
+                state.apply(batch)
+                if (state.uuidSet(0, personalHeaders.indexOf("UUID")).isNotEmpty()) {
+                    phase = 2
+                    throw java.net.SocketTimeoutException("previous batch failed")
+                }
+            } else {
+                state.apply(batch)
+            }
+            BatchUpdateSpreadsheetResponse()
+        }
+        val invoices = (1..2_000).map { index ->
+            Invoice(id=index.toLong(),documentUuid="uuid-$index",tipo=InvoiceType.GASTO,
+                fecha=1_700_000_000_000L + index,proveedor="Provider $index",total=12.1,moneda="EUR",
+                baseImponible=10.0,cuotaIva=2.1,ivaPercent=21.0)
+        }
+        val uuidColumn = personalHeaders.indexOf("UUID")
+        val firstRun = runCatching {
+            SheetsWorkbookEngine(api,"book",conversion).write(invoices,emptyList(),emptyList(),full=true)
+        }
+        assertTrue(firstRun.isFailure)
+        assertTrue("first two batches must have applied some rows: ${firstRun.exceptionOrNull()}", state.uuidSet(0, uuidColumn).isNotEmpty())
+        SheetsWorkbookEngine(api,"book",conversion).write(invoices,emptyList(),emptyList(),full=true)
+        val expected = (1..2_000).map { "uuid-$it" }.toSet()
+        assertEquals(expected, state.uuidSet(0, uuidColumn))
+        assertEquals(2_000, state.values(0).drop(1).count { it.getOrNull(uuidColumn)?.toString()?.startsWith("uuid-") == true })
     }
 
     @Test fun `lost financial commit response is checked using its atomic marker`() = runTest {
@@ -187,5 +265,54 @@ class SheetsWorkbookEngineTest {
         }
         SheetsWorkbookEngine(api,"book",conversion).write(emptyList(),emptyList(),emptyList())
         assertEquals(1,batches.size)
+    }
+}
+
+private class FakeSheetState(headers: Map<Int, List<Any>>) {
+    private val cells = mutableMapOf<Int, MutableMap<Int, MutableMap<Int, Any>>>()
+
+    init {
+        headers.forEach { (sheet, row) ->
+            row.forEachIndexed { column, value -> put(sheet, 0, column, value) }
+        }
+    }
+
+    fun apply(batch: BatchUpdateSpreadsheetRequest) {
+        batch.requests.orEmpty().forEach { request ->
+            val update = request.updateCells ?: return@forEach
+            val start = update.start ?: return@forEach
+            update.rows.orEmpty().forEachIndexed { rowOffset, row ->
+                val cellsInRow: List<CellData> = row.getValues().orEmpty()
+                cellsInRow.forEachIndexed { columnOffset, cell ->
+                    val value = cell.userEnteredValue
+                    put(start.sheetId, start.rowIndex + rowOffset, start.columnIndex + columnOffset, when {
+                        value?.stringValue != null -> value.stringValue
+                        value?.numberValue != null -> value.numberValue
+                        value?.boolValue != null -> value.boolValue
+                        value?.formulaValue != null -> value.formulaValue
+                        else -> ""
+                    })
+                }
+            }
+        }
+    }
+
+    fun values(sheet: Int): List<List<Any>> {
+        val rows = cells[sheet].orEmpty()
+        if (rows.isEmpty()) return emptyList()
+        val maxRow = rows.keys.max()
+        return (0..maxRow).map { row ->
+            val rowCells = rows[row].orEmpty()
+            val maxColumn = rowCells.keys.maxOrNull() ?: -1
+            (0..maxColumn).map { column -> rowCells[column] ?: "" }
+        }
+    }
+
+    fun uuidSet(sheet: Int, keyColumn: Int = 0): Set<String> = values(sheet).drop(1)
+        .mapNotNull { it.getOrNull(keyColumn)?.toString()?.takeIf { value -> value.startsWith("uuid-") } }
+        .toSet()
+
+    private fun put(sheet: Int, row: Int, column: Int, value: Any) {
+        cells.getOrPut(sheet) { mutableMapOf() }.getOrPut(row) { mutableMapOf() }[column] = value
     }
 }
