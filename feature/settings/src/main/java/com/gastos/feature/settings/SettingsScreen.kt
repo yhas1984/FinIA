@@ -224,6 +224,19 @@ fun SettingsScreen(
                     )
                 }
 
+                if (uiState.settings.geminiApiKey.isNotEmpty() && !uiState.settings.geminiConsentV1) {
+                    Button(
+                        onClick = {
+                            apiKeyInput = uiState.settings.geminiApiKey
+                            apiGuideStep = 2
+                            geminiBillingConsent = false
+                            showApiKeyDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    ) {
+                        Text(stringResource(R.string.gemini_consent_activate))
+                    }
+                }
                 if (uiState.settings.geminiConsentV1) {
                     TextButton(
                         onClick = { viewModel.withdrawGeminiConsent() },
