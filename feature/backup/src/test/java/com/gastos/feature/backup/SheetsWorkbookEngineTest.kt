@@ -170,6 +170,25 @@ class SheetsWorkbookEngineTest {
         assertTrue(batches.dropLast(1).none { batch -> batch.requests.any { it.createDeveloperMetadata != null } })
     }
 
+    @Test fun `ES profile writes the fiscal headers and values`() = runTest {
+        prepare()
+        val invoice = Invoice(id=1,documentUuid="fiscal-uuid",tipo=InvoiceType.GASTO,fecha=1_700_000_000_000,
+            proveedor="Store",total=1_060.0,baseImponible=1_000.0,cuotaIva=210.0,ivaPercent=21.0,irpfPercent=15.0,
+            activityScope=FiscalActivity.BUSINESS,vatTreatment=TaxTreatment.TAXABLE,
+            withholdingState=WithholdingState.KNOWN,vatDeductible=VatDeductible.YES,
+            taxes=listOf(DocumentTax("IVA",21.0,1_000.0,210.0,TaxTreatment.TAXABLE),
+                DocumentTax("IRPF",15.0,1_000.0,150.0,TaxTreatment.TAXABLE,TaxEffect.WITHHOLDING)))
+        SheetsWorkbookEngine(api,"book",conversion,SheetsFiscalProfile.ES_AUTONOMO).write(listOf(invoice),emptyList(),emptyList())
+        val header = batches.flatMap { it.requests }.mapNotNull { it.updateCells }
+            .first { it.start.sheetId == 0 && it.start.rowIndex == 0 }
+            .rows.single().getValues()
+        assertEquals(34, header.size)
+        assertEquals("Retención IRPF (€)", header[30].userEnteredValue.stringValue)
+        assertEquals("Actividad o personal", header[31].userEnteredValue.stringValue)
+        assertEquals("IVA deducible (sí/no)", header[32].userEnteredValue.stringValue)
+        assertEquals("Trimestre", header[33].userEnteredValue.stringValue)
+    }
+
     @Test fun `initial single empty sheet is reused and renamed once`() = runTest {
         val empty = Sheet().setProperties(SheetProperties().setSheetId(0).setTitle("Sheet1")
             .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))

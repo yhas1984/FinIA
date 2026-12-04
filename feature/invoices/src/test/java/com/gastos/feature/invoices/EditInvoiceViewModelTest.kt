@@ -2,9 +2,13 @@ package com.gastos.feature.invoices
 
 import android.content.Context
 import com.gastos.feature.invoices.R
+import com.gastos.domain.model.FiscalActivity
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.InvoiceType
+import com.gastos.domain.model.TaxTreatment
 import com.gastos.domain.model.TransactionCategories
+import com.gastos.domain.model.VatDeductible
+import com.gastos.domain.model.WithholdingState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -101,6 +105,37 @@ class EditInvoiceViewModelTest {
                 })
             }
         }
+
+    @Test
+    fun `saveInvoice persists fiscal classification flags`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val productRepo = mockk<com.gastos.repository.ProductRepository>()
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val context = mockContext()
+        val original = Invoice(
+            id = 8L, fecha = 1L, proveedor = "Acme", tipo = InvoiceType.GASTO, total = 100.0,
+            ivaPercent = 0.0, irpfPercent = 0.0, activityScope = FiscalActivity.PERSONAL,
+            vatTreatment = TaxTreatment.EXEMPT, withholdingState = WithholdingState.UNKNOWN,
+            vatDeductible = VatDeductible.NO
+        )
+        coEvery { repo.getInvoiceById(8L) } returns original
+        coEvery { repo.updateInvoice(any()) } returns Unit
+        every { repo.getAllInvoices() } returns flowOf(listOf(original))
+        every { productRepo.getProductsByInvoiceId(8L) } returns kotlinx.coroutines.flow.flowOf(emptyList())
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        vm.loadInvoice(8L)
+        advanceUntilIdle()
+        vm.saveInvoice()
+        advanceUntilIdle()
+        coVerify {
+            repo.updateInvoice(match {
+                it.activityScope == FiscalActivity.PERSONAL &&
+                    it.vatTreatment == TaxTreatment.EXEMPT &&
+                    it.withholdingState == WithholdingState.UNKNOWN &&
+                    it.vatDeductible == VatDeductible.NO
+            })
+        }
+    }
 
     @Test
     fun `saveInvoice persiste subcategoria normalizada`() = runTest(dispatcher) {

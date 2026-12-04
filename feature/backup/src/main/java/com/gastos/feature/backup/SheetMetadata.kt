@@ -53,7 +53,7 @@ internal object SheetMetadata {
             val expected = expectedHeaders.map { it.toString() }
             var cursor = 0
             for (value in actual) {
-                if (cursor < expected.size && value == expected[cursor]) cursor++
+                if (cursor < expected.size && SheetsSchema.columnAliases(expected[cursor]).contains(value)) cursor++
             }
             return cursor == expected.size
         }

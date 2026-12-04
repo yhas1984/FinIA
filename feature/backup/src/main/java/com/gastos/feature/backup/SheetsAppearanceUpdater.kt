@@ -8,13 +8,13 @@ import kotlinx.coroutines.runInterruptible
 
 internal class SheetsAppearanceUpdater(private val api: Sheets, private val id: String,
     private val backup: (Spreadsheet) -> Unit, private val beforeCommit: suspend () -> Unit) {
-    suspend fun apply(locale: SheetsSchema.LocaleCode, force: Boolean = false) {
+    suspend fun apply(locale: SheetsSchema.LocaleCode, force: Boolean = false, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC) {
         val metadata = runInterruptible { api.spreadsheets().get(id).setIncludeGridData(false).execute() }
         val old = SheetsAppearancePlan.ownership(metadata)
         check(old == null || old.version <= SheetsAppearancePlan.VERSION) { "SHEETS_APPEARANCE_NEWER" }
         if (!force && old?.version == SheetsAppearancePlan.VERSION) return
         val source = runInterruptible { api.spreadsheets().get(id).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute() }
-        val requests = SheetsAppearancePlan.requests(source, locale, force)
+        val requests = SheetsAppearancePlan.requests(source, locale, force, profile)
         if (requests.isEmpty()) return
         backup(source)
         beforeCommit()

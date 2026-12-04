@@ -24,7 +24,7 @@ internal object SheetsAppearancePlan {
         return Ownership(parts[0].toInt(), parts[1].toInt())
     }
 
-    fun requests(book: Spreadsheet, locale: SheetsSchema.LocaleCode, force: Boolean = false): List<Request> {
+    fun requests(book: Spreadsheet, locale: SheetsSchema.LocaleCode, force: Boolean = false, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC): List<Request> {
         val old = ownership(book)
         check(old == null || old.version <= VERSION) { "SHEETS_APPEARANCE_NEWER" }
         if (!force && old?.version == VERSION) return emptyList()
@@ -33,7 +33,7 @@ internal object SheetsAppearancePlan {
         val descriptor = SheetsSchema.descriptor(locale)
         val spanish = locale == SheetsSchema.LocaleCode.ES
         val allSheets = book.sheets.orEmpty()
-        for (expected in managedSheetDefinitions(locale)) {
+        for (expected in managedSheetDefinitions(locale, profile)) {
             val sheet = SheetMetadata.find(book, expected.key, expected.title, expected.headers) {
                 headerRow(it)
             } ?: continue
@@ -58,7 +58,7 @@ internal object SheetsAppearancePlan {
                     .setTextFormat(TextFormat().setBold(true).setFontSize(11).setForegroundColor(white)).setWrapStrategy("WRAP"),
                     "backgroundColor,textFormat,wrapStrategy")
                 val pattern = when (logical) {
-                    in definition.dateColumns -> "yyyy-mm-dd"
+                    in definition.dateColumns -> definition.datePattern
                     in definition.percentColumns -> "0.00\" %\""
                     in definition.rateColumns -> "0.000000"
                     in definition.numberColumns -> "#,##0.00"

@@ -3,6 +3,9 @@ package com.gastos.feature.incomes
 import com.gastos.common.LocalizedNumbers
 import com.gastos.common.SaveState
 import com.gastos.common.design.brandFilterChipColors
+import com.gastos.domain.model.FiscalActivity
+import com.gastos.domain.model.TaxTreatment
+import com.gastos.domain.model.WithholdingState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -159,12 +162,24 @@ fun EditIncomeScreen(
             // IRPF visible en S04b solo en Autónomo
             if (uiState.isAutonomo) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Actividad", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(FiscalActivity.BUSINESS to "Actividad", FiscalActivity.PERSONAL to "Personal", FiscalActivity.UNKNOWN to "Sin clasificar").forEach { (value, label) ->
+                        FilterChip(
+                            selected = form.activityScope == value.name,
+                            onClick = { viewModel.updateActivityScope(value) },
+                            label = { Text(label) },
+                            enabled = !uiState.isSaving,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
                 Text("IRPF", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val selectedIrpf = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
                     listOf(15.0 to "15 %", 7.0 to "7 %", 0.0 to "0 %").forEach { (rate, label) ->
                         FilterChip(
-                            selected = selectedIrpf == rate,
+                            selected = selectedIrpf == rate && form.withholdingState == WithholdingState.KNOWN.name,
                             onClick = { viewModel.selectIrpfPreset(rate) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
@@ -172,6 +187,13 @@ fun EditIncomeScreen(
                             colors = brandFilterChipColors()
                         )
                     }
+                    FilterChip(
+                        selected = form.withholdingState == WithholdingState.UNKNOWN.name,
+                        onClick = { viewModel.markWithholdingUnknown() },
+                        label = { Text("Sin identificar") },
+                        enabled = !uiState.isSaving,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
                 }
                 val irpfVal = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
                 val retention = (amountVal ?: 0.0) * (irpfVal / 100.0)
@@ -352,7 +374,7 @@ fun EditIncomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (uiState.isAutonomo) {
-                    ManualTextField(form.issuerTaxId, { viewModel.updateDocumentField("issuerTaxId", it) }, "NIF del cliente")
+                    ManualTextField(form.recipientTaxId, viewModel::updateRecipientTaxId, "NIF del cliente")
                 }
             }
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_document_data), ManualSection.DOCUMENT, uiState.fieldErrors, uiState.validationAttempt) {
@@ -382,6 +404,24 @@ fun EditIncomeScreen(
             if (uiState.isAutonomo) {
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_taxes), ManualSection.TAXES, uiState.fieldErrors, uiState.validationAttempt,
                 summary = manualTaxSummary(form.taxes, form.ivaPercent, locale)) {
+                Text("Tratamiento IVA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        TaxTreatment.TAXABLE to "Sujeta",
+                        TaxTreatment.ZERO_RATED to "0 %",
+                        TaxTreatment.EXEMPT to "Exenta",
+                        TaxTreatment.OUT_OF_SCOPE to "No sujeta",
+                        TaxTreatment.UNKNOWN to "Sin identificar"
+                    ).forEach { (treatment, label) ->
+                        FilterChip(
+                            selected = form.vatTreatment == treatment.name,
+                            onClick = { viewModel.selectVatTreatment(treatment) },
+                            label = { Text(label) },
+                            enabled = !uiState.isSaving,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
                 if (form.taxes.isEmpty()) ManualTextField(form.ivaPercent, viewModel::updateIvaPercent, stringResource(R.string.vat_percent),
                     ManualField.VAT, uiState.fieldErrors, uiState.validationAttempt, true)
                 if (form.taxes.none { it.effect == com.gastos.domain.model.TaxEffect.WITHHOLDING }) ManualTextField(form.irpfPercent, viewModel::updateIrpfPercent, stringResource(R.string.irpf_percent),

@@ -59,7 +59,8 @@ class SheetsExportService @Inject constructor(
     private val exchangeRateProvider: ExchangeRateProvider,
     private val currencyPreference: CurrencyPreference,
     private val sheetsLinkStore: SheetsLinkStore,
-    private val operationCoordinator: SheetsOperationCoordinator
+    private val operationCoordinator: SheetsOperationCoordinator,
+    private val fiscalProfile: com.gastos.repository.FiscalProfilePreference
 ) {
     private val _appearance = kotlinx.coroutines.flow.MutableStateFlow(SheetsAppearanceState())
     val appearance: kotlinx.coroutines.flow.StateFlow<SheetsAppearanceState> = _appearance
@@ -72,6 +73,7 @@ class SheetsExportService @Inject constructor(
         private const val FINAI_SHEET_PROPERTY = "finaiSpreadsheet"
         private const val FINAI_SCHEMA_VERSION_PROPERTY = "finaiSchemaVersion"
         private const val FINAI_SCHEMA_LOCALE_PROPERTY = "finaiSchemaLocale"
+        private const val FINAI_FISCAL_PROFILE_PROPERTY = "finaiFiscalProfile"
         private const val FINAI_SHEET_PROPERTY_VALUE = "true"
         private const val LEGACY_SHEET_NAME_PREFIX = "FinAI - Export"
     }
@@ -135,12 +137,13 @@ class SheetsExportService @Inject constructor(
             val locale = if (reusable == null) resolveSchemaLocale() else resolveSpreadsheetLocale(drive, sheets, id) ?: resolveSchemaLocale()
             verifyWriter(drive, id, allowClaim = true)
             if (reusable != null) createVerifiedCopy(sheets, account, id)
-            SheetsWorkbookEngine(sheets, id, conversion(locale)) { verifyWriter(drive, id) }.write(invoices, incomes, products,
+            val profile = SheetsFiscalProfile.fromValue(fiscalProfile.fiscalProfile.value)
+            SheetsWorkbookEngine(sheets, id, conversion(locale), profile) { verifyWriter(drive, id) }.write(invoices, incomes, products,
                 full = true, initializeFilters = version != SheetsSchema.SCHEMA_VERSION, initializeWorkbook = properties["finaiInitializing"] == "true")
-            markAsFinAiSpreadsheet(drive, id, locale)
+            markAsFinAiSpreadsheet(drive, id, locale, profile)
             sheetsLinkStore.clearFingerprints(SheetsLinkStore.getAccountPreferenceKey(account.id, account.email), id)
             if (reusable?.adoptedLegacyId == true) sheetsLinkStore.clearLegacySpreadsheetId()
-            applyAppearanceSafely(account, id, sheets, drive, locale)
+            applyAppearanceSafely(account, id, sheets, drive, locale, profile)
             "https://docs.google.com/spreadsheets/d/$id/edit" to id
         }
     }
@@ -169,9 +172,10 @@ class SheetsExportService @Inject constructor(
             val properties = SheetsWorkbookAccess.read(drive, id).appProperties.orEmpty()
             check(properties[FINAI_SCHEMA_VERSION_PROPERTY]?.toIntOrNull() == SheetsSchema.SCHEMA_VERSION) { "SHEETS_SCHEMA_REQUIRED" }
             verifyWriter(drive, id)
-            SheetsWorkbookEngine(sheets, id, conversion(SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY]))) { verifyWriter(drive, id) }
+            val profile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
+            SheetsWorkbookEngine(sheets, id, conversion(SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])), profile) { verifyWriter(drive, id) }
                 .write(invoices, incomes, products, deletions = deletions)
-            applyAppearanceSafely(account, id, sheets, drive, SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY]))
+            applyAppearanceSafely(account, id, sheets, drive, SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY]), profile)
         }
     }
 
@@ -184,7 +188,8 @@ class SheetsExportService @Inject constructor(
                 val version = properties[FINAI_SCHEMA_VERSION_PROPERTY]?.toIntOrNull()
                 check(version == SheetsSchema.SCHEMA_VERSION) { "SHEETS_UNKNOWN_SCHEMA" }
                 val locale = SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])
-                applyAppearanceSafely(account, id, sheets, drive, locale, reset)
+                val profile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
+                applyAppearanceSafely(account, id, sheets, drive, locale, profile, reset)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 _appearance.value = SheetsAppearanceState(SheetsLinkStore.getAccountPreferenceKey(account.id, account.email), id, error = sheetsFailureCode(failure))
@@ -193,7 +198,7 @@ class SheetsExportService @Inject constructor(
     }
 
     private suspend fun applyAppearanceSafely(account: GoogleSignInAccount, id: String, sheets: Sheets, drive: Drive,
-        locale: SheetsSchema.LocaleCode, reset: Boolean = false) {
+        locale: SheetsSchema.LocaleCode, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC, reset: Boolean = false) {
         val key = SheetsLinkStore.getAccountPreferenceKey(account.id, account.email)
         _appearance.value = SheetsAppearanceState(key, id, applying = true)
         try {
@@ -208,7 +213,7 @@ class SheetsExportService @Inject constructor(
             SheetsAppearanceUpdater(sheets, id, { source ->
                 try { SheetsRecoverySnapshot.save(java.io.File(context.noBackupFilesDir, "sheets-recovery"), key, source) }
                 catch (error: java.io.IOException) { throw IllegalStateException("SHEETS_BACKUP_UNVERIFIED", error) }
-            }, { verifyDestination() }).apply(locale, reset)
+            }, { verifyDestination() }).apply(locale, reset, profile)
             _appearance.value = SheetsAppearanceState(key, id)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             _appearance.value = SheetsAppearanceState(key, id)
@@ -263,10 +268,11 @@ class SheetsExportService @Inject constructor(
             val book = sheetsLinkStore.getSpreadsheetId(account).takeIf(String::isNotBlank) ?: error("AUTH_OR_LINK_REQUIRED")
             val (sheets, drive) = services(account)
             val locale = recoveryLocale(drive, book)
+            val profile = recoveryProfile(drive, book)
             val file = SheetsRecoverySnapshot.list(java.io.File(context.noBackupFilesDir, "sheets-recovery"), key, book)
                 .singleOrNull { it.name == snapshot.fileName } ?: error("SHEETS_RECOVERY_UNAVAILABLE")
             val current = runInterruptible { sheets.spreadsheets().get(book).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute() }
-            val plan = SheetsRecoveryPlan.build(SheetsRecoverySnapshot.read(file), current, locale)
+            val plan = SheetsRecoveryPlan.build(SheetsRecoverySnapshot.read(file), current, locale, profile)
             SheetsRecoveryPreview(key, book, snapshot, SheetsRecoveryPlan.signature(current), plan.restoredRows, plan.removedRows)
         }
     }
@@ -278,13 +284,14 @@ class SheetsExportService @Inject constructor(
             check(key == preview.accountKey && sheetsLinkStore.getSpreadsheetId(account) == preview.workbookId) { "WRONG_ACCOUNT" }
             val (sheets, drive) = services(account)
             val locale = recoveryLocale(drive, preview.workbookId)
+            val profile = recoveryProfile(drive, preview.workbookId)
             val directory = java.io.File(context.noBackupFilesDir, "sheets-recovery")
             val file = SheetsRecoverySnapshot.list(directory, key, preview.workbookId)
                 .singleOrNull { it.name == preview.snapshot.fileName } ?: error("SHEETS_RECOVERY_UNAVAILABLE")
             val saved = SheetsRecoverySnapshot.read(file)
             val current = runInterruptible { sheets.spreadsheets().get(preview.workbookId).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute() }
             check(SheetsRecoveryPlan.signature(current) == preview.currentSignature) { "SHEETS_RECOVERY_CHANGED" }
-            val plan = SheetsRecoveryPlan.build(saved, current, locale)
+            val plan = SheetsRecoveryPlan.build(saved, current, locale, profile)
             SheetsRecoverySnapshot.save(directory, key, current, protectFileName = file.name)
             verifyWriter(drive, preview.workbookId)
             check(getLastSignedInAccount()?.let { SheetsLinkStore.getAccountPreferenceKey(it.id, it.email) } == key) { "WRONG_ACCOUNT" }
@@ -313,6 +320,9 @@ class SheetsExportService @Inject constructor(
             }
         }
     }
+
+    private fun recoveryProfile(drive: Drive, book: String): SheetsFiscalProfile =
+        SheetsFiscalProfile.fromValue(SheetsWorkbookAccess.read(drive, book).appProperties.orEmpty()["finaiFiscalProfile"])
 
     private fun recoveryLocale(drive: Drive, book: String): SheetsSchema.LocaleCode {
         check(premiumStatus.isPremium.value) { "PREMIUM_REQUIRED" }
@@ -408,7 +418,8 @@ class SheetsExportService @Inject constructor(
         files
     }
 
-    private suspend fun markAsFinAiSpreadsheet(drive: Drive, spreadsheetId: String, locale: SheetsSchema.LocaleCode = SheetsSchema.LocaleCode.ES) {
+    private suspend fun markAsFinAiSpreadsheet(drive: Drive, spreadsheetId: String, locale: SheetsSchema.LocaleCode = SheetsSchema.LocaleCode.ES,
+        profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC) {
         runInterruptible {
             drive.files().update(
                 spreadsheetId,
@@ -417,6 +428,7 @@ class SheetsExportService @Inject constructor(
                         FINAI_SHEET_PROPERTY to FINAI_SHEET_PROPERTY_VALUE,
                         FINAI_SCHEMA_VERSION_PROPERTY to SheetsSchema.SCHEMA_VERSION.toString(),
                         FINAI_SCHEMA_LOCALE_PROPERTY to locale.code,
+                        FINAI_FISCAL_PROFILE_PROPERTY to profile.appValue,
                         "finaiInitializing" to "false"
                     )
                 )

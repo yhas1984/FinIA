@@ -65,6 +65,7 @@ class SettingsRepository @Inject constructor(
     DashboardLayoutPreference,
     FloatingButtonPositionPreference,
     com.gastos.repository.UserProfileModePreference,
+    com.gastos.repository.FiscalProfilePreference,
     com.gastos.repository.AiConsentProvider {
 
     override suspend fun manualEntryDefaults(): com.gastos.repository.ManualEntryDefaults {
@@ -160,6 +161,13 @@ class SettingsRepository @Inject constructor(
     override val defaultCountry: kotlinx.coroutines.flow.StateFlow<String> =
         settings.map { it.defaultCountry }
             .stateIn(repoScope, SharingStarted.Eagerly, "ES")
+
+    override val fiscalProfile: kotlinx.coroutines.flow.StateFlow<String> =
+        settings.map { current ->
+            if (current.defaultCountryChosen && current.defaultCountry.equals("ES", ignoreCase = true) &&
+                current.profileMode == ProfileMode.AUTONOMO
+            ) "ES_AUTONOMO" else "GENERIC"
+        }.stateIn(repoScope, SharingStarted.Eagerly, "GENERIC")
 
     override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
         settings.map { it.userProfileMode }

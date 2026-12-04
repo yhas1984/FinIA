@@ -2,6 +2,7 @@ package com.gastos.di
 
 import androidx.room.migration.Migration
 import com.gastos.local.database.MIGRATION_18_19
+import com.gastos.local.database.MIGRATION_19_20
 
 /**
  * Todas las migraciones de [com.gastos.local.database.AppDatabase], en orden y en un único sitio.
@@ -32,5 +33,6 @@ val MIGRACIONES_DE_APP: Array<Migration> = arrayOf(
     MIGRATION_15_16,
     MIGRATION_16_17,
     MIGRATION_17_18,
-    MIGRATION_18_19
+    MIGRATION_18_19,
+    MIGRATION_19_20
 )

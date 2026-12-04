@@ -16,7 +16,7 @@ internal data class LegacySheetDate(val timestamp: Long) {
 internal data class SheetFormula(val value: String)
 internal data class ManagedSheet(val title: String, val headers: List<Any>, val keyIndex: Int,
     val dateColumns: Set<Int> = emptySet(), val rateColumns: Set<Int> = emptySet(), val numberColumns: Set<Int> = emptySet(), val percentColumns: Set<Int> = emptySet(),
-    val key: String = "")
+    val key: String = "", val datePattern: String = "yyyy-mm-dd")
 internal data class SheetSnapshot(val id: Int, val title: String, val rows: List<List<Any>>, val rowCount: Int = 1000, val columnCount: Int = 26)
 internal data class ManagedRecord(val values: List<Any>, val legacyKey: Long? = null, val legacyChecks: Map<Int, Any> = emptyMap())
 
@@ -32,14 +32,10 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
     init {
         var nextColumn: Int = headers.size
         columns = definition.headers.mapIndexed { index, name ->
-            val aliases: Set<String> = when (name) {
-                "Total del documento" -> setOf("Total del documento", "Total antes de retención")
-                "UUID" -> setOf("UUID", "ID")
-                "Document UUID" -> setOf("Document UUID", "InvoiceID")
-                "Product UUID" -> setOf("Product UUID", "ProductID")
-                else -> setOf(name.toString())
-            }
-            val matches: List<Int> = headers.indices.filter { headers[it] in aliases }
+            val canonical = name.toString()
+            val aliases: Set<String> = SheetsSchema.columnAliases(canonical)
+            val exact: List<Int> = headers.indices.filter { headers[it] == canonical }
+            val matches: List<Int> = exact.ifEmpty { headers.indices.filter { headers[it] in aliases } }
             check(matches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
             matches.firstOrNull() ?: nextColumn++
         }
@@ -163,7 +159,7 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
     }
 
     private fun numberFormat(index: Int): NumberFormat? = when {
-        index in definition.dateColumns -> NumberFormat().setType("DATE").setPattern("yyyy-mm-dd")
+        index in definition.dateColumns -> NumberFormat().setType("DATE").setPattern(definition.datePattern)
         index in definition.rateColumns -> NumberFormat().setType("NUMBER").setPattern("0.000000")
         index in definition.percentColumns -> NumberFormat().setType("NUMBER").setPattern("0.00\" %\"")
         index in definition.numberColumns -> NumberFormat().setType("NUMBER").setPattern("#,##0.00")

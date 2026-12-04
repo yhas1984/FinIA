@@ -33,6 +33,9 @@ object PremiumStatusModule {
     fun provideUserProfileModePreference(repo: SettingsRepository): com.gastos.repository.UserProfileModePreference = repo
 
     @Provides
+    fun provideFiscalProfilePreference(repo: SettingsRepository): com.gastos.repository.FiscalProfilePreference = repo
+
+    @Provides
     fun provideAiConsentProvider(repo: SettingsRepository): com.gastos.repository.AiConsentProvider = repo
 
     @Provides

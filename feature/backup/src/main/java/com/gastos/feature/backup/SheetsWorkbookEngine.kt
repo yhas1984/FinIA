@@ -9,12 +9,13 @@ import kotlinx.coroutines.runInterruptible
 /** A document and its dependent rows are committed in the same atomic Sheets request. */
 internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: String,
     private val conversion: SheetsSchema.ConversionSnapshot,
+    private val profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
     private val beforeCommit: suspend () -> Unit = {}) {
     private val descriptor: SheetsSchema.Descriptor = SheetsSchema.descriptor(conversion.locale)
     private val spanish: Boolean = conversion.locale == SheetsSchema.LocaleCode.ES
     private val taxTitle: String = if (spanish) "Impuestos" else "Taxes"
     private val personalTitle: String = if (spanish) "Análisis personal" else "Personal analysis"
-    private val definitions = managedSheetDefinitions(conversion.locale)
+    private val definitions = managedSheetDefinitions(conversion.locale, profile)
 
     suspend fun write(invoices: List<Invoice>, incomes: List<Income>, products: List<Product>, full: Boolean = false,
         initializeFilters: Boolean = false, deletions: Set<SheetsDocumentKey> = emptySet(), initializeWorkbook: Boolean = false) {
@@ -94,12 +95,12 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         val remoteIncomes = presentParents(incomePlan)
         val originalInvoices: Map<Long, Invoice> = invoices.associateBy { it.id }
         invoices.filter { it.tipo == InvoiceType.GASTO }.forEach { invoice ->
-            expensePlan.upsert(ManagedRecord(SheetsSchema.expenseRow(invoice, conversion), invoice.id,
-                mapOf(0 to SheetsSchema.expenseRow(invoice, conversion)[0], 1 to LegacySheetDate(invoice.fecha), 4 to invoice.proveedor, 16 to invoice.total, 17 to invoice.moneda)))
+            expensePlan.upsert(ManagedRecord(SheetsSchema.expenseRow(invoice, conversion, profile), invoice.id,
+                mapOf(0 to SheetsSchema.expenseRow(invoice, conversion, profile)[0], 1 to LegacySheetDate(invoice.fecha), 4 to invoice.proveedor, 16 to invoice.total, 17 to invoice.moneda)))
             taxes(taxPlan, invoice.documentUuid, "EXPENSE", "DOCUMENT", invoice.taxes, invoice.moneda, invoice.fecha)
         }
         allIncomes.forEach { income ->
-            incomePlan.upsert(ManagedRecord(SheetsSchema.incomeRow(income, conversion), income.id.takeIf { it > 0 },
+            incomePlan.upsert(ManagedRecord(SheetsSchema.incomeRow(income, conversion, profile), income.id.takeIf { it > 0 },
                 mapOf(1 to LegacySheetDate(income.fecha), 0 to income.concepto, 11 to income.monto, 14 to income.moneda)))
             taxes(taxPlan, income.documentUuid, "INCOME", "DOCUMENT", income.taxes, income.moneda, income.fecha)
         }
