@@ -84,6 +84,18 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
+    fun `switching back to factura does not preselect VAT`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val vm = createVm(ProfileMode.AUTONOMO)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.selectEntryKind(ExpenseEntryKind.TICKET, es)
+        vm.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, es)
+        assertEquals("", vm.form.value.ivaPercent)
+        assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
+    }
+
+    @Test
     fun `personal profile defaults to Ticket without VAT and saves null VAT`() = runTest(dispatcher) {
         val repo = mockk<InvoiceRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())

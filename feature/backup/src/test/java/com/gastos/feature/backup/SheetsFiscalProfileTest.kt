@@ -4,6 +4,7 @@ import com.gastos.domain.model.*
 import com.gastos.repository.ExchangeRateProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -125,6 +126,16 @@ class SheetsFiscalProfileTest {
         assertEquals(210.0, row[30])
     }
 
+    @Test fun `unknown row infers the rate from base and quota like the VAT summary`() {
+        for (declared in listOf<Double?>(null, 0.0)) {
+            val unknown = invoice.copy(vatTreatment = TaxTreatment.UNKNOWN, taxes = emptyList(), ivaPercent = declared)
+            val row = SheetsSchema.expenseRow(unknown, conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            assertEquals(21.0, row[6])
+            val component = VatSummaryCalculator.manualComponents(1_000.0, 210.0, declared).taxable.single()
+            assertEquals(java.math.BigDecimal("21.00"), component.rate)
+        }
+    }
+
     @Test fun `GENERIC row keeps the current shape and values`() {
         val row = SheetsSchema.expenseRow(invoice, conversion)
         assertEquals(30, row.size)
@@ -206,6 +217,21 @@ class SheetsFiscalProfileTest {
         assertEquals(100.0, row[5])
         assertEquals(0.0, row[6])
         assertEquals(0.0, row[7])
+    }
+
+    @Test fun `profile switch requires filter and appearance refresh`() {
+        val changed = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION, SheetsFiscalProfile.GENERIC,
+            SheetsFiscalProfile.ES_AUTONOMO)
+        assertTrue(changed.initializeFilters)
+        assertTrue(changed.resetAppearance)
+        val same = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION, SheetsFiscalProfile.ES_AUTONOMO,
+            SheetsFiscalProfile.ES_AUTONOMO)
+        assertFalse(same.initializeFilters)
+        assertFalse(same.resetAppearance)
+        val schema = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION - 1, SheetsFiscalProfile.ES_AUTONOMO,
+            SheetsFiscalProfile.ES_AUTONOMO)
+        assertTrue(schema.initializeFilters)
+        assertFalse(schema.resetAppearance)
     }
 
     @Test fun `tax tab labels are readable in both languages`() {

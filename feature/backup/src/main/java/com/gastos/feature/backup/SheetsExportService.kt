@@ -52,6 +52,21 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Google authentication and safe, account-scoped FinAI workbook access. */
+internal data class SheetsRefreshDecision(
+    val initializeFilters: Boolean,
+    val resetAppearance: Boolean
+)
+
+/** A fiscal-profile switch appends/renames columns, so filters and appearance must refresh. */
+internal fun sheetsRefreshDecision(
+    schemaVersion: Int?,
+    previous: SheetsFiscalProfile,
+    current: SheetsFiscalProfile
+): SheetsRefreshDecision = SheetsRefreshDecision(
+    initializeFilters = schemaVersion != SheetsSchema.SCHEMA_VERSION || previous != current,
+    resetAppearance = previous != current
+)
+
 @Singleton
 class SheetsExportService @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -139,16 +154,17 @@ class SheetsExportService @Inject constructor(
             if (reusable != null) createVerifiedCopy(sheets, account, id)
             val profile = SheetsFiscalProfile.fromValue(fiscalProfile.fiscalProfile.value)
             val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
+            val refresh = sheetsRefreshDecision(version, previousProfile, profile)
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile) { verifyWriter(drive, id) }.write(invoices, incomes, products,
                 full = true,
-                initializeFilters = version != SheetsSchema.SCHEMA_VERSION || previousProfile != profile,
+                initializeFilters = refresh.initializeFilters,
                 initializeWorkbook = properties["finaiInitializing"] == "true")
             markAsFinAiSpreadsheet(drive, id, locale, profile)
             sheetsLinkStore.clearFingerprints(SheetsLinkStore.getAccountPreferenceKey(account.id, account.email), id)
             if (reusable?.adoptedLegacyId == true) sheetsLinkStore.clearLegacySpreadsheetId()
             // A profile change appends fiscal columns; force appearance so their styles and the
             // filter range are applied in this same pass, not on a later force refresh.
-            applyAppearanceSafely(account, id, sheets, drive, locale, profile, reset = previousProfile != profile)
+            applyAppearanceSafely(account, id, sheets, drive, locale, profile, reset = refresh.resetAppearance)
             "https://docs.google.com/spreadsheets/d/$id/edit" to id
         }
     }

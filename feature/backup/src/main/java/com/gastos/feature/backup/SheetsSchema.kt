@@ -110,7 +110,9 @@ internal object SheetsSchema {
         "Document UUID" -> setOf("Document UUID", "InvoiceID")
         "Product UUID" -> setOf("Product UUID", "ProductID")
         "Importe cobrado" -> setOf("Importe", "Importe cobrado")
+        "Importe" -> setOf("Importe", "Importe cobrado")
         "Total del documento (a pagar)" -> setOf("Total del documento", "Total del documento (a pagar)", "Total antes de retención")
+        "Total del documento" -> setOf("Total del documento", "Total del documento (a pagar)", "Total antes de retención")
         "NIF cliente" -> setOf("NIF cliente", "NIF Cliente", "Customer VAT ID")
         "Retención IRPF (€)" -> setOf("Retención IRPF (€)", "Retención IRPF", "IRPF withholding (€)")
         "Actividad o personal" -> setOf("Actividad o personal", "Activity or personal")
@@ -338,8 +340,9 @@ internal object SheetsSchema {
             TaxTreatment.UNKNOWN -> when {
                 charges.size == 1 -> charges.single()
                 charges.size > 1 -> "Varios"
+                base != null && base > 0.0 && quota != null -> round6(quota / base * 100.0)
                 invoice.ivaPercent?.let { it > 0.0 } == true -> invoice.ivaPercent
-                invoice.ivaPercent == 0.0 && (base != null || quota != null) -> 0.0
+                invoice.ivaPercent == 0.0 && quota != null -> 0.0
                 else -> null
             }
         }
@@ -410,8 +413,9 @@ internal object SheetsSchema {
             TaxTreatment.UNKNOWN -> when {
                 charges.size == 1 -> charges.single()
                 charges.size > 1 -> "Varios"
+                base != null && base > 0.0 && quota != null -> round6(quota / base * 100.0)
                 income.ivaPercent?.let { it > 0.0 } == true -> income.ivaPercent
-                income.ivaPercent == 0.0 && (base != null || quota != null) -> 0.0
+                income.ivaPercent == 0.0 && quota != null -> 0.0
                 else -> null
             }
         }

@@ -52,11 +52,11 @@ class SheetsWorkbookPlanTest {
     }
 
     @Test fun `canonical header plus legacy alias is rejected instead of splitting data`() {
-        val income = ManagedSheet("Ingresos", listOf("Importe cobrado", "UUID"), 1)
+        val income = ManagedSheet("Ingresos", listOf("Importe cobrado", "UUID"), 1, strictAliasMatch = true)
         assertTrue(runCatching {
             SheetsWorkbookPlan(income, SheetSnapshot(1, "Ingresos", listOf(listOf("Importe", "Importe cobrado", "UUID"))))
         }.isFailure)
-        val expense = ManagedSheet("Recibidas", listOf("Total del documento (a pagar)", "UUID"), 1)
+        val expense = ManagedSheet("Recibidas", listOf("Total del documento (a pagar)", "UUID"), 1, strictAliasMatch = true)
         assertTrue(runCatching {
             SheetsWorkbookPlan(expense, SheetSnapshot(1, "Recibidas",
                 listOf(listOf("Total del documento", "Total del documento (a pagar)", "UUID"))))
@@ -72,6 +72,29 @@ class SheetsWorkbookPlanTest {
         val totalPlan = SheetsWorkbookPlan(expense,
             SheetSnapshot(1, "Recibidas", listOf(listOf("Total del documento", "Total antes de retención", "UUID"))))
         assertEquals(listOf(0, 2), totalPlan.columns)
+    }
+
+    @Test fun `generic plan reuses a fiscal header without adding a duplicate`() {
+        val fiscalHeaders = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
+        val plan = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(fiscalHeaders), columnCount = 40))
+        assertEquals(2, plan.columns[2])
+        assertEquals(generic.headers.size, plan.columns.size)
+        assertTrue(plan.finish().none { it.appendDimension?.dimension == "COLUMNS" })
+    }
+
+    @Test fun `ES to GENERIC to ES round trip does not duplicate headers`() {
+        val fiscal = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)[1]
+        val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]
+        val first = SheetsWorkbookPlan(generic, SheetSnapshot(1, "Ingresos", listOf(fiscal.headers), columnCount = 40))
+        assertEquals(2, first.columns[2])
+        assertTrue(first.finish().none { it.appendDimension?.dimension == "COLUMNS" })
+        val roundTripped = generic.headers + fiscal.headers.drop(generic.headers.size)
+        val back = SheetsWorkbookPlan(fiscal, SheetSnapshot(1, "Ingresos", listOf(roundTripped), columnCount = 40))
+        assertEquals(fiscal.headers.size, back.columns.size)
+        assertEquals(fiscal.headers.size, back.columns.distinct().size)
+        assertEquals(2, back.columns[2])
+        assertEquals(10, back.columns[10])
     }
     @Test fun `date money and exchange rate formats follow mapped columns in either language`() {
         for (language in SheetsSchema.LocaleCode.entries) {

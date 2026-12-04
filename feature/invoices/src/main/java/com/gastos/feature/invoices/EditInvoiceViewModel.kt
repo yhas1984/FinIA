@@ -420,11 +420,11 @@ class EditInvoiceViewModel @Inject constructor(
         _form.update { current ->
             when (kind) {
                 ExpenseEntryKind.FACTURA_RECIBIDA -> {
-                    val vat = if (!current.vatEnabled || current.ivaPercent == "0" || current.ivaPercent.isBlank()) "21" else current.ivaPercent
                     current.copy(
                         entryKind = kind,
                         vatEnabled = true,
-                        ivaPercent = vat,
+                        ivaPercent = "",
+                        vatTreatment = TaxTreatment.UNKNOWN.name,
                         taxes = emptyList(),
                         withheldAmountRead = null,
                         withheldRateRead = null,
