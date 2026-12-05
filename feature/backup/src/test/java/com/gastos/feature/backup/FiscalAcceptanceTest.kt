@@ -166,6 +166,17 @@ class FiscalAcceptanceTest {
         assertEquals(money("500.00"), result.v130.income01)
     }
 
+    @Test fun `M2 exempt income without taxBase uses monto as informative base`() {
+        val exempt = Income(
+            fecha = date(1), concepto = "Exenta", monto = 500.0, ivaPercent = 0.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.EXEMPT,
+            evidence = null
+        )
+        val result = SpanishFiscalEngine.calculate(2026, 1, emptyList(), listOf(exempt))
+        assertEquals(money("500.00"), result.v303.exemptBase)
+        assertEquals(money("500.00"), result.v130.income01)
+    }
+
     @Test fun `T1 income 130 base and withholding do not diverge`() {
         val result = SpanishFiscalEngine.calculate(2026, 1, emptyList(), listOf(sale(1_000.0)))
         assertEquals(money("1000.00"), result.v130.income01)

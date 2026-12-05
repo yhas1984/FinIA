@@ -445,13 +445,12 @@ class EditInvoiceViewModel @Inject constructor(
                     )
                 }
                 ExpenseEntryKind.TICKET -> {
-                    val activity = runCatching { FiscalActivity.valueOf(current.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
                     current.copy(
                         entryKind = kind,
                         vatEnabled = false,
                         ivaPercent = "",
                         vatTreatment = TaxTreatment.UNKNOWN.name,
-                        vatDeductible = suggestedDeductible(activity, TaxTreatment.UNKNOWN),
+                        vatDeductible = VatDeductible.NO.name,
                         taxes = emptyList(),
                         withheldAmountRead = null,
                         withheldRateRead = null,

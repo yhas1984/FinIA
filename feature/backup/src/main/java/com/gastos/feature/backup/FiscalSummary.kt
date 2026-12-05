@@ -347,7 +347,8 @@ object VatSummaryCalculator {
         val exempt = income.vatTreatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
         val zeroRated = income.vatTreatment == TaxTreatment.ZERO_RATED
         if (exempt || zeroRated) {
-            val base = income.evidence?.document?.taxBase
+            // Sin desglose, «monto» es la base informativa de un exento (no hay IVA ni retención).
+            val base = income.evidence?.document?.taxBase ?: income.monto.takeIf { it > 0.0 }
             val taxable = if (zeroRated) {
                 listOf(Component(BigDecimal.ZERO, money(base ?: 0.0), money(0.0)))
             } else emptyList()
