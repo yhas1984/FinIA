@@ -37,14 +37,16 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         if (reusableDefault != null) {
             val properties = reusableDefault.properties
             val extras = untouchedDefaults.filter { it.properties.sheetId != properties.sheetId }
+            // Never delete a tab with values, charts or notes. A lost default tab is easier to
+            // recover than silently losing user content; fail with the identity review code.
+            check(!sheetHasContent(id, reusableDefault)) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
+            extras.forEach { extra -> check(!sheetHasContent(id, extra)) { "SHEETS_LEGACY_IDENTITY_REVIEW" } }
             extras.forEach { extra ->
                 requests += Request().setDeleteSheet(DeleteSheetRequest().setSheetId(extra.properties.sheetId))
             }
             // Drive may create more than one empty default tab. Keep one, delete the rest.
             requests += Request().setUpdateSheetProperties(UpdateSheetPropertiesRequest()
                 .setProperties(SheetProperties().setSheetId(properties.sheetId).setTitle(descriptor.recibidasTitle)).setFields("title"))
-            // Values must still be read by the old title until the atomic rename is committed.
-            check(sheets.spreadsheets().values().get(id, "'${properties.title.replace("'", "''")}'").execute().getValues().isNullOrEmpty()) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
             properties.title = descriptor.recibidasTitle
             // Keep the extra sheets in the metadata until identity resolution so new sheet IDs
             // stay above the original maximum; they are deleted in the same atomic batch.
@@ -241,6 +243,28 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
                 }
                 if (!applied) throw failure
                 break
+            }
+        }
+    }
+
+    private fun sheetHasContent(id: String, sheet: Sheet): Boolean {
+        val title = sheet.properties.title.replace("'", "''")
+        val values = sheets.spreadsheets().values().get(id, "'$title'").execute().getValues()
+        if (!values.isNullOrEmpty()) return true
+        if (!sheet.charts.isNullOrEmpty() || !sheet.merges.isNullOrEmpty() ||
+            !sheet.conditionalFormats.isNullOrEmpty() || !sheet.filterViews.isNullOrEmpty() ||
+            !sheet.protectedRanges.isNullOrEmpty() || sheet.basicFilter != null) return true
+        // Values do not expose cell notes. Read only this tab's grid data before deleting it.
+        val detailed: Spreadsheet? = sheets.spreadsheets().get(id).setIncludeGridData(true)
+            .setRanges(listOf("'$title'")).execute()
+        val detailSheet = detailed?.sheets.orEmpty().firstOrNull {
+            it.properties.sheetId == sheet.properties.sheetId
+        } ?: return false
+        return detailSheet.data.orEmpty().any { grid ->
+            grid.getRowData().orEmpty().any { row ->
+                row.getValues().orEmpty().any { cell ->
+                    cell.getUserEnteredValue() != null || !cell.getNote().isNullOrEmpty()
+                }
             }
         }
     }

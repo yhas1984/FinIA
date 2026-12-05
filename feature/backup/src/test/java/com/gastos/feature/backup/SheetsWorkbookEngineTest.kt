@@ -266,15 +266,36 @@ class SheetsWorkbookEngineTest {
         assertEquals("Trimestre", header[33].userEnteredValue.stringValue)
     }
 
-    private fun prepareTwoDefaultSheets() {
-        val sheets = listOf(
+    private fun prepareTwoDefaultSheets(
+        secondValues: List<List<Any>> = emptyList(),
+        thirdValues: List<List<Any>>? = null,
+        secondHasChart: Boolean = false,
+        secondHasNote: Boolean = false
+    ) {
+        val second = Sheet().setProperties(SheetProperties().setSheetId(1).setTitle("Hoja 2")
+            .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
+            .setCharts(if (secondHasChart) listOf(EmbeddedChart().setChartId(9)) else emptyList())
+        if (secondHasNote) {
+            second.setData(listOf(GridData().setRowData(listOf(RowData().setValues(listOf(
+                CellData().setNote("keep note")))))))
+        }
+        val sheets = mutableListOf(
             Sheet().setProperties(SheetProperties().setSheetId(0).setTitle("Hoja 1")
                 .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30))),
-            Sheet().setProperties(SheetProperties().setSheetId(1).setTitle("Hoja 2")
-                .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
+            second
         )
+        if (thirdValues != null) {
+            sheets += Sheet().setProperties(SheetProperties().setSheetId(2).setTitle("Hoja 3")
+                .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
+        }
         every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(sheets)
+        every { api.spreadsheets().get("book").setIncludeGridData(true).setRanges(any()).execute() } returns
+            Spreadsheet().setSheets(sheets)
         every { api.spreadsheets().values().get("book", "'Hoja 1'").execute() } returns ValueRange().setValues(emptyList())
+        every { api.spreadsheets().values().get("book", "'Hoja 2'").execute() } returns ValueRange().setValues(secondValues)
+        if (thirdValues != null) {
+            every { api.spreadsheets().values().get("book", "'Hoja 3'").execute() } returns ValueRange().setValues(thirdValues)
+        }
         every {
             api.spreadsheets().values().batchGet("book").setRanges(any()).setValueRenderOption("UNFORMATTED_VALUE")
                 .setDateTimeRenderOption("SERIAL_NUMBER").execute()
@@ -311,10 +332,48 @@ class SheetsWorkbookEngineTest {
         assertTrue(requests.none { it.addSheet?.properties?.title?.startsWith("Hoja") == true })
     }
 
+    @Test fun `extra default sheet with data aborts before any delete`() = runTest {
+        prepareTwoDefaultSheets(secondValues = listOf(listOf("keep me")))
+        val result = runCatching {
+            SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        }
+        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertTrue(batches.isEmpty())
+    }
+
+    @Test fun `empty extra default sheet with a chart aborts before any delete`() = runTest {
+        prepareTwoDefaultSheets(secondHasChart = true)
+        val result = runCatching {
+            SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        }
+        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertTrue(batches.isEmpty())
+    }
+
+    @Test fun `extra default sheet with a note aborts before any delete`() = runTest {
+        prepareTwoDefaultSheets(secondHasNote = true)
+        val result = runCatching {
+            SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        }
+        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertTrue(batches.isEmpty())
+    }
+
+    @Test fun `personal third sheet with data is never deleted`() = runTest {
+        prepareTwoDefaultSheets(thirdValues = listOf(listOf("personal value")))
+        val result = runCatching {
+            SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        }
+        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertTrue(batches.isEmpty())
+    }
+
     @Test fun `initial single empty sheet is reused and renamed once`() = runTest {
         val empty = Sheet().setProperties(SheetProperties().setSheetId(0).setTitle("Sheet1")
             .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
         every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(listOf(empty))
+        every { api.spreadsheets().get("book").setIncludeGridData(true).setRanges(any()).execute() } returns
+            Spreadsheet().setSheets(listOf(empty))
         every { api.spreadsheets().values().get("book", "'Sheet1'").execute() } returns ValueRange().setValues(emptyList())
         every {
             api.spreadsheets().values().batchGet("book").setRanges(any()).setValueRenderOption("UNFORMATTED_VALUE")
