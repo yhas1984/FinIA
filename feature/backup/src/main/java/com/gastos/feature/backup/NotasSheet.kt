@@ -10,6 +10,7 @@ internal object NotasSheet {
         add(listOf("Pagos previos 130", summary.v130.previous05.toPlainString()))
         add(listOf("Compensación 303", summary.v303.compensation110.toPlainString()))
         add(listOf("Aviso", "Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos."))
+        summary.warnings.forEach { add(listOf("Aviso", it)) }
         summary.notIncluded.forEach { add(listOf("No incluye", it)) }
     }
 }

@@ -122,6 +122,56 @@ class SpanishFiscalEngineTest {
     }
 
     @Test
+    fun `non deductible expense stays out of 303 input and inside 130`() {
+        val result = SpanishFiscalEngine.calculate(
+            2026, 1,
+            listOf(expense(300.0, 63.0, VatDeductible.YES), expense(100.0, 21.0, VatDeductible.NO)),
+            listOf(income(1, 1_000.0, 21.0, 210.0))
+        )
+        assertEquals(money("63.00"), result.v303.inputTotal)
+        assertEquals(money("147.00"), result.v303.result46)
+        assertEquals(money("1000.00"), result.v130.income01)
+        assertEquals(money("421.00"), result.v130.expenses02)
+    }
+
+    @Test
+    fun `303 does not duplicate a legacy income and its emitted invoice`() {
+        val uuid = "legacy-income-same"
+        val legacyInvoice = Invoice(
+            id = 10, documentUuid = uuid, fecha = date(2026, 1, 15), proveedor = "Cliente",
+            tipo = InvoiceType.INGRESO, total = 1_210.0, baseImponible = 1_000.0, cuotaIva = 210.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            taxes = listOf(tax(21.0, 1_000.0, 210.0))
+        )
+        val legacyIncome = Income(
+            id = 10, documentUuid = uuid, fecha = date(2026, 1, 15), concepto = "Cliente", monto = 1_210.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            taxes = listOf(tax(21.0, 1_000.0, 210.0))
+        )
+        val result = SpanishFiscalEngine.calculate(2026, 1, listOf(legacyInvoice), listOf(legacyIncome))
+        assertEquals(money("210.00"), result.v303.outputQuota)
+        assertEquals(money("210.00"), result.v303.result46)
+    }
+
+    @Test
+    fun `130 derives non deductible VAT from base and rate without quota`() {
+        val invoice = expense(100.0, 21.0, VatDeductible.NO).copy(cuotaIva = null, taxes = emptyList())
+        val result = SpanishFiscalEngine.calculate(2026, 1, listOf(invoice), emptyList())
+        assertEquals(money("121.00"), result.v130.expenses02)
+    }
+
+    @Test
+    fun `130 keeps a zero rated income without evidence at its amount`() {
+        val zero = Income(
+            fecha = date(2026, 1, 15), concepto = "Cero", monto = 100.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.ZERO_RATED,
+            taxes = emptyList(), evidence = null
+        )
+        val result = SpanishFiscalEngine.calculate(2026, 1, emptyList(), listOf(zero))
+        assertEquals(money("100.00"), result.v130.income01)
+    }
+
+    @Test
     fun `engine always uses EUR and Madrid period`() {
         val foreign = income(1, 500.0, 21.0, 105.0).copy(moneda = "USD")
         val result = SpanishFiscalEngine.calculate(2026, 1, emptyList(), listOf(foreign))

@@ -47,8 +47,8 @@ class TrimestresSheetTest {
             it[0] == block && it[1] == concept
         }?.get(2)
         assertEquals(2_100.0, value("303", "IVA devengado"))
-        assertEquals(100.0, value("303", "IVA deducible"))
-        assertEquals(2_000.0, value("303", "Resultado 46"))
+        assertEquals(0.0, value("303", "IVA deducible"))
+        assertEquals(2_100.0, value("303", "Resultado 46"))
         assertEquals(10_000.0, value("130", "01 Ingresos de actividad"))
         assertEquals(2_000.0, value("130", "02 Gastos deducibles"))
         assertEquals(8_000.0, value("130", "03 Rendimiento neto"))

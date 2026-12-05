@@ -69,6 +69,6 @@ class QuarterFiscalParityTest {
         assertTrue(text.any { it.contains("303 estimado") })
         assertTrue(text.any { it.contains("130 estimado") })
         assertTrue(text.any { it.contains("Casilla 69") })
-        assertEquals(BigDecimal("2000.00"), quarter.v303.result46)
+        assertEquals(BigDecimal("2100.00"), quarter.v303.result46)
     }
 }

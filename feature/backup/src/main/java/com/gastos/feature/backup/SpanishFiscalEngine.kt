@@ -68,7 +68,8 @@ data class QuarterFiscalSummary(
     val v303: Fiscal303,
     val v130: Fiscal130,
     val manual: FiscalManualInputs,
-    val notIncluded: List<String> = NOT_INCLUDED
+    val notIncluded: List<String> = NOT_INCLUDED,
+    val warnings: List<String> = emptyList()
 ) {
     companion object {
         val NOT_INCLUDED = listOf(
@@ -100,16 +101,30 @@ object SpanishFiscalEngine {
     ): QuarterFiscalSummary {
         require(quarter in 1..4) { "trimestre fuera de rango" }
         val period = VatPeriodCalculator.quarter(year, quarter, MADRID)
+        val mergedIncomes = mergeIncomes(invoices, incomes)
+        // 303: solo gastos de actividad con IVA deducible. Un gasto NO deducible no entra en la 45;
+        // su IVA se suma a la base del 130. Las facturas emitidas van por mergedIncomes para no
+        // duplicar el ingreso legacy y la factura con el mismo UUID.
+        val expenseInvoices = invoices.filter {
+            it.tipo == InvoiceType.GASTO && it.activityScope != FiscalActivity.PERSONAL &&
+                it.vatDeductible != com.gastos.domain.model.VatDeductible.NO
+        }
         val vat = VatSummaryCalculator.summary(
             period = period,
             currency = "EUR",
-            invoices = invoices.filter { it.tipo != InvoiceType.GASTO || it.activityScope != FiscalActivity.PERSONAL },
-            incomes = incomes.filter { it.activityScope != FiscalActivity.PERSONAL },
+            invoices = expenseInvoices,
+            incomes = mergedIncomes.filter { it.activityScope != FiscalActivity.PERSONAL },
             fiscalConfig = null
         )
         val v303 = build303(vat, manual)
         val v130 = build130(year, quarter, invoices, incomes, manual)
-        return QuarterFiscalSummary(period = period, v303 = v303, v130 = v130, manual = manual)
+        val warnings = vat.output.lines
+            .filter { line -> line.base.signum() != 0 || line.quota.signum() != 0 }
+            .filter { line -> line.rate.compareTo(BigDecimal("21")) != 0 && line.rate.compareTo(BigDecimal("10")) != 0 &&
+                line.rate.compareTo(BigDecimal("4")) != 0 && line.rate.signum() != 0 }
+            .map { line -> "Tipo ${line.rate.stripTrailingZeros().toPlainString()} % fuera del MVP; revisa el documento" }
+            .distinct()
+        return QuarterFiscalSummary(period = period, v303 = v303, v130 = v130, manual = manual, warnings = warnings)
     }
 
     private fun build303(vat: FiscalSummary, manual: FiscalManualInputs): Fiscal303 {
@@ -148,6 +163,10 @@ object SpanishFiscalEngine {
             put("110", compensation)
             put("78", applied)
             put("69", result69)
+            put("60", compensation)
+            put("61", applied)
+            put("62", result46)
+            put("63", result69)
         }
         return Fiscal303(
             lines = lines,
@@ -227,10 +246,11 @@ object SpanishFiscalEngine {
     private fun baseOf(income: Income): BigDecimal {
         val components = VatSummaryCalculator.incomeComponents(income)
         val bases = components.taxable.map { it.base }
-        if (bases.isNotEmpty()) return bases.fold(ZERO_MONEY) { acc, value -> acc.add(value) }
+        val componentBase = if (bases.isNotEmpty()) bases.fold(ZERO_MONEY) { acc, value -> acc.add(value) } else ZERO_MONEY
+        if (componentBase.signum() > 0) return componentBase
         val evidence = income.evidence?.document?.taxBase
-        if (evidence != null) return VatSummaryCalculator.money(evidence)
-        // Sin desglose se usa el importe como base informativa, nunca se inventa un tipo.
+        if (evidence != null && evidence > 0.0) return VatSummaryCalculator.money(evidence)
+        // 0 % sin desglose o evidencia: el importe del ingreso es la base informativa.
         return VatSummaryCalculator.money(income.monto)
     }
 
@@ -245,13 +265,16 @@ object SpanishFiscalEngine {
 
     private fun expenseOf(invoice: Invoice): BigDecimal {
         val chargeBases = invoice.taxes.filter { it.effect == TaxEffect.CHARGE }.mapNotNull { it.base }
+        val gross = invoice.total
+        val rate = invoice.ivaPercent
+        val derivedBase = if (rate != null && rate > 0.0) gross / (1.0 + rate / 100.0) else gross
         val base = invoice.baseImponible
             ?: chargeBases.takeIf { it.isNotEmpty() }?.fold(0.0) { acc, value -> acc + value }
-            ?: invoice.total
+            ?: derivedBase
         val chargeAmounts = invoice.taxes.filter { it.effect == TaxEffect.CHARGE }.mapNotNull { it.amount }
         val vat = invoice.cuotaIva
             ?: chargeAmounts.takeIf { it.isNotEmpty() }?.fold(0.0) { acc, value -> acc + value }
-            ?: 0.0
+            ?: if (rate != null && rate > 0.0) base * rate / 100.0 else 0.0
         val includeVat = invoice.vatDeductible == com.gastos.domain.model.VatDeductible.NO
         return VatSummaryCalculator.money(base + if (includeVat) vat else 0.0)
     }

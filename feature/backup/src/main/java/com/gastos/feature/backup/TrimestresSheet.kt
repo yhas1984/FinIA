@@ -39,6 +39,7 @@ internal object TrimestresSheet {
             "No incluye casillas 13–19")
         rows += listOf("Notas", "Supuestos", "España peninsular y Baleares, régimen general, estimación directa, EUR y Europe/Madrid.",
             "Actividad no agrícola")
+        summary.warnings.forEach { warning -> rows += listOf("Aviso", warning, "", "") }
         summary.notIncluded.forEach { item -> rows += listOf("No incluye", item, "", "") }
         return rows
     }

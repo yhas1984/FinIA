@@ -297,7 +297,8 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
 @Composable
 private fun QuarterFiscalRow(label: String, value: java.math.BigDecimal, locale: java.util.Locale, emphasized: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
         Text(formatMoney(value.toDouble(), "EUR", locale),
             style = if (emphasized) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
             else MaterialTheme.typography.bodySmall)
@@ -379,7 +380,8 @@ private fun VatBlockCard(title: String, block: VatBlock, currency: String) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f))
                 Text(
                     text = formatMoney(block.quota.toDouble(), currency, locale),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
@@ -393,7 +395,8 @@ private fun VatBlockCard(title: String, block: VatBlock, currency: String) {
                         Text(
                             text = "IVA ${FiscalSummaryText.rate(line.rate)} · Base ${formatMoney(line.base.toDouble(), currency, locale)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = formatMoney(line.quota.toDouble(), currency, locale),
