@@ -1,6 +1,7 @@
 package com.gastos.feature.backup
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,10 +18,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gastos.common.design.EssentialHeader
 import com.gastos.domain.model.formatMoney
@@ -74,6 +77,17 @@ fun QuarterVatDetailScreen(
                         )
                     }
                 }
+            }
+        },
+        bottomBar = {
+            Surface(tonalElevation = 2.dp) {
+                Text(
+                    "Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                )
             }
         }
     ) { padding ->
@@ -150,9 +164,15 @@ fun QuarterVatDetailScreen(
                                 Text("Documentos incluidos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("${summary.output.documents + summary.input.documents}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(Modifier.fillMaxWidth()
+                                .clickable(enabled = summary.totalExcluded > 0) { onReviewExpenses() },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically) {
                                 Text("Incidencias", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${summary.totalExcluded}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
+                                Text(
+                                    if (summary.totalExcluded > 0) "${summary.totalExcluded} · Revisar" else "0",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                                )
                             }
                         }
                     }
@@ -276,6 +296,7 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
             QuarterFiscalRow("IVA deducible", quarter.v303.inputTotal, locale)
             QuarterFiscalRow("Resultado 46", quarter.v303.result46, locale)
             QuarterFiscalRow("Compensación 110", quarter.v303.compensation110, locale)
+            QuarterFiscalRow("78 · Compensación aplicada", quarter.v303.applied78, locale)
             QuarterFiscalRow("Resultado 69", quarter.v303.result69, locale, emphasized = true)
             Text("Exenta ${formatMoney(quarter.v303.exemptBase.toDouble(), "EUR", locale)} · No sujeta ${formatMoney(quarter.v303.outOfScopeBase.toDouble(), "EUR", locale)}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -288,20 +309,35 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
             QuarterFiscalRow("05 Pagos previos", quarter.v130.previous05, locale)
             QuarterFiscalRow("06 Retenciones", quarter.v130.withholdings06, locale)
             QuarterFiscalRow("07 Resultado previo", quarter.v130.result07, locale, emphasized = true)
-            Text("Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Text("No incluye", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            quarter.notIncluded.forEach { item ->
+                Text("· $item", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 @Composable
 private fun QuarterFiscalRow(label: String, value: java.math.BigDecimal, locale: java.util.Locale, emphasized: Boolean = false) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f))
-        Text(formatMoney(value.toDouble(), "EUR", locale),
-            style = if (emphasized) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-            else MaterialTheme.typography.bodySmall)
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val valueStyle = if (emphasized) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+    else MaterialTheme.typography.bodySmall
+    if (stacked) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth())
+            Text(formatMoney(value.toDouble(), "EUR", locale), style = valueStyle,
+                maxLines = 1, softWrap = false, textAlign = TextAlign.End)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(end = 8.dp))
+            Text(formatMoney(value.toDouble(), "EUR", locale), style = valueStyle,
+                maxLines = 1, softWrap = false, textAlign = TextAlign.End)
+        }
     }
 }
 
@@ -369,6 +405,7 @@ private fun ManualInputsCard(
 @Composable
 private fun VatBlockCard(title: String, block: VatBlock, currency: String) {
     val locale = LocalLocale.current.platformLocale
+    val stacked = LocalDensity.current.fontScale > 1.3f
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -379,29 +416,49 @@ private fun VatBlockCard(title: String, block: VatBlock, currency: String) {
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.weight(1f))
-                Text(
-                    text = formatMoney(block.quota.toDouble(), currency, locale),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
-                )
+            if (stacked) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = formatMoney(block.quota.toDouble(), currency, locale),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                        maxLines = 1, softWrap = false, textAlign = TextAlign.End
+                    )
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp))
+                    Text(
+                        text = formatMoney(block.quota.toDouble(), currency, locale),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                        maxLines = 1, softWrap = false, textAlign = TextAlign.End
+                    )
+                }
             }
             if (block.lines.isEmpty()) {
                 Text("Sin cuotas registradas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 block.lines.forEach { line ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            text = "IVA ${FiscalSummaryText.rate(line.rate)} · Base ${formatMoney(line.base.toDouble(), currency, locale)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = formatMoney(line.quota.toDouble(), currency, locale),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-                        )
+                    val label = "IVA ${FiscalSummaryText.rate(line.rate)} · Base ${formatMoney(line.base.toDouble(), currency, locale)}"
+                    val amount = formatMoney(line.quota.toDouble(), currency, locale)
+                    if (stacked) {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                            Text(label, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth())
+                            Text(amount, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1, softWrap = false, textAlign = TextAlign.End)
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp))
+                            Text(amount, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1, softWrap = false, textAlign = TextAlign.End)
+                        }
                     }
                 }
             }

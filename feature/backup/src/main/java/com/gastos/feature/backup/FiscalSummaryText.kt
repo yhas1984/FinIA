@@ -55,7 +55,19 @@ object FiscalSummaryText {
     fun money(value: BigDecimal, currency: String): String {
         val symbols = DecimalFormatSymbols.getInstance(Locale.getDefault())
         val format = DecimalFormat("#,##0.00", symbols)
-        return "${format.format(value)} $currency"
+        val unit = if (currency.equals("EUR", ignoreCase = true)) "€" else currency
+        return "${format.format(value)} $unit"
+    }
+
+    /** Plazo con año, incluido el 4T que se presenta en enero del año siguiente. */
+    fun deadline(period: VatPeriod, fiscalConfig: CountryFiscalConfig? = null): String? {
+        val hint = period.deadlineHint(fiscalConfig) ?: return null
+        val year = when {
+            period.type == VatPeriodType.QUARTERLY && period.quarter == 4 -> period.year + 1
+            period.type == VatPeriodType.MONTHLY && period.month == 12 -> period.year + 1
+            else -> period.year
+        }
+        return "$hint $year"
     }
 
     /** Solo el número, con separador local y dos decimales. La moneda va en la cabecera de la columna. */
@@ -78,7 +90,7 @@ object FiscalSummaryText {
         val out = mutableListOf<String>()
         out += labels.title
         val period = summary.period.label()
-        val deadline = summary.period.deadlineHint(fiscalConfig)
+        val deadline = deadline(summary.period, fiscalConfig)
         val head = StringBuilder("${labels.period}: $period")
         if (deadline != null) head.append(" · ${labels.deadline}: $deadline")
         out += head.toString()
@@ -143,7 +155,8 @@ object FiscalSummaryText {
             out += "  06 Retenciones: ${money(quarter.v130.withholdings06, quarter.currency)}"
             out += "  07 Resultado previo: ${money(quarter.v130.result07, quarter.currency)}"
             out += "  Nota: 07 es resultado previo; no incluye casillas 13–19."
-            out += "No incluye: " + quarter.notIncluded.joinToString("; ")
+            out += "No incluye"
+            quarter.notIncluded.forEach { item -> out += "  · $item" }
         }
 
         if (summary.excluded.isNotEmpty()) {
@@ -172,7 +185,7 @@ object FiscalSummaryText {
         val rows = mutableListOf<List<String>>()
         rows += listOf(labels.title)
         rows += listOf(labels.period, summary.period.label())
-        summary.period.deadlineHint(fiscalConfig)?.let { rows += listOf(labels.deadline, it) }
+        deadline(summary.period, fiscalConfig)?.let { rows += listOf(labels.deadline, it) }
         rows += listOf(labels.country, summary.countryCode)
         rows += listOf(labels.currency, summary.currency)
         rows.add(emptyList())

@@ -108,7 +108,7 @@ class FiscalSummaryWriter @Inject constructor(
             fun drawHeader() {
                 canvas.drawRect(0f, 0f, 595f, 96f, accent)
                 canvas.drawText(labels.title, margin, 44f, header)
-                val deadline = summary.period.deadlineHint(fiscalConfig)
+                val deadline = FiscalSummaryText.deadline(summary.period, fiscalConfig)
                 val sub = summary.period.label() + if (deadline != null) "   ·   " + labels.deadline + ": " + deadline else ""
                 canvas.drawText(sub, margin, 66f, headerSub)
                 val meta = (if (summary.countryCode.isNotBlank()) labels.country + ": " + summary.countryCode + "   ·   " else "") +
@@ -236,8 +236,13 @@ class FiscalSummaryWriter @Inject constructor(
                 paragraph("05 ${FiscalSummaryText.money(quarter.v130.previous05, quarter.currency)} · " +
                     "06 ${FiscalSummaryText.money(quarter.v130.withholdings06, quarter.currency)} · " +
                     "07 ${FiscalSummaryText.money(quarter.v130.result07, quarter.currency)}", cellBold, top = 2f)
-                paragraph("07 es resultado previo; no incluye 13–19. " + quarter.notIncluded.joinToString("; "),
-                    muted, top = 2f, lineGap = 12f)
+                paragraph("07 es resultado previo; no incluye 13–19.", muted, top = 2f, lineGap = 12f)
+                ensureRoom(30f)
+                canvas.drawText("No incluye", margin, y, section)
+                y += 14f
+                quarter.notIncluded.forEach { item ->
+                    paragraph("· $item", muted, top = 0f, lineGap = 12f)
+                }
                 y += 6f
             }
 
