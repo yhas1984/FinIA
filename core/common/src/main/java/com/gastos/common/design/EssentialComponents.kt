@@ -33,8 +33,11 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EssentialHeader(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    TopAppBar(title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-        maxLines = 2, overflow = TextOverflow.Ellipsis) },
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    TopAppBar(modifier = Modifier.heightIn(min = 64.dp), title = {
+        Text(title, style = if (largeText) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold, maxLines = if (largeText) 1 else 2, overflow = TextOverflow.Ellipsis)
+    },
         navigationIcon = { onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.essential_back)) } } },
         actions = actions, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
 }

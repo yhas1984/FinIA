@@ -7,7 +7,11 @@ import com.gastos.feature.settings.AppSettings
 
 sealed interface CountryResolution {
     data object Resolving : CountryResolution
-    data class Decided(val state: ReformCountryState) : CountryResolution
+    data class Decided(
+        val state: ReformCountryState,
+        val playCountry: String? = null,
+        val playResolved: Boolean = false
+    ) : CountryResolution
 }
 
 /**
@@ -16,23 +20,31 @@ sealed interface CountryResolution {
  */
 object ReformGateAndroid {
 
-    private fun decide(settings: AppSettings, billingCountry: String?): CountryResolution =
+    private fun decide(
+        settings: AppSettings,
+        billingCountry: String?,
+        playResolved: Boolean
+    ): CountryResolution =
         CountryResolution.Decided(
             ReformGate.stateFor(
                 userCountry = settings.defaultCountry.takeIf { settings.defaultCountryChosen },
                 userChosen = settings.defaultCountryChosen,
                 billingCountry = billingCountry,
                 profile = settings.userProfileMode
-            )
+            ),
+            playCountry = billingCountry,
+            playResolved = playResolved
         )
 
     fun fromSettings(settings: AppSettings): CountryResolution? =
-        if (settings.defaultCountryChosen) decide(settings, billingCountry = null) else null
+        if (settings.defaultCountryChosen) decide(settings, billingCountry = null, playResolved = false) else null
 
     suspend fun resolve(context: Context, settings: AppSettings): CountryResolution {
         fromSettings(settings)?.let { return it }
-        if (ReformGate.debugOverrideValue() != null) return decide(settings, billingCountry = null)
+        if (ReformGate.debugOverrideValue() != null) {
+            return decide(settings, billingCountry = null, playResolved = false)
+        }
         val billingCountry = PlayCountryProvider.countryCode(context)
-        return decide(settings, billingCountry)
+        return decide(settings, billingCountry, playResolved = true)
     }
 }

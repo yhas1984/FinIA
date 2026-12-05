@@ -46,13 +46,13 @@ TODO TU CONTROL FINANCIERO EN UN SOLO LUGAR
 • Correcciones individuales desde el chat con opción de deshacer.
 
 GOOGLE DRIVE Y GOOGLE SHEETS
-Con Premium, sincroniza desde FinAI a un mismo libro de Google Sheets: gastos, ingresos, productos, impuestos y resumen, con filtros por mes y año y espacio para tu análisis. Las hojas y columnas personales se conservan. Guarda automáticamente en Drive los originales de imágenes y PDF de gastos e ingresos. Las copias cifradas automáticas guardan datos y referencias; las imágenes se sincronizan por separado.
+Con Premium, sincroniza un único libro de Google Sheets con Facturas Recibidas, Ingresos, Productos, Impuestos, Resumen y Análisis personal. El perfil fiscal ES_AUTONOMO añade Trimestres y Notas (303/130 estimados). Es un resumen informativo: no es autoliquidación, no sustituye a un gestor y FinAI no presenta modelos. No incluye Canarias, Ceuta/Melilla, forales, recargo, módulos, intracomunitarias, prorrata, bienes de inversión, criterio de caja, moneda extranjera ni 13–19 del 130. Las hojas y columnas personales se conservan; Drive guarda originales y backup cifrado.
 
 BACKUP CIFRADO Y RECUPERABLE
 Exporta una copia .finai protegida con tu contraseña. Elige solo datos o una copia completa con fotografías. Las copias conservan movimientos, productos, historial, ajustes fiscales e identificadores necesarios para recuperar las imágenes vinculadas.
 
 CAPTURA OPCIONAL DE WALLET
-Con tu permiso de acceso a notificaciones en Android, registra avisos compatibles de pagos futuros de Google Wallet en el móvil. Requiere importe, moneda y comercio claros. No guarda el texto original ni lo envía a la IA. Vincular un recibo requiere confirmación; un pago no permite deducir impuestos. Puedes desactivarlo cuando quieras.
+Con permiso de notificaciones, registra avisos compatibles de pagos futuros de Google Wallet. Requiere importe, moneda y comercio; no guarda el texto original ni lo envía a la IA. Un pago no deduce impuestos. Puedes desactivarlo cuando quieras.
 
 PRIVACIDAD Y CONTROL
 Los movimientos y el historial se guardan en el dispositivo. Las funciones de IA envían a Gemini el texto, documento y contexto necesario para tu solicitud, mediante la clave API que configuras. Drive y Sheets solo se usan cuando conectas tu cuenta de Google y autorizas esas funciones.

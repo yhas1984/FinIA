@@ -71,7 +71,11 @@ data class EditIncomeForm(
     val isCustomSubcategory: Boolean = false,
     val ivaPercent: String = "0.0",
     val irpfPercent: String = "0.0",
-    val notas: String = ""
+    val notas: String = "",
+    val recipientTaxId: String = "",
+    val activityScope: String = FiscalActivity.UNKNOWN.name,
+    val vatTreatment: String = TaxTreatment.UNKNOWN.name,
+    val withholdingState: String = WithholdingState.UNKNOWN.name
 ) : java.io.Serializable
 
 @HiltViewModel
@@ -217,7 +221,11 @@ class EditIncomeViewModel @Inject constructor(
                             } ?: false,
                             ivaPercent = income.ivaPercent?.let { LocalizedNumbers.format(it, locale) }.orEmpty(),
                             irpfPercent = LocalizedNumbers.format(income.irpfPercent, locale),
-                            notas = income.notas ?: ""
+                            notas = income.notas ?: "",
+                            recipientTaxId = income.evidence?.document?.recipientTaxId.orEmpty(),
+                            activityScope = income.activityScope.name,
+                            vatTreatment = income.vatTreatment.name,
+                            withholdingState = income.withholdingState.name
                         )
                     }
                     rememberBaseline()
@@ -309,6 +317,44 @@ class EditIncomeViewModel @Inject constructor(
             )
         }
     }
+    fun updateActivityScope(value: FiscalActivity) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(activityScope = value.name) } }
+
+    fun updateRecipientTaxId(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(recipientTaxId = value) } }
+
+    fun markWithholdingUnknown() { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(withholdingState = WithholdingState.UNKNOWN.name) } }
+
+    fun selectVatPreset(percent: Double, locale: Locale) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            it.copy(
+                vatTreatment = if (percent == 0.0) TaxTreatment.ZERO_RATED.name else TaxTreatment.TAXABLE.name,
+                ivaPercent = LocalizedNumbers.format(percent, locale),
+                taxes = emptyList()
+            )
+        }
+    }
+
+    fun selectVatTreatment(treatment: TaxTreatment, locale: Locale) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            val current = LocalizedNumbers.parse(it.ivaPercent, locale)
+            val rate = when (treatment) {
+                TaxTreatment.TAXABLE -> if (current == null || current <= 0.0) {
+                    LocalizedNumbers.format(21.0, locale)
+                } else {
+                    it.ivaPercent
+                }
+                TaxTreatment.ZERO_RATED -> "0"
+                else -> ""
+            }
+            it.copy(
+                vatTreatment = treatment.name,
+                ivaPercent = rate,
+                taxes = emptyList()
+            )
+        }
+    }
+
     fun updateIvaPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(ivaPercent = value, manualAmountAdjusted = false) } }
     fun updateIrpfPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(irpfPercent = value, manualAmountAdjusted = false) } }
     fun updateNotas(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(notas = value) } }
@@ -424,6 +470,7 @@ class EditIncomeViewModel @Inject constructor(
                             kind = form.documentKind.takeIf(String::isNotBlank),
                             number = form.documentNumber.takeIf(String::isNotBlank),
                             issuerTaxId = form.issuerTaxId.takeIf(String::isNotBlank),
+                            recipientTaxId = form.recipientTaxId.takeIf(String::isNotBlank),
                             issuer = form.fuente.takeIf(String::isNotBlank) ?: form.concepto,
                             workerId = form.workerId.takeIf(String::isNotBlank),
                             payPeriod = form.payPeriod.takeIf(String::isNotBlank),
@@ -467,6 +514,9 @@ class EditIncomeViewModel @Inject constructor(
                     subcategoria = TransactionCategories.normalizeCategory(form.subcategoria),
                     ivaPercent = if (parsedTaxes.isNotEmpty()) DocumentTaxes.singleRate(parsedTaxes) else iva,
                     irpfPercent = irpf,
+                    activityScope = runCatching { FiscalActivity.valueOf(form.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN),
+                    vatTreatment = runCatching { TaxTreatment.valueOf(form.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN),
+                    withholdingState = runCatching { WithholdingState.valueOf(form.withholdingState) }.getOrDefault(WithholdingState.UNKNOWN),
                     imagenUri = original?.imagenUri,
                     notas = form.notas.trim().takeIf { it.isNotBlank() },
                     createdAt = original?.createdAt ?: System.currentTimeMillis(),

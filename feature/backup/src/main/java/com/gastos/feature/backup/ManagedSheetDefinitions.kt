@@ -1,14 +1,70 @@
 package com.gastos.feature.backup
 
-internal fun managedSheetDefinitions(locale: SheetsSchema.LocaleCode): List<ManagedSheet> {
+internal fun managedSheetDefinitions(
+    locale: SheetsSchema.LocaleCode,
+    profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC
+): List<ManagedSheet> {
     val descriptor = SheetsSchema.descriptor(locale)
     val spanish = locale == SheetsSchema.LocaleCode.ES
     val taxTitle = if (spanish) "Impuestos" else "Taxes"
-    return listOf(
-        ManagedSheet(descriptor.recibidasTitle, descriptor.recibidasHeaders, 14, setOf(1), setOf(18), setOf(5,6,7,8,9,10,16), setOf(6,9)),
-        ManagedSheet(descriptor.ingresosTitle, descriptor.ingresosHeaders, 10, setOf(1), setOf(15), setOf(2,3,4,5,11,12,13), setOf(5)),
-        ManagedSheet(descriptor.productosTitle, descriptor.productosHeaders, 8, setOf(17), setOf(13), setOf(1,2,3,4,5,9,10,11), setOf(4)),
-        ManagedSheet(taxTitle, if (spanish) listOf("UUID", "Documento UUID", "Tipo", "Ámbito", "Impuesto", "Porcentaje", "Base original", "Cuota original", "Moneda", "Tratamiento", "Efecto", "Mes", "Año")
-            else listOf("UUID", "Document UUID", "Kind", "Scope", "Tax", "Rate", "Original base", "Original amount", "Currency", "Treatment", "Effect", "Month", "Year"), 0, numberColumns = setOf(5,6,7), percentColumns = setOf(5)))
-
+    val fiscal = profile == SheetsFiscalProfile.ES_AUTONOMO
+    val datePattern = if (fiscal) "dd/MM/yyyy" else "yyyy-mm-dd"
+    val expenseFiscalAliases = if (spanish) {
+        mapOf("Total del documento" to "Total del documento (a pagar)")
+    } else {
+        mapOf("Document total" to "Document total (to pay)")
+    }
+    val incomeFiscalAliases = if (spanish) {
+        mapOf("Importe" to "Importe cobrado")
+    } else {
+        mapOf("Amount" to "Amount received")
+    }
+    val expenseFiscalMarkers = SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.ES_AUTONOMO)
+        .takeLast(4).map { it.toString() }.toSet()
+    val incomeFiscalMarkers = SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.ES_AUTONOMO)
+        .takeLast(5).map { it.toString() }.toSet()
+    val sheets = listOf(
+        ManagedSheet(
+            descriptor.recibidasTitle, SheetsSchema.recibidasHeaders(locale, profile), 14,
+            dateColumns = setOf(1), rateColumns = setOf(18),
+            numberColumns = setOf(5,6,7,8,9,10,16) + if (fiscal) setOf(30,33) else emptySet(),
+            percentColumns = setOf(6,9), key = SheetMetadata.EXPENSES, datePattern = datePattern,
+            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList(),
+            strictAliasMatch = fiscal, fiscalCanonicalHeaders = expenseFiscalAliases,
+            fiscalMarkers = expenseFiscalMarkers
+        ),
+        ManagedSheet(
+            descriptor.ingresosTitle, SheetsSchema.ingresosHeaders(locale, profile), 10,
+            dateColumns = setOf(1), rateColumns = setOf(15),
+            numberColumns = setOf(2,3,4,5,11,12,13) + if (fiscal) setOf(28,30,31) else emptySet(),
+            percentColumns = setOf(5) + if (fiscal) setOf(29) else emptySet(),
+            key = SheetMetadata.INCOMES, datePattern = datePattern,
+            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList(),
+            strictAliasMatch = fiscal, fiscalCanonicalHeaders = incomeFiscalAliases,
+            fiscalMarkers = incomeFiscalMarkers
+        ),
+        ManagedSheet(
+            descriptor.productosTitle, descriptor.productosHeaders, 8,
+            dateColumns = setOf(17), rateColumns = setOf(13),
+            numberColumns = setOf(1,2,3,4,5,9,10,11), percentColumns = setOf(4),
+            key = SheetMetadata.PRODUCTS, datePattern = datePattern
+        ),
+        ManagedSheet(
+            taxTitle,
+            if (spanish) listOf("UUID", "Documento UUID", "Tipo", "Ámbito", "Impuesto", "Porcentaje", "Base original", "Cuota original", "Moneda", "Tratamiento", "Efecto", "Mes", "Año")
+            else listOf("UUID", "Document UUID", "Kind", "Scope", "Tax", "Rate", "Original base", "Original amount", "Currency", "Treatment", "Effect", "Month", "Year"),
+            0, numberColumns = setOf(5,6,7), percentColumns = setOf(5),
+            key = SheetMetadata.TAXES, datePattern = datePattern
+        )
+    )
+    return if (fiscal) sheets + listOf(
+        ManagedSheet(
+            "Trimestres", SheetsSchema.trimestresHeaders, 0,
+            numberColumns = setOf(2), key = SheetMetadata.TRIMESTRES, datePattern = datePattern
+        ),
+        ManagedSheet(
+            "Notas", SheetsSchema.notasHeaders, 0,
+            key = SheetMetadata.NOTAS, datePattern = datePattern
+        )
+    ) else sheets
 }

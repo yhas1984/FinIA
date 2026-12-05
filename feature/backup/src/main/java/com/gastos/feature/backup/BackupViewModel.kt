@@ -70,6 +70,7 @@ data class BackupUiState(
     val ledgerStats: LedgerStats? = null,
     val cloudListError: String? = null,
     val sheetsError: String? = null,
+    val sheetsPendingCreation: Boolean = false,
     val sheetsSyncError: String? = null,
     val sheetsPending: Int = 0,
     val sheetsFailed: Int = 0,
@@ -154,6 +155,7 @@ class BackupViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
     private var observedCloudSuccessAt: Long? = cloudBackupPreferences.status().lastSuccessAt
+    private val fiscalManualInputsStore = FiscalManualInputsStore(context)
 
     init {
         refreshFiscalSummary()
@@ -277,9 +279,9 @@ class BackupViewModel @Inject constructor(
      * Exporta los datos al Google Sheet vinculado o crea uno si no existe.
      * El resultado (URL del sheet) se expone en [BackupUiState.sheetsUrl].
      */
-    fun exportToSheets(rebuild: Boolean = false) {
+    fun exportToSheets(rebuild: Boolean = false, discardMissingCreation: Boolean = false) {
         if (_uiState.value.isExportingSheets) return
-        _uiState.update { it.copy(isExportingSheets = true, sheetsError = null, sheetsSynced = false) }
+        _uiState.update { it.copy(isExportingSheets = true, sheetsError = null, sheetsPendingCreation = false, sheetsSynced = false) }
         viewModelScope.launch {
             try {
                 val account = sheetsExportService.getLastSignedInAccount()
@@ -303,7 +305,7 @@ class BackupViewModel @Inject constructor(
                 }
                 val (invoices, incomes, products) = loadData()
                 val (url, spreadsheetId) = sheetsExportService.exportToSheets(
-                    account, invoices, incomes, products, existingId
+                    account, invoices, incomes, products, existingId, discardMissingCreation
                 )
                 sheetsSyncManager.setSpreadsheetId(account, spreadsheetId)
                 val remaining = sheetsSyncManager.syncChanges()
@@ -314,17 +316,30 @@ class BackupViewModel @Inject constructor(
                 _uiState.update { it.copy(isExportingSheets = false) }
                 throw cancelled
             } catch (e: Exception) {
+                val code = sheetsFailureCode(e)
                 _uiState.update {
                     it.copy(
                         isExportingSheets = false,
-                        sheetsError = sheetsErrorMessage(context, sheetsFailureCode(e))
+                        sheetsPendingCreation = code == "SHEETS_CREATION_PENDING",
+                        sheetsError = sheetsErrorMessage(context, code)
                     )
                 }
             }
         }
     }
 
-    fun clearSheetsResult() { _uiState.update { it.copy(sheetsError = null) } }
+    /**
+     * The user explicitly discards a creation token after Drive confirmed that no file carries it.
+     * The next export creates one workbook; it never reuses an unverified marker.
+     */
+    fun discardPendingSheetsCreation() {
+        if (sheetsExportService.getLastSignedInAccount() == null) return
+        _uiState.update { it.copy(sheetsPendingCreation = false, sheetsError = null) }
+        // Re-check the token inside the same export; only a still-missing file is cleared.
+        exportToSheets(discardMissingCreation = true)
+    }
+
+    fun clearSheetsResult() { _uiState.update { it.copy(sheetsError = null, sheetsPendingCreation = false) } }
     fun loadSheetsRecovery() {
         if (_uiState.value.sheetsRecoveryLoading) return
         viewModelScope.launch {
@@ -800,6 +815,19 @@ class BackupViewModel @Inject constructor(
 
     private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
 
+    fun saveFiscalManualInputs(year: Int, quarter: Int, amortizations: Double, hardToJustify: Double,
+        previous130Payments: Double, vatCompensation: Double) {
+        fiscalManualInputsStore.save(FiscalManualInputs(
+            year = year,
+            quarter = quarter,
+            amortizations = java.math.BigDecimal.valueOf(amortizations.coerceAtLeast(0.0)),
+            hardToJustify = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
+            previous130Payments = java.math.BigDecimal.valueOf(previous130Payments.coerceAtLeast(0.0)),
+            vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0))
+        ))
+        refreshFiscalSummary()
+    }
+
     fun refreshFiscalSummary() {
         fiscalRefreshJob?.cancel()
         _uiState.update { it.copy(isFiscalLoading = true, fiscalError = false) }
@@ -828,9 +856,21 @@ class BackupViewModel @Inject constructor(
                     incomes = data.incomes,
                     fiscalConfig = config
                 )
+                val isAutonomo = userProfileModePreference?.userProfileMode?.value != com.gastos.domain.model.UserProfileMode.PARTICULAR
+                val quarterSummary = if (config?.paisCodigo.equals("ES", ignoreCase = true) &&
+                    period.type == VatPeriodType.QUARTERLY && isAutonomo
+                ) {
+                    SpanishFiscalEngine.calculate(
+                        year = period.year,
+                        quarter = period.quarter ?: 1,
+                        invoices = data.invoices,
+                        incomes = data.incomes,
+                        manual = fiscalManualInputsStore.get(period.year, period.quarter ?: 1)
+                    )
+                } else null
                 _uiState.update {
                     it.copy(
-                        fiscalSummary = summary,
+                        fiscalSummary = summary.copy(quarter = quarterSummary),
                         isFiscalLoading = false,
                         fiscalError = false,
                         fiscalYear = year,

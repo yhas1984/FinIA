@@ -2,9 +2,13 @@ package com.gastos.feature.invoices
 
 import android.content.Context
 import com.gastos.feature.invoices.R
+import com.gastos.domain.model.FiscalActivity
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.InvoiceType
+import com.gastos.domain.model.TaxTreatment
 import com.gastos.domain.model.TransactionCategories
+import com.gastos.domain.model.VatDeductible
+import com.gastos.domain.model.WithholdingState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -101,6 +105,37 @@ class EditInvoiceViewModelTest {
                 })
             }
         }
+
+    @Test
+    fun `saveInvoice persists fiscal classification flags`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val productRepo = mockk<com.gastos.repository.ProductRepository>()
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val context = mockContext()
+        val original = Invoice(
+            id = 8L, fecha = 1L, proveedor = "Acme", tipo = InvoiceType.GASTO, total = 100.0,
+            ivaPercent = 0.0, irpfPercent = 0.0, activityScope = FiscalActivity.PERSONAL,
+            vatTreatment = TaxTreatment.EXEMPT, withholdingState = WithholdingState.UNKNOWN,
+            vatDeductible = VatDeductible.NO
+        )
+        coEvery { repo.getInvoiceById(8L) } returns original
+        coEvery { repo.updateInvoice(any()) } returns Unit
+        every { repo.getAllInvoices() } returns flowOf(listOf(original))
+        every { productRepo.getProductsByInvoiceId(8L) } returns kotlinx.coroutines.flow.flowOf(emptyList())
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        vm.loadInvoice(8L)
+        advanceUntilIdle()
+        vm.saveInvoice()
+        advanceUntilIdle()
+        coVerify {
+            repo.updateInvoice(match {
+                it.activityScope == FiscalActivity.PERSONAL &&
+                    it.vatTreatment == TaxTreatment.EXEMPT &&
+                    it.withholdingState == WithholdingState.UNKNOWN &&
+                    it.vatDeductible == VatDeductible.NO
+            })
+        }
+    }
 
     @Test
     fun `saveInvoice persiste subcategoria normalizada`() = runTest(dispatcher) {
@@ -218,11 +253,12 @@ class EditInvoiceViewModelTest {
         val vm = EditInvoiceViewModel(mockContext(), repo, products, sync)
         vm.updateProveedor("Acme")
         vm.updateTotal("12,50")
+        vm.updateIvaPercent("")
         vm.saveInvoice(java.util.Locale.forLanguageTag("es-ES"))
         vm.saveInvoice()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.saveState == com.gastos.common.SaveState.Success)
-        coVerify(exactly = 1) { repo.insertInvoice(match { it.total == 12.5 && it.ivaPercent == 0.0 }) }
+        coVerify(exactly = 1) { repo.insertInvoice(match { it.total == 12.5 && it.ivaPercent == null && it.baseImponible == null && it.cuotaIva == null }) }
     }
 
     @Test fun `changing stored VAT recalculates base and retains manual choice on reload`() = runTest(dispatcher) {
@@ -500,5 +536,61 @@ class EditInvoiceViewModelTest {
         advanceUntilIdle()
 
         assertTrue(vm.uiState.value.saveState is com.gastos.common.SaveState.Error)
+    }
+
+    @Test
+    fun `personal activity forces VAT deductible no`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateActivityScope(FiscalActivity.PERSONAL)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+        vm.updateVatDeductible(VatDeductible.YES)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+    }
+
+    @Test
+    fun `business taxable suggests deductible yes and exempt forces no without losing base`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val es = java.util.Locale.forLanguageTag("es-ES")
+        vm.updateActivityScope(FiscalActivity.BUSINESS)
+        vm.selectVatTreatment(TaxTreatment.TAXABLE, es)
+        assertEquals(VatDeductible.YES.name, vm.form.value.vatDeductible)
+        assertEquals("21", vm.form.value.ivaPercent)
+        vm.updateTotal("100")
+        vm.updateBaseImponible("100")
+        vm.selectVatTreatment(TaxTreatment.EXEMPT, es)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+        assertEquals("100", vm.form.value.baseImponible)
+        assertEquals("", vm.form.value.ivaPercent)
+    }
+
+    @Test
+    fun `exempt invoice saves informative base and zero quota`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 12L
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateBaseImponible("100")
+        vm.selectVatTreatment(TaxTreatment.EXEMPT, locale)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.EXEMPT &&
+                    it.baseImponible == 100.0 &&
+                    it.cuotaIva == 0.0 &&
+                    it.ivaPercent == null &&
+                    it.vatDeductible == VatDeductible.NO
+            })
+        }
     }
 }

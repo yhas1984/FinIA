@@ -2,6 +2,10 @@ package com.gastos.feature.invoices
 
 import com.gastos.common.LocalizedNumbers
 import com.gastos.common.SaveState
+import com.gastos.domain.model.FiscalActivity
+import com.gastos.domain.model.TaxTreatment
+import com.gastos.domain.model.VatDeductible
+import com.gastos.domain.model.WithholdingState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -254,12 +258,25 @@ fun EditInvoiceScreen(
             // 3. FiscalRow visible bajo Total (IVA + IRPF + resumen Base/IVA) solo en Autónomo
             if (uiState.isAutonomo) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Actividad", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(FiscalActivity.BUSINESS to "Actividad", FiscalActivity.PERSONAL to "Personal", FiscalActivity.UNKNOWN to "Sin clasificar").forEach { (value, label) ->
+                        FilterChip(
+                            selected = form.activityScope == value.name,
+                            onClick = { viewModel.updateActivityScope(value) },
+                            label = { Text(label) },
+                            enabled = !uiState.isSaving,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
+                        )
+                    }
+                }
                 Text("IVA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val selectedVat = if (form.vatEnabled) LocalizedNumbers.parse(form.ivaPercent, locale) else null
                     listOf(21.0 to "21 %", 10.0 to "10 %", 4.0 to "4 %", 0.0 to "0 %").forEach { (rate, label) ->
                         FilterChip(
-                            selected = form.vatEnabled && selectedVat == rate,
+                            selected = form.vatTreatment != TaxTreatment.UNKNOWN.name && form.vatEnabled && selectedVat == rate,
                             onClick = { viewModel.selectVatPreset(rate, locale) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
@@ -267,16 +284,33 @@ fun EditInvoiceScreen(
                             colors = brandFilterChipColors()
                         )
                     }
-                    FilterChip(
-                        selected = !form.vatEnabled,
-                        onClick = { viewModel.selectVatPreset(null, locale) },
-                        label = { Text("Sin IVA") },
-                        enabled = !uiState.isSaving,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                        colors = brandFilterChipColors()
-                    )
+                    listOf(
+                        TaxTreatment.EXEMPT to "Exenta",
+                        TaxTreatment.OUT_OF_SCOPE to "No sujeta",
+                        TaxTreatment.UNKNOWN to "Sin identificar"
+                    ).forEach { (treatment, label) ->
+                        FilterChip(
+                            selected = form.vatTreatment == treatment.name,
+                            onClick = { viewModel.selectVatTreatment(treatment, locale) },
+                            label = { Text(label) },
+                            enabled = !uiState.isSaving,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
+                        )
+                    }
                 }
-                if (!form.vatEnabled) {
+                val nonTaxable = form.vatTreatment in setOf(TaxTreatment.EXEMPT.name, TaxTreatment.OUT_OF_SCOPE.name)
+                if (nonTaxable) {
+                    Text(
+                        text = if (form.vatTreatment == TaxTreatment.EXEMPT.name) {
+                            "No incluida en el resultado de IVA: operación exenta."
+                        } else {
+                            "No incluida en el resultado de IVA: operación no sujeta."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (!form.vatEnabled) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Este ticket no entrará en el resumen de IVA.",
@@ -294,7 +328,7 @@ fun EditInvoiceScreen(
                     val selectedIrpf = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
                     listOf(15.0 to "15 %", 7.0 to "7 %", 0.0 to "0 %").forEach { (rate, label) ->
                         FilterChip(
-                            selected = selectedIrpf == rate,
+                            selected = selectedIrpf == rate && form.withholdingState == WithholdingState.KNOWN.name,
                             onClick = { viewModel.selectIrpfPreset(rate, locale) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
@@ -302,6 +336,43 @@ fun EditInvoiceScreen(
                             colors = brandFilterChipColors()
                         )
                     }
+                    FilterChip(
+                        selected = form.withholdingState == WithholdingState.UNKNOWN.name,
+                        onClick = { viewModel.markWithholdingUnknown() },
+                        label = { Text("Sin identificar") },
+                        enabled = !uiState.isSaving,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
+                    )
+                }
+                Text("IVA deducible", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val activity = runCatching { FiscalActivity.valueOf(form.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
+                val treatment = runCatching { TaxTreatment.valueOf(form.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN)
+                val deductibleApplies = activity == FiscalActivity.BUSINESS &&
+                    treatment in setOf(TaxTreatment.TAXABLE, TaxTreatment.ZERO_RATED)
+                val forcedNo = activity == FiscalActivity.PERSONAL || nonTaxable
+                if (deductibleApplies) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(VatDeductible.YES to "Sí", VatDeductible.NO to "No", VatDeductible.UNKNOWN to "Sin identificar").forEach { (value, label) ->
+                            FilterChip(
+                                selected = form.vatDeductible == value.name,
+                                onClick = { viewModel.updateVatDeductible(value) },
+                                label = { Text(label) },
+                                enabled = !uiState.isSaving,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = when {
+                            forcedNo -> "No aplica"
+                            else -> "Sin identificar"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 form.recalcFiscal(locale)?.let { fiscal ->
                     val baseStr = com.gastos.domain.model.formatMoney(fiscal.baseImponible ?: 0.0, form.moneda, locale)
