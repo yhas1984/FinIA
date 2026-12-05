@@ -78,27 +78,26 @@ fun QuarterVatDetailScreen(
                     }
                 }
             }
-        },
-        bottomBar = {
-            Surface(tonalElevation = 2.dp) {
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp) {
                 Text(
                     "Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             when {
                 isLoading -> {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -176,6 +175,8 @@ fun QuarterVatDetailScreen(
                             }
                         }
                     }
+
+                    summary.quarter?.let { quarter -> NoIncludedCard(quarter.notIncluded) }
 
                     // Desglose Repercutido y Soportado
                     VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
@@ -280,6 +281,7 @@ fun QuarterVatDetailScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -309,9 +311,21 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
             QuarterFiscalRow("05 Pagos previos", quarter.v130.previous05, locale)
             QuarterFiscalRow("06 Retenciones", quarter.v130.withholdings06, locale)
             QuarterFiscalRow("07 Resultado previo", quarter.v130.result07, locale, emphasized = true)
-            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun NoIncludedCard(items: List<String>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("No incluye", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-            quarter.notIncluded.forEach { item ->
+            items.forEach { item ->
                 Text("· $item", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
