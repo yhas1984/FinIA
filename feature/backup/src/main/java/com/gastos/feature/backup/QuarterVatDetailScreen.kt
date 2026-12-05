@@ -178,7 +178,6 @@ fun QuarterVatDetailScreen(
                     summary.quarter?.let { quarter ->
                         QuarterFiscalSection(quarter, locale)
                         ManualInputsCard(quarter, manualInputs, onSaveManualInputs, locale)
-                        NoIncludedCard(quarter.notIncluded)
                     }
                     VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
                     VatBlockCard(title = "Soportado", block = summary.input, currency = summary.currency)
@@ -275,6 +274,7 @@ fun QuarterVatDetailScreen(
                     }
                 }
             }
+            summary?.quarter?.let { NoIncludedCard(it.notIncluded) }
         }
     }
     }
