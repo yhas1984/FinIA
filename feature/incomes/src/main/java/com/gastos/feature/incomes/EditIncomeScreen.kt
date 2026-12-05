@@ -143,7 +143,11 @@ fun EditIncomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 ManualTextField(
                     form.monto, viewModel::updateMonto,
-                    if (uiState.isAutonomo) "Base imponible (sin IVA)" else stringResource(R.string.amount),
+                    when {
+                        uiState.isAutonomo && form.amountIsBase -> "Base imponible (sin IVA)"
+                        uiState.isAutonomo -> "Importe cobrado (revisar base)"
+                        else -> stringResource(R.string.amount)
+                    },
                     ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true,
                     modifier = Modifier.weight(1f)
                 )

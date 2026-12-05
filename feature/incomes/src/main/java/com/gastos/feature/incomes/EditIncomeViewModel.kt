@@ -46,6 +46,8 @@ data class EditIncomeUiState(
 }
 
 data class EditIncomeForm(
+    /** true: el campo monto se interpreta como base sin IVA (autónomo). */
+    val amountIsBase: Boolean = false,
     val manualAmountAdjusted: Boolean = false,
     val taxes: List<TaxFormRow> = emptyList(),
     val taxBase: String = "",
@@ -137,6 +139,7 @@ class EditIncomeViewModel @Inject constructor(
                 val isAutonomoMode = defaults?.profileMode != com.gastos.domain.model.ProfileMode.PERSONAL
                 if (!restoredDraft && _form.value.id == 0L && defaults != null) {
                     _form.update { it.copy(moneda = defaults.currency, paisCodigo = defaults.country) }
+                    if (isAutonomoMode) _form.update { it.copy(amountIsBase = true) }
                     rememberBaseline()
                 }
                 savedStateHandle["draft"] = _form.value
@@ -203,7 +206,13 @@ class EditIncomeViewModel @Inject constructor(
                             id = income.id,
                             fecha = income.fecha,
                             concepto = income.concepto,
-                            monto = LocalizedNumbers.format(income.monto, locale),
+                            amountIsBase = income.activityScope == FiscalActivity.BUSINESS &&
+                                income.evidence?.document?.taxBase != null,
+                            monto = LocalizedNumbers.format(
+                                if (income.activityScope == FiscalActivity.BUSINESS && income.evidence?.document?.taxBase != null)
+                                    income.evidence!!.document.taxBase!! else income.monto,
+                                locale
+                            ),
                             totalDevengado = if (income.totalDevengado > 0) LocalizedNumbers.format(income.totalDevengado, locale) else "",
                             totalNeto = if (income.totalNeto > 0) LocalizedNumbers.format(income.totalNeto, locale) else "",
                             moneda = income.moneda,
@@ -437,8 +446,7 @@ class EditIncomeViewModel @Inject constructor(
             // sin IVA; el cobrado se calcula. Un ingreso antiguo sin base conserva su semántica y
             // queda marcado para revisión: no se adivina si «monto» era base o cobrado.
             val baseSemantics = _uiState.value.isAutonomo && form.taxes.isEmpty() &&
-                !clearStaleFiscalInParticular &&
-                (originalIncome == null || originalIncome?.evidence?.document?.taxBase != null)
+                !clearStaleFiscalInParticular && (form.amountIsBase || originalIncome == null)
             fun round2(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
             val fiscalBase = if (baseSemantics) primaryAmount else null
             val computedVat = if (fiscalBase != null) round2(fiscalBase * ((iva ?: 0.0) / 100.0)) else null
