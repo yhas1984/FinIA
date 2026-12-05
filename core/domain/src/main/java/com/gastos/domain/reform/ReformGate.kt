@@ -1,22 +1,22 @@
 package com.gastos.domain.reform
 
-/** Estado de la puerta de país: solo ES entra en la reforma 2.0. */
-enum class ReformCountryState { ES, NO_ES, UNKNOWN }
+import com.gastos.domain.model.UserProfileMode
+
+/** Solo ES entra en la reforma 2.0; no hay estado de "preguntar país". */
+enum class ReformCountryState { ES, NO_ES }
 
 /**
- * Puerta única de la reforma 2.0. Sin GPS ni IP: override guardado (ES/OTHER),
- * país fiscal declarado o `BillingConfig.countryCode` de Play; si no hay dato,
- * se pregunta. Un país desconocido nunca habilita la reforma.
+ * Puerta única de la reforma 2.0, silenciosa: país fiscal elegido > Play >
+ * perfil (Autónomo 2.0, Particular legacy). Sin perfil se asume 2.0 para el
+ * onboarding; al elegir perfil se decide. Sin GPS, IP ni preguntas.
  */
 object ReformGate {
     const val SPAIN = "ES"
-    const val OTHER = "OTHER"
 
     /** `null` = decidir por país; true/false = forzar para QA (solo builds debug). */
     @Volatile
     private var debugOverride: Boolean? = null
 
-    /** Devuelve true si cambió. En release ignora cualquier valor y lo deja a null. */
     fun setDebugOverride(value: Boolean?, isDebug: Boolean): Boolean {
         val next = if (isDebug) value else null
         val changed = debugOverride != next
@@ -26,26 +26,19 @@ object ReformGate {
 
     fun debugOverrideValue(): Boolean? = debugOverride
 
-    /**
-     * [reformOverride] es la elección explícita del gate (ES/OTHER) y no contamina
-     * el país fiscal. Después cuenta el país fiscal elegido y, por último, Play.
-     */
     fun stateFor(
-        reformOverride: String?,
         userCountry: String?,
         userChosen: Boolean,
-        billingCountry: String?
+        billingCountry: String?,
+        profile: UserProfileMode?
     ): ReformCountryState {
         debugOverride?.let { return if (it) ReformCountryState.ES else ReformCountryState.NO_ES }
-        when (reformOverride?.trim()?.uppercase()) {
-            SPAIN -> return ReformCountryState.ES
-            OTHER -> return ReformCountryState.NO_ES
-            null, "" -> Unit
-            else -> return stateForCountry(reformOverride)
-        }
         if (userChosen) return stateForCountry(userCountry)
         if (!billingCountry.isNullOrBlank()) return stateForCountry(billingCountry)
-        return ReformCountryState.UNKNOWN
+        return when (profile) {
+            UserProfileMode.PARTICULAR -> ReformCountryState.NO_ES
+            UserProfileMode.AUTONOMO, null -> ReformCountryState.ES
+        }
     }
 
     fun stateForCountry(country: String?): ReformCountryState {
@@ -54,30 +47,4 @@ object ReformGate {
     }
 
     fun isEnabled(state: ReformCountryState): Boolean = state == ReformCountryState.ES
-
-    /**
-     * La fila de rescate solo existe en legacy. Con la reforma ya activa (Play ES)
-     * no debe mostrarse aunque el estado calculado sin Billing sea UNKNOWN.
-     */
-    fun shouldShowRescue(
-        reformEnabled: Boolean,
-        reformOverride: String?,
-        userCountry: String?,
-        userChosen: Boolean,
-        billingCountry: String?
-    ): Boolean = !reformEnabled &&
-        stateFor(reformOverride, userCountry, userChosen, billingCountry) != ReformCountryState.ES
-
-    /** Un backup antiguo sin el flag no cuenta como país elegido. */
-    fun stateAfterRestore(
-        restoredCountry: String?,
-        restoredChosen: Boolean?,
-        restoredOverride: String?,
-        billingCountry: String?
-    ): ReformCountryState = stateFor(
-        reformOverride = restoredOverride,
-        userCountry = restoredCountry,
-        userChosen = restoredChosen == true,
-        billingCountry = billingCountry
-    )
 }

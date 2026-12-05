@@ -35,7 +35,6 @@ import androidx.navigation.compose.navigation
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import com.gastos.domain.model.*
-import com.gastos.ui.gate.CountryGateScreen
 import com.gastos.ui.gate.CountrySplash
 import com.gastos.ui.movement.*
 import androidx.navigation.compose.composable
@@ -188,13 +187,13 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            // Reforma 2.0 solo en España: override guardado > BillingConfig de Play > pregunta.
+            // Reforma 2.0 silenciosa: país fiscal elegido > Play > perfil. Sin pregunta de país.
             var countryResolution by remember { mutableStateOf<CountryResolution>(CountryResolution.Resolving) }
             LaunchedEffect(
                 uiState.isLoading,
                 uiState.settings.defaultCountryChosen,
                 uiState.settings.defaultCountry,
-                uiState.settings.reformCountryOverride
+                uiState.settings.userProfileMode
             ) {
                 countryResolution = CountryResolution.Resolving
                 countryResolution = if (uiState.isLoading) {
@@ -204,11 +203,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val reformEnabled = when (val resolution = countryResolution) {
-                CountryResolution.NeedsGate -> true // el gate es una pantalla 2.0
                 is CountryResolution.Decided -> resolution.state == com.gastos.domain.reform.ReformCountryState.ES
-                // El override se aplica en el sitio (Ayuda) sin esperar a releer Play.
-                CountryResolution.Resolving ->
-                    uiState.settings.reformCountryOverride == com.gastos.domain.reform.ReformGate.SPAIN
+                // Mientras se consulta Play, el perfil ya decide para no parpadear.
+                CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
@@ -216,15 +213,6 @@ class MainActivity : ComponentActivity() {
             ) {
                 when (val resolution = countryResolution) {
                     CountryResolution.Resolving -> CountrySplash()
-                    CountryResolution.NeedsGate -> CountryGateScreen(onContinue = { spain ->
-                        if (spain) {
-                            settingsViewModel.updateReformCountryOverride("ES")
-                            settingsViewModel.updateDefaultCountry("ES")
-                        } else {
-                            // No se toca defaultCountry: el país fiscal real queda intacto.
-                            settingsViewModel.updateReformCountryOverride("OTHER")
-                        }
-                    })
                     is CountryResolution.Decided -> FinAIApp(
                         importedDocument = importedDocument,
                         onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },

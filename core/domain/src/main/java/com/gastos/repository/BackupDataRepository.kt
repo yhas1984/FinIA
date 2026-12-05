@@ -22,7 +22,6 @@ data class RestorableSettings(
     val defaultCountry: String = "ES",
     /** null en backups antiguos: no se sabe si el usuario eligió país. */
     val defaultCountryChosen: Boolean? = null,
-    val reformCountryOverride: String? = null,
     val darkMode: String = "system",
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),

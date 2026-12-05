@@ -25,7 +25,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.*
 import com.gastos.domain.model.fiscalCountryLabel
-import com.gastos.domain.reform.ReformGate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -635,33 +634,6 @@ fun SettingsScreen(
 
             if (page == SettingsPage.HELP) {
                 SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
-                    // Puente mínimo de la UI actual: solo aparece si la reforma está desactivada.
-                    val showRescue = ReformGate.shouldShowRescue(
-                        reformEnabled = com.gastos.common.design.LocalReformEnabled.current,
-                        reformOverride = uiState.settings.reformCountryOverride,
-                        userCountry = uiState.settings.defaultCountry,
-                        userChosen = uiState.settings.defaultCountryChosen,
-                        billingCountry = null
-                    )
-                    if (showRescue) {
-                        val countryLabel = when {
-                            uiState.settings.reformCountryOverride == ReformGate.OTHER -> "Otro país"
-                            uiState.settings.defaultCountryChosen -> fiscalCountryLabel(uiState.settings.defaultCountry)
-                            else -> "Sin determinar"
-                        }
-                        Text("País: $countryLabel", style = MaterialTheme.typography.bodyMedium)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.updateReformCountryOverride(ReformGate.SPAIN)
-                                onReformActivated()
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) {
-                            Text("Usar FinAI 2.0 en España")
-                        }
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
                     Text(stringResource(R.string.essential_help_body), style = MaterialTheme.typography.bodyMedium)
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(

@@ -52,15 +52,13 @@ internal data class RestoreJournalSettings(
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),
     val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
-    val defaultCountryChosen: Boolean? = false,
-    val reformCountryOverride: String? = null
+    val defaultCountryChosen: Boolean? = false
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
         defaultCurrency = defaultCurrency,
         defaultCountry = defaultCountry,
         defaultCountryChosen = defaultCountryChosen,
-        reformCountryOverride = reformCountryOverride,
         darkMode = darkMode,
         dashboardWidgetOrder = dashboardWidgetOrder,
         dashboardHiddenWidgets = dashboardHiddenWidgets,
@@ -75,7 +73,6 @@ internal data class RestoreJournalSettings(
             defaultCurrency = settings.defaultCurrency,
             defaultCountry = settings.defaultCountry,
             defaultCountryChosen = settings.defaultCountryChosen,
-            reformCountryOverride = settings.reformCountryOverride,
             darkMode = settings.darkMode,
             dashboardWidgetOrder = settings.dashboardWidgetOrder,
             dashboardHiddenWidgets = settings.dashboardHiddenWidgets,

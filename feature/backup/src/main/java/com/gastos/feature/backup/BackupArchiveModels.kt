@@ -327,15 +327,13 @@ internal data class RestorableSettingsDto(
     val dashboardHiddenWidgets: List<String> = emptyList(),
     val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
     /** Ausente en backups antiguos: false para no activar la reforma por sorpresa. */
-    val defaultCountryChosen: Boolean? = false,
-    val reformCountryOverride: String? = null
+    val defaultCountryChosen: Boolean? = false
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
         defaultCurrency = defaultCurrency,
         defaultCountry = defaultCountry,
         defaultCountryChosen = defaultCountryChosen,
-        reformCountryOverride = reformCountryOverride,
         darkMode = darkMode,
         dashboardWidgetOrder = dashboardWidgetOrder,
         dashboardHiddenWidgets = dashboardHiddenWidgets,
@@ -468,7 +466,6 @@ internal fun BackupDataset.toDto(
         defaultCurrency = settings.defaultCurrency,
         defaultCountry = settings.defaultCountry,
         defaultCountryChosen = settings.defaultCountryChosen,
-        reformCountryOverride = settings.reformCountryOverride,
         darkMode = settings.darkMode,
         dashboardWidgetOrder = settings.dashboardWidgetOrder,
         dashboardHiddenWidgets = settings.dashboardHiddenWidgets,

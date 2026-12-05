@@ -67,6 +67,17 @@ class DesignSystemFoundationTest {
     }
 
     @Test
+    fun `there is no country question or rescue row`() {
+        assertFalse(File("src/main/java/com/gastos/ui/gate/CountryGateScreen.kt").exists())
+        val main = File("src/main/java/com/gastos/MainActivity.kt").readText()
+        assertFalse(main.contains("NeedsGate"))
+        assertFalse(main.contains("CountryGateScreen"))
+        val settings = File("../feature/settings/src/main/java/com/gastos/feature/settings/SettingsScreen.kt").readText()
+        assertFalse(settings.contains("Usar FinAI 2.0 en España"))
+        assertFalse(settings.contains("¿Dónde resides fiscalmente?"))
+    }
+
+    @Test
     fun `reform gate keeps the current theme outside spain`() {
         val theme = File(root, "Theme.kt").readText()
         assertTrue(theme.contains("reformEnabled && useDark -> ReformDarkColorScheme"))

@@ -7,47 +7,32 @@ import com.gastos.feature.settings.AppSettings
 
 sealed interface CountryResolution {
     data object Resolving : CountryResolution
-    data object NeedsGate : CountryResolution
-    data class Decided(val state: ReformCountryState, val country: String?) : CountryResolution
+    data class Decided(val state: ReformCountryState) : CountryResolution
 }
 
 /**
- * Resuelve el país sin Locale ni SIM: elección del gate → país fiscal elegido →
- * BillingConfig de Play → pregunta. Un país desconocido no habilita la reforma.
+ * Resolución silenciosa sin preguntas: país fiscal elegido > Play > perfil.
+ * Si Play falla o no da país, decide el perfil (Autónomo 2.0, Particular legacy).
  */
 object ReformGateAndroid {
 
     private fun decide(settings: AppSettings, billingCountry: String?): CountryResolution =
         CountryResolution.Decided(
             ReformGate.stateFor(
-                reformOverride = settings.reformCountryOverride,
                 userCountry = settings.defaultCountry.takeIf { settings.defaultCountryChosen },
                 userChosen = settings.defaultCountryChosen,
-                billingCountry = billingCountry
-            ),
-            settings.defaultCountry.takeIf { settings.defaultCountryChosen }
+                billingCountry = billingCountry,
+                profile = settings.userProfileMode
+            )
         )
 
     fun fromSettings(settings: AppSettings): CountryResolution? =
-        if (!settings.reformCountryOverride.isNullOrBlank() || settings.defaultCountryChosen) {
-            decide(settings, billingCountry = null)
-        } else {
-            null
-        }
+        if (settings.defaultCountryChosen) decide(settings, billingCountry = null) else null
 
     suspend fun resolve(context: Context, settings: AppSettings): CountryResolution {
         fromSettings(settings)?.let { return it }
-        ReformGate.debugOverrideValue()?.let {
-            return CountryResolution.Decided(
-                ReformGate.stateFor(null, null, false, null),
-                null
-            )
-        }
+        if (ReformGate.debugOverrideValue() != null) return decide(settings, billingCountry = null)
         val billingCountry = PlayCountryProvider.countryCode(context)
-        return if (billingCountry.isNullOrBlank()) {
-            CountryResolution.NeedsGate
-        } else {
-            decide(settings, billingCountry)
-        }
+        return decide(settings, billingCountry)
     }
 }

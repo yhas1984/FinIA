@@ -254,11 +254,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.updateDarkMode(mode) }
     }
 
-    /** Elección del gate 2.0 sin tocar el país fiscal. */
-    fun updateReformCountryOverride(value: String?) {
-        viewModelScope.launch { settingsRepository.updateReformCountryOverride(value) }
-    }
-
     fun updateRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.updateRemindersEnabled(enabled)

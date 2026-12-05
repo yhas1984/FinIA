@@ -12,9 +12,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * País de residencia que declara Google Play. Si no hay Play (emulador, sin
- * cuenta, sin red) devuelve null y la app pregunta en CountryGateScreen.
- * Nunca usa Locale ni SIM.
+ * País que declara Google Play. Si no hay Play (emulador, sin cuenta, sin red)
+ * devuelve null y la app decide por perfil, sin preguntar. Nunca usa Locale ni SIM.
  */
 object PlayCountryProvider {
 

@@ -3,6 +3,9 @@ package com.gastos.feature.settings
 import android.content.Context
 import com.gastos.domain.model.ProfileMode
 import com.gastos.domain.model.UserProfileMode
+import com.gastos.domain.reform.ReformCountryState
+import com.gastos.domain.reform.ReformGate
+import org.junit.Assert.assertTrue
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +60,22 @@ class UserProfileModeTest {
             // Live switch back to PARTICULAR
             repo.updateUserProfileMode(UserProfileMode.PARTICULAR)
             assertEquals(UserProfileMode.PARTICULAR, repo.settings.first().userProfileMode)
+
+            // Migración silenciosa: sin país ni Play, el perfil decide.
+            assertEquals(
+                ReformCountryState.NO_ES,
+                ReformGate.stateFor(null, false, null, repo.settings.first().userProfileMode)
+            )
+            repo.updateUserProfileMode(UserProfileMode.AUTONOMO)
+            assertEquals(
+                ReformCountryState.ES,
+                ReformGate.stateFor(null, false, null, repo.settings.first().userProfileMode)
+            )
+
+            repo.updateDefaultCountry("FR")
+            val france = repo.settings.first()
+            assertEquals("FR", france.defaultCountry)
+            assertTrue(france.defaultCountryChosen)
         } finally {
             tempDir.deleteRecursively()
         }
