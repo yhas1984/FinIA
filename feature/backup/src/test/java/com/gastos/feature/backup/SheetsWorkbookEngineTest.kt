@@ -270,7 +270,9 @@ class SheetsWorkbookEngineTest {
         secondValues: List<List<Any>> = emptyList(),
         thirdValues: List<List<Any>>? = null,
         secondHasChart: Boolean = false,
-        secondHasNote: Boolean = false
+        secondHasNote: Boolean = false,
+        secondHasComment: Boolean = false,
+        secondHasImage: Boolean = false
     ) {
         val second = Sheet().setProperties(SheetProperties().setSheetId(1).setTitle("Hoja 2")
             .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
@@ -279,6 +281,8 @@ class SheetsWorkbookEngineTest {
             second.setData(listOf(GridData().setRowData(listOf(RowData().setValues(listOf(
                 CellData().setNote("keep note")))))))
         }
+        if (secondHasComment) second.set("commentAnchors", listOf(mapOf("anchorId" to "x")))
+        if (secondHasImage) second.set("embeddedImages", listOf(mapOf("imageId" to "x")))
         val sheets = mutableListOf(
             Sheet().setProperties(SheetProperties().setSheetId(0).setTitle("Hoja 1")
                 .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30))),
@@ -337,7 +341,7 @@ class SheetsWorkbookEngineTest {
         val result = runCatching {
             SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
         }
-        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertEquals("SHEETS_EXTRA_SHEET_CONTENT|Hoja 2", result.exceptionOrNull()?.message)
         assertTrue(batches.isEmpty())
     }
 
@@ -346,7 +350,7 @@ class SheetsWorkbookEngineTest {
         val result = runCatching {
             SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
         }
-        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertEquals("SHEETS_EXTRA_SHEET_CONTENT|Hoja 2", result.exceptionOrNull()?.message)
         assertTrue(batches.isEmpty())
     }
 
@@ -355,7 +359,25 @@ class SheetsWorkbookEngineTest {
         val result = runCatching {
             SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
         }
-        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertEquals("SHEETS_EXTRA_SHEET_CONTENT|Hoja 2", result.exceptionOrNull()?.message)
+        assertTrue(batches.isEmpty())
+    }
+
+    @Test fun `extra default sheet with a comment aborts before any delete`() = runTest {
+        prepareTwoDefaultSheets(secondHasComment = true)
+        val result = runCatching {
+            SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        }
+        assertEquals("SHEETS_EXTRA_SHEET_CONTENT|Hoja 2", result.exceptionOrNull()?.message)
+        assertTrue(batches.isEmpty())
+    }
+
+    @Test fun `extra default sheet with an embedded image aborts before any delete`() = runTest {
+        prepareTwoDefaultSheets(secondHasImage = true)
+        val result = runCatching {
+            SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        }
+        assertEquals("SHEETS_EXTRA_SHEET_CONTENT|Hoja 2", result.exceptionOrNull()?.message)
         assertTrue(batches.isEmpty())
     }
 
@@ -364,7 +386,7 @@ class SheetsWorkbookEngineTest {
         val result = runCatching {
             SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
         }
-        assertEquals("SHEETS_LEGACY_IDENTITY_REVIEW", result.exceptionOrNull()?.message)
+        assertEquals("SHEETS_EXTRA_SHEET_CONTENT|Hoja 3", result.exceptionOrNull()?.message)
         assertTrue(batches.isEmpty())
     }
 

@@ -45,6 +45,7 @@
     <string name="sheets_error_identity">Hay columnas o documentos ambiguos en el libro. Se han conservado los datos para revisarlos.</string>
     <string name="sheets_error_safety_copy">No se pudo verificar la copia de recuperación. El libro no se ha modificado.</string>
     <string name="sheets_error_creation_pending">La creación del libro está pendiente de confirmación. Vuelve a sincronizar con conexión; no se creará otro libro.</string>
+    <string name="sheets_error_extra_sheet_content">La hoja «%1$s» tiene contenido. Renómbrala o elimínala antes de volver a exportar; no se ha borrado nada.</string>
     <string name="sheets_error_ambiguous_creation">Hay más de un libro con el mismo marcador de creación. Elimina uno de ellos en Drive y vuelve a sincronizar; no se ha escrito en ninguno.</string>
     <string name="sheets_error_link_unavailable">El libro vinculado no está disponible. Revisa la cuenta, el permiso y el enlace.</string>
     <string name="sheets_error_link_trashed">El libro está en la papelera de Drive. Recupéralo para conservar el mismo enlace.</string>

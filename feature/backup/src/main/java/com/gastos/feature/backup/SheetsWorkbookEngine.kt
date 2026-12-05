@@ -39,8 +39,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             val extras = untouchedDefaults.filter { it.properties.sheetId != properties.sheetId }
             // Never delete a tab with values, charts or notes. A lost default tab is easier to
             // recover than silently losing user content; fail with the identity review code.
-            check(!sheetHasContent(id, reusableDefault)) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
-            extras.forEach { extra -> check(!sheetHasContent(id, extra)) { "SHEETS_LEGACY_IDENTITY_REVIEW" } }
+            check(!sheetHasContent(id, reusableDefault)) { extraSheetError(reusableDefault) }
+            extras.forEach { extra -> check(!sheetHasContent(id, extra)) { extraSheetError(extra) } }
             extras.forEach { extra ->
                 requests += Request().setDeleteSheet(DeleteSheetRequest().setSheetId(extra.properties.sheetId))
             }
@@ -251,15 +251,14 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         val title = sheet.properties.title.replace("'", "''")
         val values = sheets.spreadsheets().values().get(id, "'$title'").execute().getValues()
         if (!values.isNullOrEmpty()) return true
-        if (!sheet.charts.isNullOrEmpty() || !sheet.merges.isNullOrEmpty() ||
-            !sheet.conditionalFormats.isNullOrEmpty() || !sheet.filterViews.isNullOrEmpty() ||
-            !sheet.protectedRanges.isNullOrEmpty() || sheet.basicFilter != null) return true
+        if (hasStructuredContent(sheet)) return true
         // Values do not expose cell notes. Read only this tab's grid data before deleting it.
         val detailed: Spreadsheet? = sheets.spreadsheets().get(id).setIncludeGridData(true)
             .setRanges(listOf("'$title'")).execute()
         val detailSheet = detailed?.sheets.orEmpty().firstOrNull {
             it.properties.sheetId == sheet.properties.sheetId
         } ?: return false
+        if (hasStructuredContent(detailSheet)) return true
         return detailSheet.data.orEmpty().any { grid ->
             grid.getRowData().orEmpty().any { row ->
                 row.getValues().orEmpty().any { cell ->
@@ -268,6 +267,19 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             }
         }
     }
+
+    private fun hasStructuredContent(sheet: Sheet): Boolean =
+        !sheet.charts.isNullOrEmpty() || !sheet.merges.isNullOrEmpty() ||
+            !sheet.conditionalFormats.isNullOrEmpty() || !sheet.filterViews.isNullOrEmpty() ||
+            !sheet.protectedRanges.isNullOrEmpty() || sheet.basicFilter != null ||
+            nonEmpty(sheet, "commentAnchors") || nonEmpty(sheet, "embeddedImages") ||
+            nonEmpty(sheet, "drawings")
+
+    private fun nonEmpty(sheet: Sheet, field: String): Boolean =
+        (sheet.get(field) as? Collection<*>)?.isNotEmpty() == true
+
+    private fun extraSheetError(sheet: Sheet): String =
+        "SHEETS_EXTRA_SHEET_CONTENT|${sheet.properties.title}"
 
     private fun batchChunks(requests: List<Request>): MutableList<MutableList<Request>> {
         val chunks = mutableListOf<MutableList<Request>>()

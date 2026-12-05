@@ -16,6 +16,17 @@ class SheetsErrorMessagesTest {
         )
     }
 
+    @Test fun `extra sheet content names the affected tab`() {
+        val context = mockk<Context>()
+        every { context.getString(any(), any()) } answers {
+            "res:${firstArg<Int>()}:${secondArg<Array<*>>().first()}"
+        }
+        assertEquals(
+            "res:${R.string.sheets_error_extra_sheet_content}:Hoja 2",
+            sheetsErrorMessage(context, "SHEETS_EXTRA_SHEET_CONTENT|Hoja 2")
+        )
+    }
+
     @Test fun `title conflict maps to the identity message`() {
         val context = mockk<Context>()
         every { context.getString(any()) } answers { "res:${firstArg<Int>()}" }

@@ -45,6 +45,7 @@
     <string name="sheets_error_identity">The workbook contains ambiguous columns or document identities. Data was preserved for review.</string>
     <string name="sheets_error_safety_copy">The recovery copy could not be verified. The workbook was not changed.</string>
     <string name="sheets_error_creation_pending">Workbook creation is awaiting confirmation. Sync again when connected; another workbook will not be created.</string>
+    <string name="sheets_error_extra_sheet_content">The sheet “%1$s” has content. Rename or delete it before exporting again; nothing was deleted.</string>
     <string name="sheets_error_ambiguous_creation">More than one workbook carries the same creation marker. Delete one of them in Drive and sync again; neither was written.</string>
     <string name="sheets_error_link_unavailable">The linked workbook is unavailable. Check the account, permission and link.</string>
     <string name="sheets_error_link_trashed">The workbook is in Drive trash. Restore it to keep the same link.</string>
