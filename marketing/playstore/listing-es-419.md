@@ -46,7 +46,7 @@ TODO TU CONTROL FINANCIERO EN UN SOLO LUGAR
 • Correcciones individuales desde el chat con opción de deshacer.
 
 GOOGLE DRIVE Y GOOGLE SHEETS
-Con Premium, sincroniza un único libro de Google Sheets con Facturas Recibidas, Ingresos, Productos, Impuestos, Resumen y Análisis personal. No incluye los modelos españoles 303/130: esta ficha es para Latinoamérica. Es un resumen informativo: no es autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.  Las hojas y columnas personales se conservan; Drive guarda originales y backup cifrado.
+Con Premium, sincroniza un único libro de Google Sheets con Facturas Recibidas, Ingresos, Productos, Impuestos, Resumen y Análisis personal. El libro conserva las columnas fiscales, pero no calcula los modelos españoles 303/130. Es un resumen informativo: no es autoliquidación, no sustituye a un gestor y FinAI no presenta modelos. Las hojas y columnas personales se conservan; Drive guarda originales y backup cifrado.
 
 BACKUP CIFRADO Y RECUPERABLE
 Exporta una copia .finai protegida con tu contraseña. Elige solo datos o una copia completa con fotografías. Las copias conservan movimientos, productos, historial, ajustes fiscales e identificadores necesarios para recuperar las imágenes vinculadas.
