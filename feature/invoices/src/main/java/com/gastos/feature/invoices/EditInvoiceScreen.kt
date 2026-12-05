@@ -218,13 +218,15 @@ fun EditInvoiceScreen(
                         selected = form.entryKind == ExpenseEntryKind.FACTURA_RECIBIDA,
                         onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, locale) },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        enabled = !uiState.isSaving
+                        enabled = !uiState.isSaving,
+                        colors = brandSegmentedButtonColors()
                     ) { Text("Factura recibida") }
                     SegmentedButton(
                         selected = form.entryKind == ExpenseEntryKind.TICKET,
                         onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        enabled = !uiState.isSaving
+                        enabled = !uiState.isSaving,
+                        colors = brandSegmentedButtonColors()
                     ) { Text("Ticket") }
                 }
             }
@@ -261,7 +263,8 @@ fun EditInvoiceScreen(
                             onClick = { viewModel.selectVatPreset(rate, locale) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                     }
                     FilterChip(
@@ -269,7 +272,8 @@ fun EditInvoiceScreen(
                         onClick = { viewModel.selectVatPreset(null, locale) },
                         label = { Text("Sin IVA") },
                         enabled = !uiState.isSaving,
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                 }
                 if (!form.vatEnabled) {
@@ -294,7 +298,8 @@ fun EditInvoiceScreen(
                             onClick = { viewModel.selectIrpfPreset(rate, locale) },
                             label = { Text(label) },
                             enabled = !uiState.isSaving,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
                         )
                     }
                 }

@@ -168,6 +168,28 @@ fun MoneySummary(title: String, amount: Double?, currency: String, summary: Conv
     }
 }
 
+/** Botón tonal de marca: violeta, sin invadir el verde reservado a ingresos. */
+@Composable
+fun brandTonalButtonColors(): ButtonColors = ButtonDefaults.filledTonalButtonColors(
+    containerColor = MaterialTheme.colorScheme.primaryContainer,
+    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
+/** Chip seleccionado de marca: violeta; el verde queda para ingresos/éxito. */
+@Composable
+fun brandFilterChipColors(): SelectableChipColors = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
+/** Segmentado seleccionado de marca; sin borde extra para no cambiar el legacy. */
+@Composable
+fun brandSegmentedButtonColors(): SegmentedButtonColors = SegmentedButtonDefaults.colors(
+    activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
 @Composable
 fun EssentialSection(title: String, initiallyExpanded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -191,7 +213,7 @@ fun PeriodSelector(start: Long?, end: Long?, onChange: (Long?, Long?) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val label = if (start == null) stringResource(R.string.essential_all_periods) else
             DateFormat.getDateInstance(DateFormat.SHORT, locale).format(Date(start)) + " – " + DateFormat.getDateInstance(DateFormat.SHORT, locale).format(Date(end ?: start))
-        FilterChip(selected = true, onClick = { open = true }, label = { Text(label, maxLines = 2) }, leadingIcon = { Icon(Icons.Default.DateRange, null, Modifier.size(18.dp)) })
+        FilterChip(selected = true, onClick = { open = true }, label = { Text(label, maxLines = 2) }, leadingIcon = { Icon(Icons.Default.DateRange, null, Modifier.size(18.dp)) }, colors = brandFilterChipColors())
     }
     if (open) {
         val zone = ZoneId.systemDefault()

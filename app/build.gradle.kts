@@ -156,6 +156,9 @@ dependencies {
     // Atribución de instalación (Play Install Referrer): mide qué instalaciones vienen de finkit.eu
     implementation(libs.installreferrer)
 
+    // País declarado por Play Billing (BillingConfig.countryCode) para el gate 2.0.
+    implementation(libs.billing)
+
     // Testing
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)

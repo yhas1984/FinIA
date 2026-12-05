@@ -35,6 +35,7 @@ import androidx.navigation.compose.navigation
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import kotlinx.coroutines.launch
 import com.gastos.domain.model.*
+import com.gastos.ui.gate.CountrySplash
 import com.gastos.ui.movement.*
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -56,6 +57,11 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** QA: `adb shell am start ... --ez force_reform true|false` (solo debug). */
+        const val EXTRA_FORCE_REFORM = "force_reform"
+    }
+
     @Inject lateinit var installAttributionStore: InstallAttributionStore
     @Inject lateinit var installReferrerGateway: InstallReferrerGateway
     @Inject lateinit var inAppReviewTracker: InAppReviewTracker
@@ -84,6 +90,17 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         receiveDocument(intent)
+        if (applyReformOverride(intent)) recreate()
+    }
+
+    private fun applyReformOverride(intent: android.content.Intent?): Boolean {
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val override = reformOverrideForIntent(
+            hasExtra = intent?.hasExtra(EXTRA_FORCE_REFORM) == true,
+            extraValue = intent?.getBooleanExtra(EXTRA_FORCE_REFORM, false) == true,
+            isDebug = debuggable
+        )
+        return com.gastos.domain.reform.ReformGate.setDebugOverride(override, isDebug = debuggable)
     }
     override fun onSaveInstanceState(outState: Bundle) {
         importedDocument?.let { outState.putString("pending_document", it.toString()) }
@@ -137,6 +154,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyReformOverride(intent)
         lifecycleScope.launch {
             runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
         }
@@ -169,16 +187,42 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            GastosEIngresosTheme(darkMode = uiState.settings.darkMode) {
-                FinAIApp(
-                    importedDocument = importedDocument,
-                    onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },
-                    defaultCurrency = uiState.settings.defaultCurrency,
-                    floatingButtonPositions = uiState.floatingButtonPositions,
-                    onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
-                    settingsModel = settingsViewModel,
-                    installAttributionStore = installAttributionStore
-                )
+            // Reforma 2.0 silenciosa: país fiscal elegido > Play > perfil. Sin pregunta de país.
+            var countryResolution by remember { mutableStateOf<CountryResolution>(CountryResolution.Resolving) }
+            LaunchedEffect(
+                uiState.isLoading,
+                uiState.settings.defaultCountryChosen,
+                uiState.settings.defaultCountry,
+                uiState.settings.userProfileMode
+            ) {
+                countryResolution = CountryResolution.Resolving
+                countryResolution = if (uiState.isLoading) {
+                    CountryResolution.Resolving
+                } else {
+                    com.gastos.ReformGateAndroid.resolve(this@MainActivity, uiState.settings)
+                }
+            }
+            val reformEnabled = when (val resolution = countryResolution) {
+                is CountryResolution.Decided -> resolution.state == com.gastos.domain.reform.ReformCountryState.ES
+                // Mientras se consulta Play, el perfil ya decide para no parpadear.
+                CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
+            }
+            GastosEIngresosTheme(
+                darkMode = uiState.settings.darkMode,
+                reformEnabled = reformEnabled
+            ) {
+                when (val resolution = countryResolution) {
+                    CountryResolution.Resolving -> CountrySplash()
+                    is CountryResolution.Decided -> FinAIApp(
+                        importedDocument = importedDocument,
+                        onImportConsumed = { importedDocument = null; intent?.removeExtra(android.content.Intent.EXTRA_STREAM) },
+                        defaultCurrency = uiState.settings.defaultCurrency,
+                        floatingButtonPositions = uiState.floatingButtonPositions,
+                        onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
+                        settingsModel = settingsViewModel,
+                        installAttributionStore = installAttributionStore
+                    )
+                }
             }
         }
     }
@@ -609,7 +653,8 @@ fun FinAIApp(
                     onNavigateToBackup = { navController.navigate(Routes.BACKUP) { launchSingleTop = true } },
                     onNavigateToSection = { section -> navController.navigate("settings/${section.name}") },
                     onNavigateToPersonalize = { navController.navigate(Routes.PERSONALIZE) },
-                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } }
+                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
+                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
                 )
             }
             composable(Routes.SETTINGS_PAGE) { entry ->
@@ -619,7 +664,8 @@ fun FinAIApp(
                     onNavigateBack = { navController.popBackStack() },
                     viewModel = settingsModel,
                     page = section,
-                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } }
+                    onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
+                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
                 )
             }
             composable(Routes.PERSONALIZE) {

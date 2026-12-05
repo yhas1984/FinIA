@@ -24,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.*
+import com.gastos.domain.model.fiscalCountryLabel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +53,7 @@ fun SettingsScreen(
     onNavigateToSection: (SettingsPage) -> Unit = {},
     onNavigateToPersonalize: () -> Unit = {},
     onNavigateToWelcome: () -> Unit = {},
+    onReformActivated: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -481,12 +483,14 @@ fun SettingsScreen(
                     FilterChip(
                         selected = currentMode == com.gastos.domain.model.UserProfileMode.PARTICULAR,
                         onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.PARTICULAR) },
-                        label = { Text("Particular") }
+                        label = { Text("Particular") },
+                        colors = brandFilterChipColors()
                     )
                     FilterChip(
                         selected = currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO,
                         onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.AUTONOMO) },
-                        label = { Text("Autónomo") }
+                        label = { Text("Autónomo") },
+                        colors = brandFilterChipColors()
                     )
                 }
             }
@@ -536,12 +540,14 @@ fun SettingsScreen(
                         FilterChip(
                             selected = uiState.settings.remindersPerDay <= 1,
                             onClick = { viewModel.updateRemindersPerDay(1) },
-                            label = { Text(stringResource(R.string.settings_reminders_once)) }
+                            label = { Text(stringResource(R.string.settings_reminders_once)) },
+                            colors = brandFilterChipColors()
                         )
                         FilterChip(
                             selected = uiState.settings.remindersPerDay >= 2,
                             onClick = { viewModel.updateRemindersPerDay(2) },
-                            label = { Text(stringResource(R.string.settings_reminders_twice)) }
+                            label = { Text(stringResource(R.string.settings_reminders_twice)) },
+                            colors = brandFilterChipColors()
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
