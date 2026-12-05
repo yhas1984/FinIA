@@ -87,7 +87,6 @@ fun QuarterVatDetailScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
@@ -176,16 +175,13 @@ fun QuarterVatDetailScreen(
                         }
                     }
 
-                    summary.quarter?.let { quarter -> NoIncludedCard(quarter.notIncluded) }
-
-                    // Desglose Repercutido y Soportado
-                    VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
-                    VatBlockCard(title = "Soportado", block = summary.input, currency = summary.currency)
-
                     summary.quarter?.let { quarter ->
                         QuarterFiscalSection(quarter, locale)
                         ManualInputsCard(quarter, manualInputs, onSaveManualInputs, locale)
+                        NoIncludedCard(quarter.notIncluded)
                     }
+                    VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
+                    VatBlockCard(title = "Soportado", block = summary.input, currency = summary.currency)
 
                     // Excluidos agrupados por motivo
                     if (summary.totalExcluded > 0) {

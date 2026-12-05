@@ -35,7 +35,7 @@ import java.util.Date
 fun EssentialHeader(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     val largeText = LocalDensity.current.fontScale > 1.3f
     TopAppBar(modifier = Modifier.heightIn(min = 64.dp), title = {
-        Text(title, style = if (largeText) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+        Text(title, style = if (largeText) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold, maxLines = if (largeText) 1 else 2, overflow = TextOverflow.Ellipsis)
     },
         navigationIcon = { onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.essential_back)) } } },
