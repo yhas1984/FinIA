@@ -1059,10 +1059,10 @@ private fun FiscalSetupCard(
 
     SettingsDropdown(
         label = "País fiscal",
-        value = if (draft.country.equals("ES", ignoreCase = true)) "ES" else "OTRO",
-        options = listOf("ES", "OTRO"),
-        optionLabel = { if (it == "ES") "España" else "Otro país" },
-        onValueChange = { draft = draft.copy(country = if (it == "ES") "ES" else "OTHER") }
+        value = draft.country.orEmpty(),
+        options = listOf("", "ES", "OTHER"),
+        optionLabel = { when (it) { "ES" -> "España"; "OTHER" -> "Otro país"; else -> "Sin elegir" } },
+        onValueChange = { draft = draft.copy(country = it.takeIf(String::isNotBlank)) }
     )
     if (draft.country.equals("ES", ignoreCase = true)) {
         Spacer(Modifier.height(12.dp))
@@ -1217,7 +1217,7 @@ private fun FiscalSetupCard(
         Text("Este libro solo calcula modelos españoles. Con otro país fiscal se genera el libro genérico.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = { onSave(draft) }, enabled = true,
+        Button(onClick = { onSave(draft) }, enabled = draft.country != null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("Guardar situación fiscal")
         }
