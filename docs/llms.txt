@@ -10,10 +10,19 @@ FinAI es una app de finanzas personales para Android. El asistente de IA (Gemini
 - Precio: la app es gratuita. El plan Premium añade más turnos de memoria del asistente y copias de seguridad cifradas en Drive.
 - Idiomas: español e inglés.
 - Registro de gastos: por voz, por texto o con foto del ticket (OCR con base, IVA, IRPF y NIF).
-- Exportación: sincronización opcional con Google Sheets (hojas de Facturas Recibidas, Ingresos, Productos y Resumen multimoneda).
+- Exportación: sincronización opcional con Google Sheets. El libro incluye seis pestañas base (Facturas Recibidas, Ingresos, Productos, Impuestos, Resumen y Análisis personal); el perfil fiscal ES_AUTONOMO añade Trimestres y Notas.
 - Copias de seguridad: opcionales, en el Drive del usuario, cifradas con AES-256.
 - Privacidad: no hay servidores propios donde se copien los datos, no se venden datos y no se usan para publicidad. La API key de Gemini se guarda cifrada en el dispositivo.
 - Permisos de Google: solo si el usuario activa la sincronización; se puede revocar en cualquier momento desde su cuenta.
+
+## Google Sheets
+El libro de Google Sheets tiene seis pestañas base: Facturas Recibidas, Ingresos, Productos, Impuestos, Resumen y Análisis personal. Las columnas y hojas personales se conservan.
+
+Con el perfil fiscal ES_AUTONOMO (España elegida y perfil Autónomo) se añaden dos pestañas:
+- Trimestres: 303 y 130 estimados, KPIs, desglose de IVA deducible, resultado 46/69, retenciones y pagos previos manuales.
+- Notas: supuestos, exclusiones, pagos previos y aviso.
+
+El bloque fiscal es un resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos. No incluye Canarias, Ceuta/Melilla, regímenes forales, recargo de equivalencia, módulos, operaciones intracomunitarias o exportaciones, prorrata, bienes de inversión, criterio de caja, moneda extranjera ni las casillas 13–19 del 130.
 
 ## Preguntas frecuentes
 - ¿Es gratis? Sí. Premium añade memoria ampliada del asistente y backups cifrados.
