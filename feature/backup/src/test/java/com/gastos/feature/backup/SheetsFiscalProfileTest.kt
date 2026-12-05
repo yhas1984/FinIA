@@ -317,6 +317,10 @@ class SheetsFiscalProfileTest {
             FiscalProfilePreference.value("FR", "ES", countryChosen = true, profile = UserProfileMode.AUTONOMO))
         assertEquals(FiscalProfilePreference.GENERIC,
             FiscalProfilePreference.value("ES", "FR", countryChosen = true, profile = UserProfileMode.AUTONOMO))
+        assertEquals(FiscalProfilePreference.GENERIC,
+            FiscalProfilePreference.value("ES", "ES", countryChosen = true, profile = UserProfileMode.PARTICULAR))
+        assertEquals(FiscalProfilePreference.ES_AUTONOMO,
+            FiscalProfilePreference.value(null, null, countryChosen = false, profile = null))
     }
 
     @Test fun `unknown gate keeps the stored profile instead of inferring one`() {
