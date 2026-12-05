@@ -24,7 +24,9 @@ import com.gastos.repository.FloatingButtonPositionPreference
 import com.gastos.repository.RestorableSettings
 import kotlinx.coroutines.flow.first
 import com.gastos.domain.model.ProfileMode
+import com.gastos.domain.model.SpanishFiscalSetup
 import com.gastos.domain.model.UserProfileMode
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,7 +56,9 @@ data class AppSettings(
     val calendarRowEnabled: Boolean = true,
     val proWaitlistEmail: String? = null,
     val geminiConsentV1: Boolean = false,
-    val geminiConsentAcceptedAt: String? = null
+    val geminiConsentAcceptedAt: String? = null,
+    /** Situación fiscal declarada. Vacía (confirmedAt null) = libro genérico. */
+    val fiscalSetup: SpanishFiscalSetup = SpanishFiscalSetup()
 )
 
 @Singleton
@@ -107,6 +111,8 @@ class SettingsRepository @Inject constructor(
         val PRO_WAITLIST_EMAIL = stringPreferencesKey("pro_waitlist_email")
         val GEMINI_CONSENT_V1 = booleanPreferencesKey("gemini_consent_v1")
         val GEMINI_CONSENT_ACCEPTED_AT = stringPreferencesKey("gemini_consent_accepted_at")
+        val FISCAL_SETUP_JSON = stringPreferencesKey("fiscal_setup_json")
+        val FISCAL_SETUP_NOTICE_SEEN = booleanPreferencesKey("fiscal_setup_notice_seen")
     }
 
     /**
@@ -145,7 +151,8 @@ class SettingsRepository @Inject constructor(
             calendarRowEnabled = preferences[Keys.CALENDAR_ROW_ENABLED] ?: calendarVisibleDefault,
             proWaitlistEmail = preferences[Keys.PRO_WAITLIST_EMAIL],
             geminiConsentV1 = preferences[Keys.GEMINI_CONSENT_V1] ?: false,
-            geminiConsentAcceptedAt = preferences[Keys.GEMINI_CONSENT_ACCEPTED_AT]
+            geminiConsentAcceptedAt = preferences[Keys.GEMINI_CONSENT_ACCEPTED_AT],
+            fiscalSetup = readFiscalSetup(preferences[Keys.FISCAL_SETUP_JSON])
         )
     }
 
@@ -168,17 +175,31 @@ class SettingsRepository @Inject constructor(
 
     override val fiscalProfile: kotlinx.coroutines.flow.StateFlow<String> =
         settings.map { current ->
-            // Play country is not persisted in settings; the silent gate resolves it in the app.
-            // With Play unknown (null), Autónomo keeps ES_AUTONOMO and Particular stays GENERIC.
             com.gastos.repository.FiscalProfilePreference.value(
-                playCountry = current.playCountry,
-                fiscalCountry = current.defaultCountry,
-                countryChosen = current.defaultCountryChosen,
-                profile = current.userProfileMode
+                profile = current.userProfileMode,
+                setup = current.fiscalSetup
             )
         // Only the first emission is UNKNOWN: it preserves the workbook's stored profile until
-        // DataStore and the silent Play/profile gate have resolved.
+        // DataStore and the explicit fiscal setup have resolved.
         }.stateIn(repoScope, SharingStarted.Eagerly, "UNKNOWN")
+
+    override val fiscalSetup: kotlinx.coroutines.flow.StateFlow<SpanishFiscalSetup> =
+        settings.map { it.fiscalSetup }
+            .stateIn(repoScope, SharingStarted.Eagerly, SpanishFiscalSetup())
+
+    override suspend fun saveFiscalSetup(setup: SpanishFiscalSetup) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.FISCAL_SETUP_JSON] = fiscalSetupJson.encodeToString(SpanishFiscalSetup.serializer(), setup)
+        }
+    }
+
+    /** Aviso único tras actualizar: se marca la primera vez que se muestra. */
+    suspend fun fiscalSetupNoticeSeen(): Boolean =
+        context.dataStore.data.first()[Keys.FISCAL_SETUP_NOTICE_SEEN] ?: false
+
+    suspend fun markFiscalSetupNoticeSeen() {
+        context.dataStore.edit { it[Keys.FISCAL_SETUP_NOTICE_SEEN] = true }
+    }
 
     override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
         settings.map { it.userProfileMode }
@@ -438,3 +459,10 @@ internal fun decodeFloatingButtonPositions(raw: String): Map<String, FloatingBut
         id to FloatingButtonPosition(edge, fraction).normalized()
     }
     .toMap()
+
+private val fiscalSetupJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+private fun readFiscalSetup(raw: String?): SpanishFiscalSetup =
+    raw?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { fiscalSetupJson.decodeFromString(SpanishFiscalSetup.serializer(), it) }.getOrNull() }
+        ?: SpanishFiscalSetup()

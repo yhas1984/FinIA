@@ -46,13 +46,13 @@ class TrimestresSheetTest {
         fun value(block: String, concept: String): Any? = rows.firstOrNull {
             it[0] == block && it[1] == concept
         }?.get(2)
-        assertEquals(2_100.0, value("303", "IVA devengado"))
-        assertEquals(0.0, value("303", "IVA deducible"))
-        assertEquals(2_100.0, value("303", "Resultado 46"))
+        assertEquals(2_100.0, value("303", "IVA devengado (27)"))
+        assertEquals(0.0, value("303", "IVA deducible (45)"))
+        assertEquals(2_100.0, value("303", "Resultado del régimen general (46)"))
         assertEquals(10_000.0, value("130", "01 Ingresos de actividad"))
         assertEquals(2_000.0, value("130", "02 Gastos deducibles"))
         assertEquals(8_000.0, value("130", "03 Rendimiento neto"))
-        assertEquals(1_600.0, value("130", "04 20 %"))
+        assertEquals(1_600.0, value("130", "04 (20 %)"))
         assertTrue(rows.any { it[0] == "Nota" && it[2].toString().contains("No es una autoliquidación") })
         assertTrue(rows.any { it[0] == "No incluye" })
         assertTrue(NotasSheet.rows(summary).any { it[0] == "No incluye" })

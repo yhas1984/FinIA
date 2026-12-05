@@ -599,8 +599,9 @@ fun FinAIApp(
                     manualInputs = backupState.fiscalSummary?.quarter?.manual,
                     onSaveManualInputs = { inputs ->
                         backupModel.saveFiscalManualInputs(inputs.year, inputs.quarter,
-                            inputs.amortizations.toDouble(), inputs.hardToJustify.toDouble(),
-                            inputs.previous130Payments.toDouble(), inputs.vatCompensation.toDouble())
+                            inputs.amortizations.toDouble(), inputs.hardToJustifyAdjustment.toDouble(),
+                            inputs.previous130Payments.toDouble(), inputs.vatCompensation.toDouble(),
+                            inputs.prior130NegativeBalance.toDouble())
                     },
                     onNavigateBack = { navController.popBackStack() },
                     onExportForAdvisor = { openExportForDate(null) },

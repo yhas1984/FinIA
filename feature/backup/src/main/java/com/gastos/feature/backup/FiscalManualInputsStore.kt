@@ -19,9 +19,10 @@ class FiscalManualInputsStore(context: Context) {
             year = year,
             quarter = quarter,
             amortizations = value("amortizations"),
-            hardToJustify = value("hard"),
+            hardToJustifyAdjustment = value("hard"),
             previous130Payments = value("previous130"),
-            vatCompensation = value("vatCompensation")
+            vatCompensation = value("vatCompensation"),
+            prior130NegativeBalance = value("previousNegatives")
         )
     }
 
@@ -29,9 +30,10 @@ class FiscalManualInputsStore(context: Context) {
         val prefix = key(inputs.year, inputs.quarter)
         preferences.edit()
             .putString("${prefix}_amortizations", inputs.amortizations.toPlainString())
-            .putString("${prefix}_hard", inputs.hardToJustify.toPlainString())
+            .putString("${prefix}_hard", inputs.hardToJustifyAdjustment.toPlainString())
             .putString("${prefix}_previous130", inputs.previous130Payments.toPlainString())
             .putString("${prefix}_vatCompensation", inputs.vatCompensation.toPlainString())
+            .putString("${prefix}_previousNegatives", inputs.prior130NegativeBalance.toPlainString())
             .apply()
     }
 

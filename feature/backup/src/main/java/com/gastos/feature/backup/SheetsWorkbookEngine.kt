@@ -12,6 +12,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     private val profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
     private val previousProfile: SheetsFiscalProfile? = null,
     private val manualInputs: FiscalManualInputs? = null,
+    private val setup: SpanishFiscalSetup? = null,
     private val beforeCommit: suspend () -> Unit = {}) {
     private val descriptor: SheetsSchema.Descriptor = SheetsSchema.descriptor(conversion.locale)
     private val spanish: Boolean = conversion.locale == SheetsSchema.LocaleCode.ES
@@ -350,12 +351,32 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         const val MAX_BATCH_REQUESTS = 800
     }
 
+    /**
+     * Trimestre en curso según el reloj de Madrid, nunca `max(fecha)`: un documento con fecha
+     * futura no puede vaciar el trimestre actual. Las fechas futuras se ignoran con aviso.
+     */
+    internal fun bookSummary(
+        invoices: List<Invoice>,
+        incomes: List<Income>,
+        now: Long = System.currentTimeMillis()
+    ): QuarterFiscalSummary {
+        val period = VatPeriodCalculator.quarterOf(now, java.util.TimeZone.getTimeZone("Europe/Madrid"))
+        val current = SpanishFiscalEngine.calculate(period.year, period.quarter ?: 1, invoices, incomes,
+            manualInputs ?: FiscalManualInputs(period.year, period.quarter ?: 1), setup = setup)
+        val future = (invoices.map { it.fecha } + incomes.map { it.fecha }).count { it > now }
+        return if (future == 0) current else current.copy(
+            warnings = current.warnings + "$future documentos con fecha futura ignorados en el trimestre en curso."
+        )
+    }
+
     private fun writeTrimestres(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
-        val latest = (invoices.map { it.fecha } + incomes.map { it.fecha }).maxOrNull() ?: System.currentTimeMillis()
-        val period = VatPeriodCalculator.quarterOf(latest, java.util.TimeZone.getTimeZone("Europe/Madrid"))
-        val summary = SpanishFiscalEngine.calculate(period.year, period.quarter ?: 1, invoices, incomes,
-            manualInputs ?: FiscalManualInputs(period.year, period.quarter ?: 1))
-        val rows = TrimestresSheet.rows(summary)
+        val summary = bookSummary(invoices, incomes)
+        val year = summary.period.year
+        val yearSummaries = (1..4).map { quarter ->
+            SpanishFiscalEngine.calculate(year, quarter, invoices, incomes,
+                manualInputs ?: FiscalManualInputs(year, quarter), setup = setup)
+        }
+        val rows = TrimestresSheet.rows(summary) + TrimestresSheet.yearRows(yearSummaries)
         val maxRows = maxOf(rows.size + 1, 40)
         plan.ensureRows(maxRows + 1)
         for (row in 1..maxRows) {
@@ -366,10 +387,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     }
 
     private fun writeNotas(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
-        val latest = (invoices.map { it.fecha } + incomes.map { it.fecha }).maxOrNull() ?: System.currentTimeMillis()
-        val period = VatPeriodCalculator.quarterOf(latest, java.util.TimeZone.getTimeZone("Europe/Madrid"))
-        val summary = SpanishFiscalEngine.calculate(period.year, period.quarter ?: 1, invoices, incomes,
-            manualInputs ?: FiscalManualInputs(period.year, period.quarter ?: 1))
+        val summary = bookSummary(invoices, incomes)
         val rows = NotasSheet.rows(summary)
         val maxRows = maxOf(rows.size + 1, 20)
         plan.ensureRows(maxRows + 1)

@@ -72,29 +72,38 @@ class UserProfileModeTest {
                 ReformGate.stateFor(null, false, null, repo.settings.first().userProfileMode)
             )
 
-            // Play no-ES + Autónomo + país sin elegir: la app y el libro deben quedar en legacy.
-            repo.updatePlayCountry("FR")
-            val playFrance = repo.settings.first()
-            assertEquals("FR", playFrance.playCountry)
-            assertEquals(false, playFrance.defaultCountryChosen)
-            assertEquals(
-                ReformCountryState.NO_ES,
-                ReformGate.stateFor(
-                    playFrance.defaultCountry,
-                    playFrance.defaultCountryChosen,
-                    playFrance.playCountry,
-                    playFrance.userProfileMode
-                )
-            )
+            // Sin situación fiscal confirmada, la app y el libro quedan en genérico aunque
+            // Play sea España y el perfil sea Autónomo: Play no confirma el territorio.
+            repo.updatePlayCountry("ES")
             kotlinx.coroutines.withTimeout(5_000) {
                 assertEquals("GENERIC", repo.fiscalProfile.first { it == "GENERIC" })
             }
+            assertEquals(
+                com.gastos.domain.model.SpanishFiscalSetup(),
+                repo.fiscalSetup.first()
+            )
 
-            // Play ES vuelve a habilitar el perfil fiscal sin tocar el país elegido.
-            repo.updatePlayCountry("ES")
+            // Un setup común + ED + IVA general activa el bloque; Play deja de importar.
+            val setup = com.gastos.domain.model.SpanishFiscalSetup(
+                country = "ES",
+                territory = com.gastos.domain.model.FiscalTerritory.COMUN,
+                indirectTerritory = com.gastos.domain.model.FiscalTerritory.COMUN,
+                contributorType = com.gastos.domain.model.FiscalContributorType.AUTONOMO_PF,
+                activity = com.gastos.domain.model.FiscalActivityType.PROFESIONAL,
+                irpfRegime = com.gastos.domain.model.IrpfRegime.ED_SIMPLIFICADA,
+                vatRegime = com.gastos.domain.model.VatRegime.GENERAL,
+                exempt130By70 = false,
+                confirmedAt = 1L
+            )
+            repo.saveFiscalSetup(setup)
             kotlinx.coroutines.withTimeout(5_000) {
                 assertEquals("ES_AUTONOMO", repo.fiscalProfile.first { it == "ES_AUTONOMO" })
             }
+            repo.updatePlayCountry("FR")
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals("ES_AUTONOMO", repo.fiscalProfile.first { it == "ES_AUTONOMO" })
+            }
+            assertEquals(setup, repo.fiscalSetup.first())
             repo.updatePlayCountry(null)
 
             repo.updateDefaultCountry("FR")

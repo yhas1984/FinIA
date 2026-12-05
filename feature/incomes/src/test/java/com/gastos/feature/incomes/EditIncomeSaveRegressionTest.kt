@@ -101,3 +101,47 @@ class EditIncomeSaveRegressionTest {
         coVerify(exactly = 1) { repo.insertIncome(match { it.concepto == "Initial" && it.monto == 20.0 }) }
     }
 }
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class EditIncomeFiscalBaseTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val context = mockk<Context> {
+        every { getString(any()) } returns "Validation failed"
+        every { getString(any(), any()) } returns "Save failed"
+    }
+    private val repo = mockk<IncomeRepository>(relaxed = true) {
+        every { getAllIncomes() } returns flowOf(emptyList())
+    }
+    private val sync = mockk<SheetsSyncManager>(relaxed = true)
+    private val es = Locale.forLanguageTag("es-ES")
+    @Before fun before() { Dispatchers.setMain(dispatcher) }
+    @After fun after() { Dispatchers.resetMain() }
+
+    @Test fun `T1 autonomo income saves base VAT and withholding and feeds 130 correctly`() = runTest(dispatcher) {
+        coEvery { repo.insertIncome(any()) } returns 1L
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.updateConcepto("Cliente")
+        vm.updateActivityScope(com.gastos.domain.model.FiscalActivity.BUSINESS)
+        vm.updateMonto("1000")
+        vm.updateIvaPercent("21")
+        vm.updateIrpfPercent("15")
+        vm.saveIncome(es)
+        advanceUntilIdle()
+        assertEquals(SaveState.Success, vm.uiState.value.saveState)
+        val saved = slot<Income>()
+        coVerify { repo.insertIncome(capture(saved)) }
+        val income = saved.captured
+        assertEquals(1_060.0, income.monto, 0.001)
+        assertEquals(1_000.0, income.evidence!!.document.taxBase!!, 0.001)
+        assertEquals(210.0, income.evidence!!.document.vatAmount!!, 0.001)
+        assertEquals(150.0, income.evidence!!.document.withholdingAmount!!, 0.001)
+        assertFalse(income.needsBaseReview)
+
+        val result = com.gastos.feature.backup.SpanishFiscalEngine.calculate(
+            2026, 1, emptyList(), listOf(income.copy(fecha = 1_767_225_600_000L))
+        )
+        assertEquals(java.math.BigDecimal("1000.00"), result.v130.income01)
+        assertEquals(java.math.BigDecimal("150.00"), result.v130.withholdings06)
+        assertEquals(java.math.BigDecimal("50.00"), result.v130.result07)
+    }
+}

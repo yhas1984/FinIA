@@ -285,8 +285,8 @@ fun EditInvoiceScreen(
                         )
                     }
                     listOf(
-                        TaxTreatment.EXEMPT to "Exenta",
-                        TaxTreatment.OUT_OF_SCOPE to "No sujeta",
+                        TaxTreatment.EXEMPT to "Exenta art. 20",
+                        TaxTreatment.OUT_OF_SCOPE to "Cliente fuera de España",
                         TaxTreatment.UNKNOWN to "Sin identificar"
                     ).forEach { (treatment, label) ->
                         FilterChip(
@@ -363,6 +363,34 @@ fun EditInvoiceScreen(
                                 colors = brandFilterChipColors()
                             )
                         }
+                    }
+                    if (form.vatDeductible != VatDeductible.NO.name) {
+                        Text("Afectación", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(
+                                selected = form.vatDeductiblePct == "100" && form.irpfDeductiblePct == "100",
+                                onClick = { viewModel.updateDeductiblePercentages(100, 100) },
+                                label = { Text("100 % IVA · 100 % IRPF") },
+                                enabled = !uiState.isSaving,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
+                            )
+                            FilterChip(
+                                selected = form.vatDeductiblePct == "50" && form.irpfDeductiblePct == "0",
+                                onClick = { viewModel.updateDeductiblePercentages(50, 0) },
+                                label = { Text("Turismo 50 % IVA · 0 % IRPF") },
+                                enabled = !uiState.isSaving,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
+                            )
+                        }
+                    }
+                    if (form.entryKind == ExpenseEntryKind.TICKET) {
+                        Text("Ticket: pide factura con tu NIF para deducir el IVA.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error)
                     }
                 } else {
                     Text(

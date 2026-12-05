@@ -289,24 +289,49 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("303 estimado", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-            QuarterFiscalRow("IVA devengado", quarter.v303.outputQuota, locale)
-            QuarterFiscalRow("IVA deducible", quarter.v303.inputTotal, locale)
-            QuarterFiscalRow("Resultado 46", quarter.v303.result46, locale)
-            QuarterFiscalRow("Compensación 110", quarter.v303.compensation110, locale)
-            QuarterFiscalRow("78 · Compensación aplicada", quarter.v303.applied78, locale)
-            QuarterFiscalRow("Resultado 69", quarter.v303.result69, locale, emphasized = true)
-            Text("Exenta ${formatMoney(quarter.v303.exemptBase.toDouble(), "EUR", locale)} · No sujeta ${formatMoney(quarter.v303.outOfScopeBase.toDouble(), "EUR", locale)}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            Text("130 estimado · acumulado", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-            QuarterFiscalRow("01 Ingresos", quarter.v130.income01, locale)
-            QuarterFiscalRow("02 Gastos", quarter.v130.expenses02, locale)
-            QuarterFiscalRow("03 Rendimiento", quarter.v130.net03, locale)
-            QuarterFiscalRow("04 20 %", quarter.v130.rate20_04, locale)
-            QuarterFiscalRow("05 Pagos previos", quarter.v130.previous05, locale)
-            QuarterFiscalRow("06 Retenciones", quarter.v130.withholdings06, locale)
-            QuarterFiscalRow("07 Resultado previo", quarter.v130.result07, locale, emphasized = true)
+            if (!quarter.supports303 && !quarter.supports130) {
+                Text("Libro sin modelos", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text("Tu situación fiscal no encaja en el 303/130 del MVP. El libro conserva tus datos y las columnas fiscales, pero no calcula modelos.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (quarter.supports303) {
+                Text("303 estimado · parámetros 2026", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                QuarterFiscalRow("Total devengado (27)", quarter.v303.outputQuota, locale)
+                QuarterFiscalRow("Total a deducir (45)", quarter.v303.inputTotal, locale)
+                QuarterFiscalRow("Resultado del régimen general (46)", quarter.v303.result46, locale)
+                QuarterFiscalRow("Compensación pendiente (110)", quarter.v303.compensation110, locale)
+                QuarterFiscalRow("Compensación aplicada (78)", quarter.v303.applied78, locale)
+                QuarterFiscalRow("Pendiente para después (87)", quarter.v303.pending87, locale)
+                QuarterFiscalRow("Resultado (69)", quarter.v303.result69, locale)
+                QuarterFiscalRow("Resultado final (71)", quarter.v303.result71, locale, emphasized = true)
+                Text("Exenta art. 20 ${formatMoney(quarter.v303.exemptBase.toDouble(), "EUR", locale)} · No sujeta ${formatMoney(quarter.v303.outOfScopeBase.toDouble(), "EUR", locale)}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (quarter.supports130) {
+                Text("130 estimado · acumulado", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                QuarterFiscalRow("01 Ingresos", quarter.v130.income01, locale)
+                QuarterFiscalRow("02 Gastos", quarter.v130.expenses02, locale)
+                QuarterFiscalRow("03 Rendimiento", quarter.v130.net03, locale)
+                QuarterFiscalRow("04 (${quarter.v130.ratePercent.stripTrailingZeros().toPlainString()} %)", quarter.v130.rate04, locale)
+                QuarterFiscalRow("05 Pagos previos", quarter.v130.previous05, locale)
+                QuarterFiscalRow("06 Retenciones", quarter.v130.withholdings06, locale)
+                QuarterFiscalRow("07 Resultado previo", quarter.v130.result07, locale)
+                QuarterFiscalRow("12", quarter.v130.box12, locale)
+                QuarterFiscalRow("13 Minoración año anterior", quarter.v130.minoracion13, locale)
+                QuarterFiscalRow("14", quarter.v130.box14, locale)
+                QuarterFiscalRow("15 Negativos anteriores", quarter.v130.previousNegatives15, locale)
+                QuarterFiscalRow("16 Vivienda habitual", quarter.v130.box16, locale)
+                QuarterFiscalRow("17", quarter.v130.box17, locale)
+                QuarterFiscalRow("18 Complementaria", quarter.v130.box18, locale)
+                QuarterFiscalRow("19 Resultado final", quarter.v130.result19, locale, emphasized = true)
+            }
+            quarter.parametersNote?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            quarter.setupWarning?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
@@ -362,13 +387,16 @@ private fun ManualInputsCard(
         mutableStateOf((manual?.amortizations ?: java.math.BigDecimal.ZERO).toPlainString())
     }
     var hardToJustify by remember(quarter.period.year, quarter.period.quarter, manual) {
-        mutableStateOf((manual?.hardToJustify ?: java.math.BigDecimal.ZERO).toPlainString())
+        mutableStateOf((manual?.hardToJustifyAdjustment ?: java.math.BigDecimal.ZERO).toPlainString())
     }
     var previous by remember(quarter.period.year, quarter.period.quarter, manual) {
         mutableStateOf((manual?.previous130Payments ?: java.math.BigDecimal.ZERO).toPlainString())
     }
     var compensation by remember(quarter.period.year, quarter.period.quarter, manual) {
         mutableStateOf((manual?.vatCompensation ?: java.math.BigDecimal.ZERO).toPlainString())
+    }
+    var priorNegatives by remember(quarter.period.year, quarter.period.quarter, manual) {
+        mutableStateOf((manual?.prior130NegativeBalance ?: java.math.BigDecimal.ZERO).toPlainString())
     }
     fun parse(value: String): java.math.BigDecimal? =
         value.trim().replace(',', '.').toBigDecimalOrNull()?.takeIf { it.signum() >= 0 }
@@ -384,9 +412,10 @@ private fun ManualInputsCard(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             listOf(
                 "Amortizaciones" to (amortizations to { value: String -> amortizations = value }),
-                "5 % de difícil justificación" to (hardToJustify to { value: String -> hardToJustify = value }),
-                "Pagos 130 previos" to (previous to { value: String -> previous = value }),
-                "Compensación 303" to (compensation to { value: String -> compensation = value })
+                "Ajuste de difícil justificación (solo EDS)" to (hardToJustify to { value: String -> hardToJustify = value }),
+                "Pagos 130 previos (05)" to (previous to { value: String -> previous = value }),
+                "Negativos 130 anteriores (15)" to (priorNegatives to { value: String -> priorNegatives = value }),
+                "Compensación 303 (110)" to (compensation to { value: String -> compensation = value })
             ).forEach { (label, pair) ->
                 OutlinedTextField(
                     value = pair.first,
@@ -403,8 +432,11 @@ private fun ManualInputsCard(
                     val hard = parse(hardToJustify) ?: return@Button
                     val prev = parse(previous) ?: return@Button
                     val comp = parse(compensation) ?: return@Button
+                    val negatives = parse(priorNegatives) ?: return@Button
                     onSave(FiscalManualInputs(quarter.period.year, quarter.period.quarter ?: 1,
-                        amort, hard, prev, comp))
+                        amortizations = amort, hardToJustifyAdjustment = hard,
+                        previous130Payments = prev, vatCompensation = comp,
+                        prior130NegativeBalance = negatives))
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) { Text("Guardar datos manuales") }

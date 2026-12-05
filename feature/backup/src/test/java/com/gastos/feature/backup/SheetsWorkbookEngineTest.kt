@@ -109,7 +109,7 @@ class SheetsWorkbookEngineTest {
             .flatMap { it.getValues() }
             .mapNotNull { it.userEnteredValue?.stringValue }
         assertTrue(cells.contains("303"))
-        assertTrue(cells.contains("Resultado 46"))
+        assertTrue(cells.contains("Resultado del régimen general (46)"))
         assertTrue(cells.contains("130"))
     }
 

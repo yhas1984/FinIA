@@ -89,7 +89,11 @@ data class EditInvoiceForm(
     val activityScope: String = FiscalActivity.UNKNOWN.name,
     val vatTreatment: String = TaxTreatment.UNKNOWN.name,
     val withholdingState: String = WithholdingState.UNKNOWN.name,
-    val vatDeductible: String = VatDeductible.UNKNOWN.name
+    val vatDeductible: String = VatDeductible.UNKNOWN.name,
+    /** 0..100: turismos 50 % de IVA. */
+    val vatDeductiblePct: String = "100",
+    /** 0..100: turismos 0 % de IRPF salvo uso exclusivo. */
+    val irpfDeductiblePct: String = "100"
 ) : java.io.Serializable {
 
     /**
@@ -367,7 +371,14 @@ class EditInvoiceViewModel @Inject constructor(
                             activityScope = invoice.activityScope.name,
                             vatTreatment = invoice.vatTreatment.name,
                             withholdingState = invoice.withholdingState.name,
-                            vatDeductible = invoice.vatDeductible.name
+                            vatDeductible = invoice.vatDeductible.name,
+                            // Las filas antiguas (UNKNOWN) siguen mostrando «Factura recibida»;
+                            // el usuario puede cambiarlo y se persiste el tipo elegido.
+                            entryKind = if (invoice.documentKind == InvoiceDocumentKind.TICKET) {
+                                ExpenseEntryKind.TICKET
+                            } else ExpenseEntryKind.FACTURA_RECIBIDA,
+                            vatDeductiblePct = invoice.vatDeductiblePct.toString(),
+                            irpfDeductiblePct = invoice.irpfDeductiblePct.toString()
                         )
                     }
                     rememberBaseline()
@@ -554,6 +565,18 @@ class EditInvoiceViewModel @Inject constructor(
             val forcedNo = activity == FiscalActivity.PERSONAL ||
                 treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
             it.copy(vatDeductible = if (forcedNo) VatDeductible.NO.name else value.name)
+        }
+    }
+
+    /** Presets de afectación: 100/100 general; turismo 50 % IVA y 0 % IRPF. */
+    fun updateDeductiblePercentages(vatPct: Int, irpfPct: Int) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            it.copy(
+                vatDeductiblePct = vatPct.coerceIn(0, 100).toString(),
+                irpfDeductiblePct = irpfPct.coerceIn(0, 100).toString(),
+                vatDeductible = if (vatPct <= 0) VatDeductible.NO.name else VatDeductible.YES.name
+            )
         }
     }
 
@@ -765,6 +788,10 @@ class EditInvoiceViewModel @Inject constructor(
                 // desde el porcentaje, que sí queda persistido.
                 val totalChanged: Boolean = original != null && kotlin.math.abs(original.total - fiscal.total) > 0.005
                 val storesBase: Boolean = totalChanged || !(form.taxes.isEmpty() && original != null && form.baseImponible.isBlank())
+                val resolvedDocumentKind = when (form.entryKind) {
+                    ExpenseEntryKind.TICKET -> InvoiceDocumentKind.TICKET
+                    ExpenseEntryKind.FACTURA_RECIBIDA -> InvoiceDocumentKind.COMPLETA
+                }
                 val invoice = Invoice(
                     categoryId = original?.categoryId, subcategoryId = original?.subcategoryId,
                     sourceMimeType = original?.sourceMimeType, sourceName = original?.sourceName,
@@ -818,7 +845,15 @@ class EditInvoiceViewModel @Inject constructor(
                     activityScope = runCatching { FiscalActivity.valueOf(form.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN),
                     vatTreatment = runCatching { TaxTreatment.valueOf(form.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN),
                     withholdingState = runCatching { WithholdingState.valueOf(form.withholdingState) }.getOrDefault(WithholdingState.UNKNOWN),
-                    vatDeductible = effectiveDeductible(form.activityScope, form.vatTreatment, form.vatDeductible),
+                    vatDeductible = resolvedDocumentKind.let { kind ->
+                        val declared = effectiveDeductible(form.activityScope, form.vatTreatment, form.vatDeductible)
+                        if (kind == InvoiceDocumentKind.TICKET ||
+                            (form.nifReceptor.isBlank() && kind != InvoiceDocumentKind.COMPLETA)
+                        ) VatDeductible.NO else declared
+                    },
+                    documentKind = resolvedDocumentKind,
+                    vatDeductiblePct = form.vatDeductiblePct.toIntOrNull()?.coerceIn(0, 100) ?: 100,
+                    irpfDeductiblePct = form.irpfDeductiblePct.toIntOrNull()?.coerceIn(0, 100) ?: 100,
                     paisCodigo = form.paisCodigo,
                     nifEmisor = form.nifEmisor.trim().takeIf { it.isNotBlank() },
                     nifReceptor = form.nifReceptor.trim().takeIf { it.isNotBlank() },

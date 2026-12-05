@@ -411,8 +411,8 @@ class EditIncomeViewModel @Inject constructor(
                     errors[field] = context.getString(R.string.validation_gross_net_positive)
             }
             if (errors.isNotEmpty()) { validationFailure(errors); return@launch }
-            val monto = LocalizedNumbers.parse(form.monto, locale)
-            if (monto == null || !monto.isFinite() || monto <= 0) {
+            val primaryAmount = LocalizedNumbers.parse(form.monto, locale)
+            if (primaryAmount == null || !primaryAmount.isFinite() || primaryAmount <= 0) {
                 _uiState.update { it.copy(saveState = SaveState.Error(context.getString(R.string.validation_amount_positive))) }
                 return@launch
             }
@@ -433,9 +433,25 @@ class EditIncomeViewModel @Inject constructor(
                 return@launch
             }
             val parsedTaxes: List<DocumentTax>? = TaxFormRow.parseAll(form.taxes, locale, form.moneda)
-            val base: Double? = LocalizedNumbers.parse(form.taxBase, locale)
-            val withholding: Double? = if (irpf == originalIncome?.irpfPercent) originalIncome?.evidence?.document?.withholdingAmount
-                else base?.times(irpf / 100.0)
+            // En autónomo nuevo (o editado con base ya declarada) el campo principal es la base
+            // sin IVA; el cobrado se calcula. Un ingreso antiguo sin base conserva su semántica y
+            // queda marcado para revisión: no se adivina si «monto» era base o cobrado.
+            val baseSemantics = _uiState.value.isAutonomo && form.taxes.isEmpty() &&
+                !clearStaleFiscalInParticular &&
+                (originalIncome == null || originalIncome?.evidence?.document?.taxBase != null)
+            fun round2(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
+            val fiscalBase = if (baseSemantics) primaryAmount else null
+            val computedVat = if (fiscalBase != null) round2(fiscalBase * ((iva ?: 0.0) / 100.0)) else null
+            val computedWithholding = if (fiscalBase != null) round2(fiscalBase * ((irpf ?: 0.0) / 100.0)) else null
+            val monto = if (fiscalBase != null) {
+                round2(fiscalBase + (computedVat ?: 0.0) - (computedWithholding ?: 0.0))
+            } else primaryAmount
+            val base: Double? = LocalizedNumbers.parse(form.taxBase, locale) ?: fiscalBase
+            val withholding: Double? = when {
+                computedWithholding != null -> computedWithholding
+                irpf == originalIncome?.irpfPercent -> originalIncome?.evidence?.document?.withholdingAmount
+                else -> base?.times(irpf / 100.0)
+            }
             val taxTotals = if (!parsedTaxes.isNullOrEmpty()) reconcileTaxForm(parsedTaxes, monto, base, withholding, form.moneda) else null
             if (parsedTaxes == null || (form.taxes.isNotEmpty() && ((taxTotals == null && !form.manualAmountAdjusted) || (form.taxBase.isNotBlank() && base == null)))) {
                 validationFailure(mapOf(ManualField.TAX_BREAKDOWN to context.getString(com.gastos.common.R.string.taxes_inconsistent)))
@@ -482,13 +498,16 @@ class EditIncomeViewModel @Inject constructor(
                             country = form.paisCodigo.takeIf(String::isNotBlank), currency = currency, total = if (form.manualAmountAdjusted) original?.evidence?.document?.total else monto,
                             gross = if (form.manualAmountAdjusted) original?.evidence?.document?.gross else devengado, net = if (form.manualAmountAdjusted) original?.evidence?.document?.net else neto,
                             taxes = parsedTaxes, taxesComplete = if (parsedTaxes.isNotEmpty()) true else null,
-                            taxBase = if (clearStaleFiscalInParticular) null else (taxTotals?.base ?: original?.evidence?.document?.taxBase),
-                            vatAmount = if (clearStaleFiscalInParticular) null else (taxTotals?.charges ?: original?.evidence?.document?.vatAmount),
+                            taxBase = if (clearStaleFiscalInParticular) null
+                                else (taxTotals?.base ?: fiscalBase ?: original?.evidence?.document?.taxBase),
+                            vatAmount = if (clearStaleFiscalInParticular) null
+                                else (taxTotals?.charges ?: computedVat ?: original?.evidence?.document?.vatAmount),
                             withholdingAmount = when {
                                 irpf <= 0.0 -> null
                                 taxTotals?.withholding != null -> taxTotals.withholding
+                                computedWithholding != null -> computedWithholding.takeIf { it > 0.0 }
                                 original?.irpfPercent == irpf -> original.evidence?.document?.withholdingAmount
-                                else -> withholding
+                                else -> withholding?.takeIf { it > 0.0 }
                             },
                             vatPercent = if (parsedTaxes.isNotEmpty()) DocumentTaxes.singleRate(parsedTaxes) else iva, withholdingPercent = irpf
                         )
@@ -517,6 +536,11 @@ class EditIncomeViewModel @Inject constructor(
                     activityScope = runCatching { FiscalActivity.valueOf(form.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN),
                     vatTreatment = runCatching { TaxTreatment.valueOf(form.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN),
                     withholdingState = runCatching { WithholdingState.valueOf(form.withholdingState) }.getOrDefault(WithholdingState.UNKNOWN),
+                    needsBaseReview = when {
+                        original == null -> false
+                        baseSemantics -> false
+                        else -> original.needsBaseReview
+                    },
                     imagenUri = original?.imagenUri,
                     notas = form.notas.trim().takeIf { it.isNotBlank() },
                     createdAt = original?.createdAt ?: System.currentTimeMillis(),

@@ -341,6 +341,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.updateUserProfileMode(mode) }
     }
 
+    fun saveFiscalSetup(setup: com.gastos.domain.model.SpanishFiscalSetup) {
+        viewModelScope.launch {
+            settingsRepository.saveFiscalSetup(setup.copy(confirmedAt = System.currentTimeMillis()))
+        }
+    }
+
     fun updateProfileMode(mode: com.gastos.domain.model.ProfileMode) {
         viewModelScope.launch { settingsRepository.updateProfileMode(mode) }
     }

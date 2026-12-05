@@ -63,12 +63,12 @@ class QuarterFiscalParityTest {
             sheet.firstOrNull { it[0] == block && it[1] == concept }?.getOrNull(2)
 
         assertEquals(quarter.v303.result46.toPlainString(), csvValue("303 casilla 46"))
-        assertEquals(quarter.v303.result46.toDouble(), sheetValue("303", "Resultado 46"))
+        assertEquals(quarter.v303.result46.toDouble(), sheetValue("303", "Resultado del régimen general (46)"))
         assertEquals(quarter.v130.result07.toPlainString(), csvValue("130 07 resultado"))
         assertEquals(quarter.v130.result07.toDouble(), sheetValue("130", "07 Resultado previo"))
         assertTrue(text.any { it.contains("303 estimado") })
         assertTrue(text.any { it.contains("130 estimado") })
-        assertTrue(text.any { it.contains("Casilla 69") })
+        assertTrue(text.any { it.contains("Resultado 69") })
         assertEquals(BigDecimal("2100.00"), quarter.v303.result46)
     }
 }

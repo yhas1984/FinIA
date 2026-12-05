@@ -149,7 +149,8 @@ class BackupViewModel @Inject constructor(
     /** Flujo del país fiscal elegido; al final y opcional para no romper construcciones existentes. */
     private val fiscalCountryPreference: com.gastos.repository.FiscalCountryPreference? = null,
     private val inAppReviewTracker: com.gastos.domain.review.InAppReviewTracker? = null,
-    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null,
+    private val fiscalProfilePreference: com.gastos.repository.FiscalProfilePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
@@ -816,14 +817,15 @@ class BackupViewModel @Inject constructor(
     private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
 
     fun saveFiscalManualInputs(year: Int, quarter: Int, amortizations: Double, hardToJustify: Double,
-        previous130Payments: Double, vatCompensation: Double) {
+        previous130Payments: Double, vatCompensation: Double, prior130NegativeBalance: Double = 0.0) {
         fiscalManualInputsStore.save(FiscalManualInputs(
             year = year,
             quarter = quarter,
             amortizations = java.math.BigDecimal.valueOf(amortizations.coerceAtLeast(0.0)),
-            hardToJustify = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
+            hardToJustifyAdjustment = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
             previous130Payments = java.math.BigDecimal.valueOf(previous130Payments.coerceAtLeast(0.0)),
-            vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0))
+            vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0)),
+            prior130NegativeBalance = java.math.BigDecimal.valueOf(prior130NegativeBalance.coerceAtLeast(0.0))
         ))
         refreshFiscalSummary()
     }
@@ -857,6 +859,8 @@ class BackupViewModel @Inject constructor(
                     fiscalConfig = config
                 )
                 val isAutonomo = userProfileModePreference?.userProfileMode?.value != com.gastos.domain.model.UserProfileMode.PARTICULAR
+                // Se calcula siempre para poder mostrar el aviso específico cuando el setup
+                // apaga uno o los dos modelos; las tarjetas respetan supports303/supports130.
                 val quarterSummary = if (config?.paisCodigo.equals("ES", ignoreCase = true) &&
                     period.type == VatPeriodType.QUARTERLY && isAutonomo
                 ) {
@@ -865,7 +869,8 @@ class BackupViewModel @Inject constructor(
                         quarter = period.quarter ?: 1,
                         invoices = data.invoices,
                         incomes = data.incomes,
-                        manual = fiscalManualInputsStore.get(period.year, period.quarter ?: 1)
+                        manual = fiscalManualInputsStore.get(period.year, period.quarter ?: 1),
+                        setup = fiscalProfilePreference?.fiscalSetup?.value
                     )
                 } else null
                 _uiState.update {

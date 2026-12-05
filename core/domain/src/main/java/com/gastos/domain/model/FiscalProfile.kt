@@ -19,3 +19,14 @@ enum class WithholdingState {
     KNOWN,
     UNKNOWN
 }
+
+/**
+ * Tipo de justificante del gasto. Un ticket sin NIF del destinatario no permite deducir el IVA;
+ * una factura completa sí. UNKNOWN es el valor de las filas migradas y exige revisión.
+ */
+enum class InvoiceDocumentKind {
+    COMPLETA,
+    SIMPLIFICADA_CON_NIF,
+    TICKET,
+    UNKNOWN
+}

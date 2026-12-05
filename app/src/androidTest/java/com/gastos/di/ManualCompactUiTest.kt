@@ -12,42 +12,69 @@ import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.android.EntryPointAccessors
 import com.gastos.FinAIApp
 import com.gastos.MainActivity
+import com.gastos.domain.model.UserProfileMode
 import com.gastos.ui.theme.GastosEIngresosTheme
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 class ManualCompactUiTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    private fun text(id: Int) = context.getString(id)
+    private val localizedContext: android.content.Context by lazy {
+        val config = Configuration(context.resources.configuration).apply {
+            setLocale(Locale("es"))
+            setLocales(android.os.LocaleList(Locale("es")))
+        }
+        context.createConfigurationContext(config)
+    }
+    private fun text(id: Int) = localizedContext.getString(id)
     private fun field(id: Int) = compose.onNode(hasText(text(id)) and hasSetTextAction())
     private fun shot(name: String) {
         compose.waitForIdle()
         val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         File(context.filesDir,"manual-sheets-ui/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
     }
+    private fun scrollToAssistant(description: String) {
+        compose.onNodeWithTag("dashboard_list").performScrollToNode(hasContentDescription(description))
+    }
     private fun manual(income: Boolean) {
-        compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).performClick()
+        scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
+        compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).performClick()
         compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.chatbot_scan)).performClick()
         compose.onNodeWithText(text(if (income) com.gastos.feature.chatbot.R.string.manual_income else com.gastos.feature.chatbot.R.string.manual_expense)).performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
     }
+    @Before
+    fun seedProfile() {
+        runBlocking {
+            EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
+                .settingsRepository()
+                .apply {
+                    updateUserProfileMode(UserProfileMode.AUTONOMO)
+                    markOnboardingSeen()
+                }
+        }
+    }
+
     @Test fun expenseUsesOneKeyboardSafeSaveAndRevealsInvalidTaxWithoutLosingDraft() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             manual(false)
             compose.onNodeWithText(text(com.gastos.common.R.string.manual_save_expense)).assertIsDisplayed()
             compose.onNodeWithText(text(com.gastos.feature.invoices.R.string.validation_provider_required)).assertDoesNotExist()
-            compose.onNodeWithText("0 %").assertExists()
+            compose.onAllNodesWithText("0 %").onFirst().assertExists()
             shot("expense-new")
             compose.onNodeWithText(text(com.gastos.common.R.string.manual_save_expense)).performClick()
-            field(com.gastos.feature.invoices.R.string.total).assertIsFocused()
+            field(com.gastos.feature.invoices.R.string.total).performScrollTo().performClick().assertIsFocused()
             field(com.gastos.feature.invoices.R.string.total).performTextInput("12,50")
             field(com.gastos.feature.invoices.R.string.provider).performTextInput("Comercio con un nombre muy largo para comprobar la edición manual")
             compose.onNodeWithText(text(com.gastos.common.R.string.essential_taxes)).performScrollTo().performClick()
@@ -69,7 +96,7 @@ class ManualCompactUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             manual(true)
             shot("income-new")
-            field(com.gastos.feature.incomes.R.string.amount).performTextInput("1500,50")
+            compose.onNode(hasText("Base imponible (sin IVA)") and hasSetTextAction()).performTextInput("1500,50")
             field(com.gastos.feature.incomes.R.string.concept).performTextInput("Nómina de pruebas sin guardar")
             compose.onAllNodesWithText(text(com.gastos.feature.incomes.R.string.document_payroll)).onFirst().performScrollTo().performClick()
             field(com.gastos.feature.incomes.R.string.gross_amount).performScrollTo().assertTextContains("")

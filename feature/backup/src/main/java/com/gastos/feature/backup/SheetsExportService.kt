@@ -161,7 +161,7 @@ class SheetsExportService @Inject constructor(
                 ?: previousProfile
             val refresh = sheetsRefreshDecision(version, previousProfile, profile)
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
-                manualInputsFor(invoices, incomes)) { verifyWriter(drive, id) }.write(invoices, incomes, products,
+                manualInputsFor(invoices, incomes), setup = fiscalProfile.fiscalSetup.value) { verifyWriter(drive, id) }.write(invoices, incomes, products,
                 full = true,
                 initializeFilters = refresh.initializeFilters,
                 initializeWorkbook = properties["finaiInitializing"] == "true")
@@ -205,7 +205,7 @@ class SheetsExportService @Inject constructor(
                 ?: previousProfile
             val locale = SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
-                manualInputs = manualInputsFor(invoices, incomes)) { verifyWriter(drive, id) }
+                manualInputs = manualInputsFor(invoices, incomes), setup = fiscalProfile.fiscalSetup.value) { verifyWriter(drive, id) }
                 .write(invoices, incomes, products, deletions = deletions)
             // A profile switch changes fiscal headers and hides/shows Trimestres. Persist it only
             // after the financial batch committed, then refresh filters and appearance in place.

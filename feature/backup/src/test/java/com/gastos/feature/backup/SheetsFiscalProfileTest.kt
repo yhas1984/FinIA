@@ -304,23 +304,27 @@ class SheetsFiscalProfileTest {
         assertEquals(0.0, row[7])
     }
 
-    @Test fun `silent gate chooses fiscal profile from play country and profile`() {
+    @Test fun `gate only activates with an explicit common ED general setup`() {
+        val valid = SpanishFiscalSetup(
+            country = "ES", territory = FiscalTerritory.COMUN, indirectTerritory = FiscalTerritory.COMUN,
+            contributorType = FiscalContributorType.AUTONOMO_PF, activity = FiscalActivityType.PROFESIONAL,
+            irpfRegime = IrpfRegime.ED_SIMPLIFICADA, vatRegime = VatRegime.GENERAL,
+            exempt130By70 = false, confirmedAt = 1L
+        )
         assertEquals(FiscalProfilePreference.ES_AUTONOMO,
-            FiscalProfilePreference.value("ES", null, countryChosen = false, profile = UserProfileMode.AUTONOMO))
+            FiscalProfilePreference.value(UserProfileMode.AUTONOMO, valid))
         assertEquals(FiscalProfilePreference.GENERIC,
-            FiscalProfilePreference.value("FR", null, countryChosen = false, profile = UserProfileMode.AUTONOMO))
+            FiscalProfilePreference.value(UserProfileMode.PARTICULAR, valid))
+        assertEquals(FiscalProfilePreference.GENERIC,
+            FiscalProfilePreference.value(UserProfileMode.AUTONOMO, SpanishFiscalSetup()))
+        assertEquals(FiscalProfilePreference.GENERIC,
+            FiscalProfilePreference.value(UserProfileMode.AUTONOMO, valid.copy(country = "FR")))
+        assertEquals(FiscalProfilePreference.GENERIC,
+            FiscalProfilePreference.value(UserProfileMode.AUTONOMO, valid.copy(territory = FiscalTerritory.CANARIAS)))
         assertEquals(FiscalProfilePreference.ES_AUTONOMO,
-            FiscalProfilePreference.value(null, null, countryChosen = false, profile = UserProfileMode.AUTONOMO))
+            FiscalProfilePreference.value(UserProfileMode.AUTONOMO, valid.copy(exempt130By70 = true)))
         assertEquals(FiscalProfilePreference.GENERIC,
-            FiscalProfilePreference.value(null, null, countryChosen = false, profile = UserProfileMode.PARTICULAR))
-        assertEquals(FiscalProfilePreference.ES_AUTONOMO,
-            FiscalProfilePreference.value("FR", "ES", countryChosen = true, profile = UserProfileMode.AUTONOMO))
-        assertEquals(FiscalProfilePreference.GENERIC,
-            FiscalProfilePreference.value("ES", "FR", countryChosen = true, profile = UserProfileMode.AUTONOMO))
-        assertEquals(FiscalProfilePreference.GENERIC,
-            FiscalProfilePreference.value("ES", "ES", countryChosen = true, profile = UserProfileMode.PARTICULAR))
-        assertEquals(FiscalProfilePreference.ES_AUTONOMO,
-            FiscalProfilePreference.value(null, null, countryChosen = false, profile = null))
+            FiscalProfilePreference.value(UserProfileMode.AUTONOMO, valid.copy(contributorType = FiscalContributorType.SOCIEDAD)))
     }
 
     @Test fun `unknown gate keeps the stored profile instead of inferring one`() {

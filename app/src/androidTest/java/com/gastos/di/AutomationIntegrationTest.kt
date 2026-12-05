@@ -51,7 +51,7 @@ class AutomationIntegrationTest {
             val db = database.openHelper.writableDatabase
             for (table in before.keys) db.query("SELECT * FROM $table").use { cursor ->
                 cursor.moveToFirst()
-                assertEquals(before[table], cursor.columnNames.filter { it !in setOf("categoryId","subcategoryId","sourceMimeType","sourceName","origin","manualAmountAdjusted","financialRevision") }.map { "$it=${cursor.getString(cursor.getColumnIndexOrThrow(it))}" })
+                assertEquals(before[table], cursor.columnNames.filter { it !in setOf("categoryId","subcategoryId","sourceMimeType","sourceName","origin","manualAmountAdjusted","financialRevision","activityScope","vatTreatment","withholdingState","vatDeductible","documentKind","vatDeductiblePct","irpfDeductiblePct","needsBaseReview") }.map { "$it=${cursor.getString(cursor.getColumnIndexOrThrow(it))}" })
             }
             val expense = database.invoiceDao().documentRecords().single()
             val income = database.incomeDao().documentRecords().single()

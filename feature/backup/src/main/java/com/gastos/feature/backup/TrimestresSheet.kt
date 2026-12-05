@@ -8,39 +8,88 @@ internal object TrimestresSheet {
     fun rows(summary: QuarterFiscalSummary): List<List<Any>> {
         val rows = mutableListOf<List<Any>>()
         rows += listOf("KPI", "Periodo", summary.period.label(), "EUR")
-        rows += listOf("303", "IVA devengado", summary.v303.outputQuota.toDouble(), "Casilla 27")
-        rows += listOf("303", "IVA deducible", summary.v303.inputTotal.toDouble(), "Casilla 45")
-        summary.v303.inputLines.forEach { line ->
-            rows += listOf("303 deducible ${line.rate.stripTrailingZeros().toPlainString()} %",
-                "Cuota", line.quota.toDouble(), "Base ${line.base.toPlainString()}")
+        if (summary.supports303) {
+            rows += listOf("303", "IVA devengado (27)", summary.v303.outputQuota.toDouble(), "Total cuota devengada")
+            rows += listOf("303", "IVA deducible (45)", summary.v303.inputTotal.toDouble(), "Total a deducir")
+            summary.v303.inputLines.forEach { line ->
+                rows += listOf("303 deducible ${rate(line.rate)} %",
+                    "Cuota", line.quota.toDouble(), "Base ${line.base.toPlainString()}")
+            }
+            summary.v303.lines.forEach { line ->
+                rows += listOf("303 ${rate(line.rate)} %",
+                    "Base", line.base.toDouble(), "Casilla ${line.baseBox} · tipo ${line.rateBox}")
+                rows += listOf("303 ${rate(line.rate)} %",
+                    "Cuota", line.quota.toDouble(), "Casilla ${line.quotaBox}")
+            }
+            rows += listOf("303", "Resultado del régimen general (46)", summary.v303.result46.toDouble(), "27 − 45")
+            rows += listOf("303", "Suma de resultados (64)", summary.v303.boxes["64"]?.toDouble() ?: 0.0, "46 + 58 + 76")
+            rows += listOf("303", "Cuota resultante (66)", summary.v303.boxes["66"]?.toDouble() ?: 0.0, "64 × 65 %")
+            rows += listOf("303", "Compensación pendiente (110)", summary.v303.compensation110.toDouble(), "Manual")
+            rows += listOf("303", "Compensación aplicada (78)", summary.v303.applied78.toDouble(), "Tope 46")
+            rows += listOf("303", "Pendiente para después (87)", summary.v303.pending87.toDouble(), "110 − 78")
+            rows += listOf("303", "Resultado (69)", summary.v303.result69.toDouble(), "66 + 77 − 78 + 68 + 108")
+            rows += listOf("303", "Resultado final (71)", summary.v303.result71.toDouble(), "69 − 70 + 109")
+            rows += listOf("303", "Operaciones exentas art. 20", summary.v303.exemptBase.toDouble(), "Fuera de 01–09 y 150–152")
+            rows += listOf("303", "No sujetas por localización", summary.v303.outOfScopeBase.toDouble(), "Fuera del 27")
         }
-        rows += listOf("303", "Resultado 46", summary.v303.result46.toDouble(), "27 − 45")
-        rows += listOf("303", "Compensación 110", summary.v303.compensation110.toDouble(), "Manual")
-        rows += listOf("303", "Resultado 69", summary.v303.result69.toDouble(), "46 − 78")
-        rows += listOf("303", "Operaciones exentas", summary.v303.exemptBase.toDouble(), "Fuera del 27")
-        rows += listOf("303", "No sujetas", summary.v303.outOfScopeBase.toDouble(), "Fuera del 27")
-        rows += listOf("303", "Recargo 150–152",
-            summary.v303.recargo150.add(summary.v303.recargo151).add(summary.v303.recargo152).toDouble(),
-            "No incluye recargo")
-        summary.v303.lines.forEach { line ->
-            rows += listOf("303 ${line.rate.stripTrailingZeros().toPlainString()} %",
-                "Base", line.base.toDouble(), "Casilla ${line.baseBox}")
-            rows += listOf("303 ${line.rate.stripTrailingZeros().toPlainString()} %",
-                "Cuota", line.quota.toDouble(), "Casilla ${line.quotaBox}")
+        if (summary.supports130) {
+            rows += listOf("130", "01 Ingresos de actividad", summary.v130.income01.toDouble(), "Sin IVA, antes de retención")
+            rows += listOf("130", "02 Gastos deducibles", summary.v130.expenses02.toDouble(), "Con amortizaciones y difícil justificación")
+            rows += listOf("130", "03 Rendimiento neto", summary.v130.net03.toDouble(), "01 − 02")
+            rows += listOf("130", "04 (${rate(summary.v130.ratePercent)} %)",
+                summary.v130.rate04.toDouble(), "Si 03 > 0")
+            rows += listOf("130", "05 Pagos previos", summary.v130.previous05.toDouble(),
+                "Precargado de 07 positivas; editable")
+            rows += listOf("130", "06 Retenciones", summary.v130.withholdings06.toDouble(), "Actividad")
+            rows += listOf("130", "07 Resultado previo", summary.v130.result07.toDouble(), "04 − 05 − 06")
+            rows += listOf("130", "12 Resultado previo a minorar", summary.v130.box12.toDouble(), "max(07 + 11, 0)")
+            rows += listOf("130", "13 Minoración año anterior", summary.v130.minoracion13.toDouble(),
+                "Según rendimiento neto declarado")
+            rows += listOf("130", "14", summary.v130.box14.toDouble(), "12 − 13")
+            rows += listOf("130", "15 Negativos anteriores", summary.v130.previousNegatives15.toDouble(),
+                "Solo si 14 > 0; tope 14")
+            rows += listOf("130", "16 Vivienda habitual", summary.v130.box16.toDouble(), "0 · solo régimen pre-2013")
+            rows += listOf("130", "17", summary.v130.box17.toDouble(), "14 − 15 − 16")
+            rows += listOf("130", "18 Complementaria", summary.v130.box18.toDouble(), "0 · sin complementarias")
+            rows += listOf("130", "19 Resultado final", summary.v130.result19.toDouble(), "17 − 18")
         }
-        rows += listOf("130", "01 Ingresos de actividad", summary.v130.income01.toDouble(), "Sin IVA")
-        rows += listOf("130", "02 Gastos deducibles", summary.v130.expenses02.toDouble(), "Con amortizaciones y 5 %")
-        rows += listOf("130", "03 Rendimiento neto", summary.v130.net03.toDouble(), "01 − 02")
-        rows += listOf("130", "04 20 %", summary.v130.rate20_04.toDouble(), "Si 03 > 0")
-        rows += listOf("130", "05 Pagos previos", summary.v130.previous05.toDouble(), "Manual")
-        rows += listOf("130", "06 Retenciones", summary.v130.withholdings06.toDouble(), "Actividad")
-        rows += listOf("130", "07 Resultado previo", summary.v130.result07.toDouble(), "04 − 05 − 06")
+        summary.parametersNote?.let { rows += listOf("Parámetros", it, "", "") }
         rows += listOf("Nota", "Aviso", "Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.",
-            "No incluye casillas 13–19")
+            "No incluye casilla 18 ni el 390")
         rows += listOf("Notas", "Supuestos", "España peninsular y Baleares, régimen general, estimación directa, EUR y Europe/Madrid.",
             "Actividad no agrícola")
+        summary.setupWarning?.let { rows += listOf("Aviso", it, "", "") }
         summary.warnings.forEach { warning -> rows += listOf("Aviso", warning, "", "") }
         summary.notIncluded.forEach { item -> rows += listOf("No incluye", item, "", "") }
         return rows
     }
+
+    /**
+     * Los cuatro trimestres del año, acumulados. Un documento con fecha futura no puede dejar
+     * vacío el trimestre en curso; aquí se ve el año completo aunque aún no haya datos.
+     */
+    fun yearRows(summaries: List<QuarterFiscalSummary>): List<List<Any>> {
+        if (summaries.isEmpty()) return emptyList()
+        val rows = mutableListOf<List<Any>>()
+        rows += listOf("Año", "Trimestres del año (acumulado)", "", "Parámetros 2026")
+        summaries.forEach { summary ->
+            val label = summary.period.label()
+            if (summary.supports303) {
+                rows += listOf("T${summary.period.quarter} 303", "Resultado 69",
+                    summary.v303.result69.toDouble(), label)
+                rows += listOf("T${summary.period.quarter} 303", "Resultado 71",
+                    summary.v303.result71.toDouble(), "Final")
+            }
+            if (summary.supports130) {
+                rows += listOf("T${summary.period.quarter} 130", "07 Resultado previo",
+                    summary.v130.result07.toDouble(), label)
+                rows += listOf("T${summary.period.quarter} 130", "19 Resultado final",
+                    summary.v130.result19.toDouble(), "17 − 18")
+            }
+        }
+        return rows
+    }
+
+    private fun rate(value: java.math.BigDecimal): String =
+        value.stripTrailingZeros().toPlainString()
 }

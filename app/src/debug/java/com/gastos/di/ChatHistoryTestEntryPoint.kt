@@ -1,5 +1,6 @@
 package com.gastos.di
 
+import com.gastos.feature.settings.SettingsRepository
 import com.gastos.local.database.AppDatabase
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -10,4 +11,5 @@ import dagger.hilt.components.SingletonComponent
 @InstallIn(SingletonComponent::class)
 interface ChatHistoryTestEntryPoint {
     fun database(): AppDatabase
+    fun settingsRepository(): SettingsRepository
 }

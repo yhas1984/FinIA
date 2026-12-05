@@ -81,13 +81,15 @@ fun currencySymbol(code: String): String = when (code.uppercase()) {
  * con fallback a "XX,XX COD" si la moneda no es válida en el locale.
  */
 fun formatMoney(amount: Double, currencyCode: String, locale: Locale = Locale.forLanguageTag("es-ES")): String {
+    // Normaliza -0.0: el signo negativo de un cero sin datos no debe mostrarse.
+    val normalized = if (amount == 0.0) 0.0 else amount
     return try {
         val fmt = NumberFormat.getCurrencyInstance(locale)
         fmt.currency = Currency.getInstance(currencyCode)
-        fmt.format(amount)
+        fmt.format(normalized)
     } catch (_: Exception) {
         // La moneda no es reconocida por Java Currency → fallback manual
         val symbol = currencySymbol(currencyCode)
-        String.format(locale, "%s%,.2f", symbol, amount)
+        String.format(locale, "%s%,.2f", symbol, normalized)
     }
 }

@@ -34,6 +34,11 @@ data class Invoice(
     val vatTreatment: TaxTreatment = TaxTreatment.UNKNOWN,
     val withholdingState: WithholdingState = WithholdingState.UNKNOWN,
     val vatDeductible: VatDeductible = VatDeductible.UNKNOWN,
+    val documentKind: InvoiceDocumentKind = InvoiceDocumentKind.UNKNOWN,
+    /** Porcentaje del IVA soportado que se deduce (turismos: 50 por defecto). */
+    val vatDeductiblePct: Int = 100,
+    /** Porcentaje del gasto que se deduce en IRPF (turismos: 0 salvo uso exclusivo). */
+    val irpfDeductiblePct: Int = 100,
     val paisCodigo: String = "ES",
     val nifEmisor: String? = null,
     val nifReceptor: String? = null,
@@ -77,6 +82,7 @@ data class Invoice(
         activityScope = activityScope,
         vatTreatment = vatTreatment,
         withholdingState = withholdingState,
+        needsBaseReview = false,
         imagenUri = imagenUri,
         notas = notas,
         createdAt = createdAt,
@@ -131,6 +137,11 @@ data class Income(
     val activityScope: FiscalActivity = FiscalActivity.UNKNOWN,
     val vatTreatment: TaxTreatment = TaxTreatment.UNKNOWN,
     val withholdingState: WithholdingState = WithholdingState.UNKNOWN,
+    /**
+     * Ingresos anteriores al desglose base/cuota/retención. El motor no adivina la semántica de
+     * «monto»: los excluye del 303/130 y avisa «revisar base».
+     */
+    val needsBaseReview: Boolean = false,
     val imagenUri: String? = null,
     val driveFileId: String? = null,
     val driveWebViewLink: String? = null,

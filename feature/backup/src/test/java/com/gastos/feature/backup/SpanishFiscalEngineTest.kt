@@ -87,9 +87,9 @@ class SpanishFiscalEngineTest {
         assertEquals(money("207.00"), result.v303.result46)
         assertEquals(money("50.00"), result.v303.applied78)
         assertEquals(money("157.00"), result.v303.result69)
-        assertEquals(ZERO_MONEY, result.v303.boxes["150"])
-        assertEquals(ZERO_MONEY, result.v303.boxes["151"])
-        assertEquals(ZERO_MONEY, result.v303.boxes["152"])
+        assertEquals(money("100.00"), result.v303.boxes["150"])
+        assertEquals(money("0.00"), result.v303.boxes["151"])
+        assertEquals(money("0.00"), result.v303.boxes["152"])
         assertEquals(money("270.00"), result.v303.boxes["27"])
         assertFalse(result.v303.boxes.keys.any { it in setOf("60", "61", "62", "63") })
     }

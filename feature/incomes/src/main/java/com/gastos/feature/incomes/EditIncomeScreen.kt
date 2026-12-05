@@ -141,8 +141,12 @@ fun EditIncomeScreen(
         } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(EssentialLayout.fieldSpacing)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                ManualTextField(form.monto, viewModel::updateMonto, stringResource(R.string.amount),
-                    ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true, modifier = Modifier.weight(1f))
+                ManualTextField(
+                    form.monto, viewModel::updateMonto,
+                    if (uiState.isAutonomo) "Base imponible (sin IVA)" else stringResource(R.string.amount),
+                    ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true,
+                    modifier = Modifier.weight(1f)
+                )
                 OutlinedButton(
                     onClick = { showCurrencySheet = true },
                     enabled = !uiState.isSaving,
@@ -150,6 +154,15 @@ fun EditIncomeScreen(
                 ) {
                     Text("${form.moneda} · Cambiar")
                 }
+            }
+            val legacyVat = LocalizedNumbers.parse(form.ivaPercent, locale) ?: 0.0
+            val legacyIrpf = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
+            if (uiState.isAutonomo && form.id != 0L && form.taxBase.isBlank() && legacyVat + legacyIrpf > 0.0) {
+                Text(
+                    "Ingreso antiguo sin base fiscal declarada: revisa la base. El libro lo excluye del 303/130 hasta que lo confirmes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
             val conceptLabel = when (form.documentKind) {
                 "factura_emitida" -> "Cliente"
@@ -409,7 +422,7 @@ fun EditIncomeScreen(
                 Text("Tratamiento IVA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val selectedVat = LocalizedNumbers.parse(form.ivaPercent, locale)
-                    listOf(21.0 to "21 %", 10.0 to "10 %", 4.0 to "4 %", 0.0 to "0 %").forEach { (rate, label) ->
+                    listOf(21.0 to "21 %", 10.0 to "10 %", 4.0 to "4 %", 0.0 to "0 % donativo").forEach { (rate, label) ->
                         FilterChip(
                             selected = form.taxes.isEmpty() && form.vatTreatment != TaxTreatment.UNKNOWN.name && selectedVat == rate,
                             onClick = { viewModel.selectVatPreset(rate, locale) },
@@ -420,8 +433,8 @@ fun EditIncomeScreen(
                         )
                     }
                     listOf(
-                        TaxTreatment.EXEMPT to "Exenta",
-                        TaxTreatment.OUT_OF_SCOPE to "No sujeta",
+                        TaxTreatment.EXEMPT to "Exenta art. 20",
+                        TaxTreatment.OUT_OF_SCOPE to "Cliente fuera de España",
                         TaxTreatment.UNKNOWN to "Sin identificar"
                     ).forEach { (treatment, label) ->
                         FilterChip(
