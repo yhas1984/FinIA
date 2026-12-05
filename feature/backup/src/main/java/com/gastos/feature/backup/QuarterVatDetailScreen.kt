@@ -81,15 +81,6 @@ fun QuarterVatDetailScreen(
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp) {
-                Text(
-                    "Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -275,6 +266,15 @@ fun QuarterVatDetailScreen(
                 }
             }
             summary?.quarter?.let { NoIncludedCard(it.notIncluded) }
+        }
+        Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp) {
+            Text(
+                "Resumen informativo. No es una autoliquidación, no sustituye a un gestor y FinAI no presenta modelos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            )
         }
     }
     }
