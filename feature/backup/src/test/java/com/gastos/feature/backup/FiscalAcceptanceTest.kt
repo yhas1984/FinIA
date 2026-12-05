@@ -330,3 +330,27 @@ class FiscalAcceptanceTest {
         assertTrue(result.warnings.any { it.contains("revisar base") })
     }
 }
+
+class BookQuarterTest {
+    private val madrid = TimeZone.getTimeZone("Europe/Madrid")
+    private fun at(year: Int, month: Int, day: Int) = Calendar.getInstance(madrid).apply {
+        clear(); set(year, month - 1, day, 12, 0, 0)
+    }.timeInMillis
+
+    @Test fun `I9 current quarter comes from Madrid clock and future documents are ignored with a warning`() {
+        val income = Income(
+            fecha = at(2026, 2, 10), concepto = "Cliente", monto = 1_000.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            evidence = DocumentEvidence(ScannedDocument(taxBase = 1_000.0))
+        )
+        val future = income.copy(fecha = at(2027, 5, 1))
+        val summary = fiscalBookSummary(
+            invoices = emptyList(), incomes = listOf(income, future),
+            manual = null, setup = null, now = at(2026, 2, 15)
+        )
+        assertEquals(2026, summary.period.year)
+        assertEquals(1, summary.period.quarter)
+        assertEquals(BigDecimal("1000.00"), summary.v130.income01)
+        assertTrue(summary.warnings.any { it.contains("fecha futura") })
+    }
+}

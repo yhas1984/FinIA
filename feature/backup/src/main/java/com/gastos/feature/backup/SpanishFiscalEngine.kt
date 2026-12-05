@@ -526,3 +526,26 @@ object SpanishFiscalEngine {
             .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
     }
 }
+
+/**
+ * Trimestre en curso según el reloj de Madrid, nunca `max(fecha)`: un documento con fecha futura
+ * no puede vaciar el trimestre actual. Las fechas futuras se ignoran con aviso.
+ */
+internal fun fiscalBookSummary(
+    invoices: List<Invoice>,
+    incomes: List<Income>,
+    manual: FiscalManualInputs?,
+    setup: SpanishFiscalSetup?,
+    now: Long = System.currentTimeMillis()
+): QuarterFiscalSummary {
+    val madrid = TimeZone.getTimeZone("Europe/Madrid")
+    val period = VatPeriodCalculator.quarterOf(now, madrid)
+    val current = SpanishFiscalEngine.calculate(
+        period.year, period.quarter ?: 1, invoices, incomes,
+        manual ?: FiscalManualInputs(period.year, period.quarter ?: 1), setup = setup
+    )
+    val future = (invoices.map { it.fecha } + incomes.map { it.fecha }).count { it > now }
+    return if (future == 0) current else current.copy(
+        warnings = current.warnings + "$future documentos con fecha futura ignorados en el trimestre en curso."
+    )
+}
