@@ -25,14 +25,29 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         initializeFilters: Boolean = false, deletions: Set<SheetsDocumentKey> = emptySet(), initializeWorkbook: Boolean = false) {
         val metadata: Spreadsheet = runInterruptible { sheets.spreadsheets().get(id).setIncludeGridData(false).execute() }
         val requests: MutableList<Request> = SheetsProfileTransition.requests(metadata, previousProfile, profile).toMutableList()
-        if (initializeWorkbook && metadata.sheets.size == 1 && metadata.sheets.single().properties.title != descriptor.recibidasTitle) {
-            val properties = metadata.sheets.single().properties
-            // Drive creates one empty tab. Reuse it instead of leaving a redundant seventh tab.
+        val defaultSheetTitle = Regex("^(Hoja|Sheet)\\s*\\d+$", RegexOption.IGNORE_CASE)
+        val untouchedDefaults: List<Sheet> = if (initializeWorkbook) {
+            metadata.sheets.filter { sheet ->
+                SheetMetadata.keyOf(metadata, sheet).isNullOrBlank() &&
+                    defaultSheetTitle.matches(sheet.properties.title)
+            }
+        } else emptyList()
+        val reusableDefault: Sheet? = untouchedDefaults.minByOrNull { it.properties.sheetId }
+        val initializingExpenseSheet: Boolean = initializeWorkbook && reusableDefault != null
+        if (reusableDefault != null) {
+            val properties = reusableDefault.properties
+            val extras = untouchedDefaults.filter { it.properties.sheetId != properties.sheetId }
+            extras.forEach { extra ->
+                requests += Request().setDeleteSheet(DeleteSheetRequest().setSheetId(extra.properties.sheetId))
+            }
+            // Drive may create more than one empty default tab. Keep one, delete the rest.
             requests += Request().setUpdateSheetProperties(UpdateSheetPropertiesRequest()
                 .setProperties(SheetProperties().setSheetId(properties.sheetId).setTitle(descriptor.recibidasTitle)).setFields("title"))
             // Values must still be read by the old title until the atomic rename is committed.
             check(sheets.spreadsheets().values().get(id, "'${properties.title.replace("'", "''")}'").execute().getValues().isNullOrEmpty()) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
             properties.title = descriptor.recibidasTitle
+            // Keep the extra sheets in the metadata until identity resolution so new sheet IDs
+            // stay above the original maximum; they are deleted in the same atomic batch.
         }
         val slots: List<SheetSlot> = definitions.map { definition ->
             SheetSlot(definition.key, definition.title, definition.headers,
@@ -41,9 +56,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             SheetSlot(SheetMetadata.SUMMARY, descriptor.resumenTitle, expectedFirstCell = descriptor.summaryTitle),
             SheetSlot(SheetMetadata.PERSONAL, personalTitle, expectedFirstCell = personalTitle)
         )
-        val initializingSingleSheet = initializeWorkbook && metadata.sheets.size == 1
         val candidateTitles: List<String> = slots.mapNotNull { slot ->
-            if (initializingSingleSheet && slot.key == SheetMetadata.EXPENSES) null
+            if (initializingExpenseSheet && slot.key == SheetMetadata.EXPENSES) null
             else if (SheetMetadata.keyed(metadata, slot.key) != null) null
             else SheetMetadata.titleCandidate(metadata, slot.expectedTitle)?.properties?.title
         }.distinct()
@@ -61,7 +75,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             metadata,
             slots,
             candidateHeaders,
-            allowEmptyHeaders = if (initializingSingleSheet) setOf(SheetMetadata.EXPENSES) else emptySet()
+            allowEmptyHeaders = if (initializingExpenseSheet) setOf(SheetMetadata.EXPENSES) else emptySet()
         )
         requests += identity.requests
         val resolved: Map<String, SheetProperties> = identity.sheets

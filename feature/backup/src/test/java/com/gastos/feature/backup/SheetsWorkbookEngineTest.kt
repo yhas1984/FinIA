@@ -266,6 +266,51 @@ class SheetsWorkbookEngineTest {
         assertEquals("Trimestre", header[33].userEnteredValue.stringValue)
     }
 
+    private fun prepareTwoDefaultSheets() {
+        val sheets = listOf(
+            Sheet().setProperties(SheetProperties().setSheetId(0).setTitle("Hoja 1")
+                .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30))),
+            Sheet().setProperties(SheetProperties().setSheetId(1).setTitle("Hoja 2")
+                .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
+        )
+        every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(sheets)
+        every { api.spreadsheets().values().get("book", "'Hoja 1'").execute() } returns ValueRange().setValues(emptyList())
+        every {
+            api.spreadsheets().values().batchGet("book").setRanges(any()).setValueRenderOption("UNFORMATTED_VALUE")
+                .setDateTimeRenderOption("SERIAL_NUMBER").execute()
+        } returns BatchGetValuesResponse().setValueRanges(emptyList())
+        every { api.spreadsheets().batchUpdate("book", capture(batches)).execute() } returns BatchUpdateSpreadsheetResponse()
+        batches.clear()
+    }
+
+    @Test fun `initial workbook with two default sheets leaves only the managed generic set`() = runTest {
+        prepareTwoDefaultSheets()
+        SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        val requests = batches.flatMap { it.requests }
+        assertEquals(1, requests.count { it.deleteSheet?.sheetId == 1 })
+        assertEquals(1, requests.count { it.updateSheetProperties?.properties?.title == descriptor.recibidasTitle })
+        val added = requests.mapNotNull { it.addSheet?.properties?.title }
+        val expected = setOf(descriptor.recibidasTitle, descriptor.ingresosTitle, descriptor.productosTitle,
+            "Impuestos", descriptor.resumenTitle, "Análisis personal")
+        assertEquals(expected - descriptor.recibidasTitle, added.toSet())
+        assertEquals(expected, (added + descriptor.recibidasTitle).toSet())
+        assertTrue(requests.none { it.addSheet?.properties?.title?.startsWith("Hoja") == true })
+    }
+
+    @Test fun `initial workbook with two default sheets leaves exactly six base plus fiscal tabs`() = runTest {
+        prepareTwoDefaultSheets()
+        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            .write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        val requests = batches.flatMap { it.requests }
+        assertEquals(1, requests.count { it.deleteSheet?.sheetId == 1 })
+        val added = requests.mapNotNull { it.addSheet?.properties?.title }.toSet()
+        val expected = setOf(descriptor.recibidasTitle, descriptor.ingresosTitle, descriptor.productosTitle,
+            "Impuestos", "Trimestres", "Notas", descriptor.resumenTitle, "Análisis personal")
+        assertEquals(expected - descriptor.recibidasTitle, added)
+        assertEquals(expected, added + descriptor.recibidasTitle)
+        assertTrue(requests.none { it.addSheet?.properties?.title?.startsWith("Hoja") == true })
+    }
+
     @Test fun `initial single empty sheet is reused and renamed once`() = runTest {
         val empty = Sheet().setProperties(SheetProperties().setSheetId(0).setTitle("Sheet1")
             .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(30)))
