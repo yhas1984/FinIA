@@ -164,10 +164,15 @@ class SettingsRepository @Inject constructor(
 
     override val fiscalProfile: kotlinx.coroutines.flow.StateFlow<String> =
         settings.map { current ->
-            if (current.defaultCountryChosen && current.defaultCountry.equals("ES", ignoreCase = true) &&
-                current.profileMode == ProfileMode.AUTONOMO
-            ) "ES_AUTONOMO" else "GENERIC"
-        }.stateIn(repoScope, SharingStarted.Eagerly, "GENERIC")
+            when {
+                // Before the country is chosen the gate is UNKNOWN: the workbook must keep its
+                // current fiscal shape instead of being downgraded or upgraded by inference.
+                !current.defaultCountryChosen -> "UNKNOWN"
+                current.defaultCountry.equals("ES", ignoreCase = true) &&
+                    current.profileMode == ProfileMode.AUTONOMO -> "ES_AUTONOMO"
+                else -> "GENERIC"
+            }
+        }.stateIn(repoScope, SharingStarted.Eagerly, "UNKNOWN")
 
     override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
         settings.map { it.userProfileMode }

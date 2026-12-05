@@ -24,7 +24,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     suspend fun write(invoices: List<Invoice>, incomes: List<Income>, products: List<Product>, full: Boolean = false,
         initializeFilters: Boolean = false, deletions: Set<SheetsDocumentKey> = emptySet(), initializeWorkbook: Boolean = false) {
         val metadata: Spreadsheet = runInterruptible { sheets.spreadsheets().get(id).setIncludeGridData(false).execute() }
-        val requests: MutableList<Request> = mutableListOf()
+        val requests: MutableList<Request> = SheetsProfileTransition.requests(metadata, previousProfile, profile).toMutableList()
         if (initializeWorkbook && metadata.sheets.size == 1 && metadata.sheets.single().properties.title != descriptor.recibidasTitle) {
             val properties = metadata.sheets.single().properties
             // Drive creates one empty tab. Reuse it instead of leaving a redundant seventh tab.
@@ -97,6 +97,36 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             deletions.filter { it.target == RemoteSyncTarget.EXPENSE_SHEETS }.map { it.uuid }
         val changedIncomes = allIncomes.map { it.documentUuid }.toSet() +
             deletions.filter { it.target == RemoteSyncTarget.INCOME_SHEETS }.map { it.uuid }
+        val deletedExpenses: Set<String> = deletions.filter { it.target == RemoteSyncTarget.EXPENSE_SHEETS }.map { it.uuid }.toSet()
+        val deletedIncomes: Set<String> = deletions.filter { it.target == RemoteSyncTarget.INCOME_SHEETS }.map { it.uuid }.toSet()
+        fun parentColumn(plan: SheetsWorkbookPlan): Int = when (plan) {
+            productPlan -> 7
+            taxPlan -> 1
+            else -> plan.definition.keyIndex
+        }
+        // Released rows must not be in the same upsert set: a match always wins over the pool.
+        // Each plan only recycles rows of its own document kind, so a shared UUID cannot move data.
+        if (deletedExpenses.isNotEmpty() || deletedIncomes.isNotEmpty()) {
+            for (plan in plans) {
+                if (plan === trimestresPlan || plan === notasPlan) continue
+                val column = parentColumn(plan)
+                plan.releaseForReuse { row ->
+                    val key = row.getOrNull(column).toString()
+                    when (plan) {
+                        expensePlan -> key in deletedExpenses
+                        incomePlan -> key in deletedIncomes
+                        taxPlan -> when {
+                            SheetsSchema.taxKindMatches(row.getOrNull(2).toString(), "EXPENSE", conversion.locale) -> key in deletedExpenses
+                            SheetsSchema.taxKindMatches(row.getOrNull(2).toString(), "INCOME", conversion.locale) -> key in deletedIncomes
+                            else -> false
+                        }
+                        productPlan -> (key in deletedExpenses && key !in changedIncomes) ||
+                            (key in deletedIncomes && key !in changedExpenses)
+                        else -> false
+                    }
+                }
+            }
+        }
         fun presentParents(plan: SheetsWorkbookPlan): Set<String> = plan.snapshot.rows.drop(1)
             .mapNotNull { it.getOrNull(plan.columns[plan.definition.keyIndex])?.toString()?.takeIf(String::isNotBlank) }.toSet()
         val remoteExpenses = presentParents(expensePlan)
@@ -158,8 +188,10 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             }
         }
         val summaryId: Int = resolved.getValue(SheetMetadata.SUMMARY).sheetId
+        // Never reset the user's B9/B10 year/month filter during a schema migration. Only a
+        // genuinely new summary tab receives the default 0/0 selection.
         requests += summary(summaryId, expensePlan, incomePlan,
-            initializeFilters || metadata.sheets.none { it.properties.sheetId == summaryId }, metadata.properties?.locale)
+            metadata.sheets.none { it.properties.sheetId == summaryId }, metadata.properties?.locale)
         trimestresPlan?.let { requests += writeTrimestres(it, invoices, incomes) }
         notasPlan?.let { requests += writeNotas(it, invoices, incomes) }
         val commitToken = java.util.UUID.randomUUID().toString()

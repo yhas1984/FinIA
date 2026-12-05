@@ -238,6 +238,46 @@ class SheetsWorkbookPlanTest {
             .all { it.userEnteredFormat == null })
     }
 
+    @Test fun `rows deleted in the same sync are reused before the sheet grows`() {
+        val rows = mutableListOf<List<Any>>(definition.headers)
+        (1..100).forEach { index -> rows += listOf("old-$index", index.toDouble(), 1) }
+        val plan = SheetsWorkbookPlan(definition, SheetSnapshot(1, "Expenses", rows, rowCount = 1000))
+        val deleted = (51..100).map { "old-$it" }.toSet()
+        plan.releaseForReuse { it[0].toString() in deleted }
+        (51..100).forEach { index -> plan.upsert(ManagedRecord(listOf("new-$index", index.toDouble(), 1))) }
+        val finished = plan.finish()
+        assertTrue(finished.none { it.appendDimension?.dimension == "ROWS" })
+        val written = finished.mapNotNull { it.updateCells }.map { it.start.rowIndex }.toSet()
+        assertTrue(written.containsAll((51..100).toSet()))
+        assertTrue(written.none { it > 100 })
+    }
+
+    @Test fun `blank holes from an earlier deletion are reused without moving personal columns`() {
+        val rows = mutableListOf<List<Any>>(definition.headers)
+        (1..50).forEach { index -> rows += listOf("old-$index", index.toDouble(), 1) }
+        (51..100).forEach { _ -> rows.add(emptyList()) }
+        val plan = SheetsWorkbookPlan(definition, SheetSnapshot(1, "Expenses", rows, rowCount = 1000))
+        (1..50).forEach { index -> plan.upsert(ManagedRecord(listOf("new-$index", index.toDouble(), 1))) }
+        val finished = plan.finish()
+        assertTrue(finished.none { it.appendDimension?.dimension == "ROWS" })
+        assertEquals((51..100).toSet(), finished.mapNotNull { it.updateCells }.map { it.start.rowIndex }.filter { it > 50 }.toSet())
+    }
+
+    @Test fun `a deleted row with personal data is never recycled`() {
+        val definitionWithPersonal = ManagedSheet("Expenses", listOf("UUID", "Amount", "Month"), 0, numberColumns = setOf(1))
+        val rows = mutableListOf<List<Any>>(listOf("UUID", "Personal note", "Amount", "Month"))
+        (1..100).forEach { index -> rows += listOf("old-$index", if (index > 50) "keep-$index" else "", index.toDouble(), 1) }
+        val plan = SheetsWorkbookPlan(definitionWithPersonal, SheetSnapshot(1, "Expenses", rows, rowCount = 1000))
+        val deleted = (51..100).map { "old-$it" }.toSet()
+        plan.releaseForReuse { it[0].toString() in deleted }
+        (51..100).forEach { index -> plan.upsert(ManagedRecord(listOf("new-$index", index.toDouble(), 1))) }
+        val finished = plan.finish()
+        val written = finished.mapNotNull { it.updateCells }.map { it.start.rowIndex }.toSet()
+        assertTrue(written.containsAll((101..150).toSet()))
+        assertTrue(written.none { it in 51..100 })
+        assertTrue(finished.mapNotNull { it.updateCells }.none { it.start.columnIndex == 1 })
+    }
+
     @Test fun `two thousand documents produce one value request per row`() {
         val headers = List(28) { "Column $it" }
         val definition = ManagedSheet("Bulk", headers, 0)

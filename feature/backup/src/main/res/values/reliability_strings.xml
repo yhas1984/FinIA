@@ -35,6 +35,9 @@
     <string name="sheets_rebuild_explanation">Se guardará una copia local verificada y se actualizarán las áreas gestionadas por FinAI con los datos actuales. Se conservarán el libro, las columnas y hojas personales.</string>
     <string name="sheets_takeover_explanation">Este teléfono pasará a ser el único escritor de FinAI para el libro vinculado. La próxima sincronización usará sus datos locales; los otros teléfonos dejarán de escribir.</string>
     <string name="confirm_sheet_action">Continuar</string>
+    <string name="sheets_discard_creation">Descartar creación pendiente</string>
+    <string name="sheets_discard_creation_title">Descartar creación pendiente</string>
+    <string name="sheets_discard_creation_explanation">Se borrará el marcador de creación y se reintentará. Si Drive devuelve el libro con ese marcador, se adoptará; no se creará un duplicado.</string>
     <string name="sheets_queue_state">Pendientes: %1$d · Fallidas: %2$d</string>
     <string name="sheets_all_synced">Todos los cambios están sincronizados.</string>
     <string name="sheets_error_other_device">Otro teléfono gestiona este libro. Puedes transferir la sincronización en las opciones avanzadas.</string>

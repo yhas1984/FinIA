@@ -5,6 +5,7 @@ import com.gastos.repository.ExchangeRateProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -302,6 +303,13 @@ class SheetsFiscalProfileTest {
         assertEquals(0.0, row[7])
     }
 
+    @Test fun `unknown gate keeps the stored profile instead of inferring one`() {
+        assertNull(SheetsFiscalProfile.fromPreference("UNKNOWN"))
+        assertNull(SheetsFiscalProfile.fromPreference(null))
+        assertEquals(SheetsFiscalProfile.GENERIC, SheetsFiscalProfile.fromValue("UNKNOWN"))
+        assertEquals(SheetsFiscalProfile.ES_AUTONOMO, SheetsFiscalProfile.fromPreference("ES_AUTONOMO"))
+    }
+
     @Test fun `fiscal tabs are absent from GENERIC and Spanish in EN fiscal`() {
         val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
         assertTrue(generic.none { it.key == SheetMetadata.TRIMESTRES || it.key == SheetMetadata.NOTAS })
@@ -324,7 +332,7 @@ class SheetsFiscalProfileTest {
         val schema = sheetsRefreshDecision(SheetsSchema.SCHEMA_VERSION - 1, SheetsFiscalProfile.ES_AUTONOMO,
             SheetsFiscalProfile.ES_AUTONOMO)
         assertTrue(schema.initializeFilters)
-        assertFalse(schema.resetAppearance)
+        assertTrue(schema.resetAppearance)
     }
 
     @Test fun `tax tab labels are readable in both languages`() {

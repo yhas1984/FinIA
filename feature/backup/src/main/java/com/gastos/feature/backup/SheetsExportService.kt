@@ -64,7 +64,8 @@ internal fun sheetsRefreshDecision(
     current: SheetsFiscalProfile
 ): SheetsRefreshDecision = SheetsRefreshDecision(
     initializeFilters = schemaVersion != SheetsSchema.SCHEMA_VERSION || previous != current,
-    resetAppearance = previous != current
+    // A schema bump always appends managed columns, so the appearance pass must style them.
+    resetAppearance = schemaVersion != SheetsSchema.SCHEMA_VERSION || previous != current
 )
 
 @Singleton
@@ -130,20 +131,22 @@ class SheetsExportService @Inject constructor(
         invoices: List<Invoice>,
         incomes: List<Income>,
         products: List<Product>,
-        existingSpreadsheetId: String = ""
+        existingSpreadsheetId: String = "",
+        discardMissingCreation: Boolean = false
     ): Pair<String, String> = operationCoordinator.mutex.withLock {
         withContext(Dispatchers.IO) {
             check(premiumStatus.isPremium.value) { context.getString(R.string.sheets_export_requires_premium) }
             val (sheets, drive) = services(account)
             val linked = existingSpreadsheetId.ifBlank { sheetsLinkStore.getSpreadsheetId(account) }
+            val pendingToken = sheetsLinkStore.pendingCreation(account)
             val reusable = if (linked.isNotBlank()) {
                 // Permission and network errors must never create a replacement book silently.
                 SheetsWorkbookAccess.read(drive, linked)
                 SpreadsheetResolution(linked)
-            } else findReusableSpreadsheet(drive, "", sheetsLinkStore.getLegacySpreadsheetId(), requireNotNull(account.email))
-            val id = reusable?.id ?: SheetsWorkbookCreation(drive).create(sheetsLinkStore.pendingCreation(account)) {
-                sheetsLinkStore.recordCreation(account, it)
-            }
+            } else if (pendingToken != null) null // The exact token wins over a generic newest-file scan.
+            else findReusableSpreadsheet(drive, "", sheetsLinkStore.getLegacySpreadsheetId(), requireNotNull(account.email))
+            val id = reusable?.id ?: SheetsWorkbookCreation(drive).create(
+                pendingToken, discardMissingCreation) { sheetsLinkStore.recordCreation(account, it) }
             // Persist the link before population so an interrupted creation is resumed, not duplicated.
             sheetsLinkStore.setSpreadsheetId(account, id)
             val properties = SheetsWorkbookAccess.read(drive, id).appProperties.orEmpty()
@@ -153,8 +156,9 @@ class SheetsExportService @Inject constructor(
             val locale = if (reusable == null) resolveSchemaLocale() else resolveSpreadsheetLocale(drive, sheets, id) ?: resolveSchemaLocale()
             verifyWriter(drive, id, allowClaim = true)
             if (reusable != null) createVerifiedCopy(sheets, account, id)
-            val profile = SheetsFiscalProfile.fromValue(fiscalProfile.fiscalProfile.value)
             val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
+            val profile = SheetsFiscalProfile.fromPreference(fiscalProfile.fiscalProfile.value)
+                ?: previousProfile
             val refresh = sheetsRefreshDecision(version, previousProfile, profile)
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
                 manualInputsFor(invoices, incomes)) { verifyWriter(drive, id) }.write(invoices, incomes, products,
@@ -196,11 +200,22 @@ class SheetsExportService @Inject constructor(
             val properties = SheetsWorkbookAccess.read(drive, id).appProperties.orEmpty()
             check(properties[FINAI_SCHEMA_VERSION_PROPERTY]?.toIntOrNull() == SheetsSchema.SCHEMA_VERSION) { "SHEETS_SCHEMA_REQUIRED" }
             verifyWriter(drive, id)
-            val profile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
-            SheetsWorkbookEngine(sheets, id, conversion(SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])), profile,
+            val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
+            val profile = SheetsFiscalProfile.fromPreference(fiscalProfile.fiscalProfile.value)
+                ?: previousProfile
+            val locale = SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])
+            SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
                 manualInputs = manualInputsFor(invoices, incomes)) { verifyWriter(drive, id) }
                 .write(invoices, incomes, products, deletions = deletions)
-            applyAppearanceSafely(account, id, sheets, drive, SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY]), profile)
+            // A profile switch changes fiscal headers and hides/shows Trimestres. Persist it only
+            // after the financial batch committed, then refresh filters and appearance in place.
+            if (profile != previousProfile) {
+                markAsFinAiSpreadsheet(drive, id, locale, profile)
+                applyAppearanceSafely(account, id, sheets, drive, locale, profile,
+                    reset = true, previousProfile = previousProfile)
+            } else {
+                applyAppearanceSafely(account, id, sheets, drive, locale, profile)
+            }
         }
     }
 

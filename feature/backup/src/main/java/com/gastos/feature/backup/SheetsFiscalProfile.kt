@@ -6,6 +6,9 @@ internal enum class SheetsFiscalProfile(val appValue: String) {
     ES_AUTONOMO("ES_AUTONOMO");
 
     companion object {
-        fun fromValue(value: String?): SheetsFiscalProfile = entries.firstOrNull { it.appValue == value } ?: GENERIC
+        /** Null means the gate is UNKNOWN: keep the workbook's stored profile unchanged. */
+        fun fromPreference(value: String?): SheetsFiscalProfile? = entries.firstOrNull { it.appValue == value }
+
+        fun fromValue(value: String?): SheetsFiscalProfile = fromPreference(value) ?: GENERIC
     }
 }

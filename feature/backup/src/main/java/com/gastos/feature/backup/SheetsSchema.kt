@@ -20,7 +20,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 internal object SheetsSchema {
-    const val SCHEMA_VERSION = 10
+    const val SCHEMA_VERSION = 11
     const val RENDER_REVISION = 1 // Refresh remote formulas after locale-aware rendering changes.
     const val SCHEMA_LOCALE_ES = "es"
     const val SCHEMA_LOCALE_EN = "en"

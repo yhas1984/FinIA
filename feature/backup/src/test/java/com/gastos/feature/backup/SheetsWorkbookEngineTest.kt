@@ -172,6 +172,25 @@ class SheetsWorkbookEngineTest {
         assertTrue(formulas.any { it.contains("'Gastos 2026'!") })
     }
 
+    @Test fun `deleting and adding the same amount reuses rows instead of growing the sheet`() = runTest {
+        val old = (1..100).map { index ->
+            Invoice(id = index.toLong(), documentUuid = "old-$index", tipo = InvoiceType.GASTO,
+                fecha = 1_700_000_000_000L + index, proveedor = "Old $index", total = 12.1, moneda = "EUR", ivaPercent = null)
+        }
+        prepare(rows = listOf(descriptor.recibidasHeaders) + old.map { SheetsSchema.expenseRow(it, conversion) })
+        val added = (51..100).map { index ->
+            Invoice(id = 200L + index, documentUuid = "new-$index", tipo = InvoiceType.GASTO,
+                fecha = 1_700_000_000_000L + index, proveedor = "New $index", total = 12.1, moneda = "EUR", ivaPercent = null)
+        }
+        val deletions = (51..100).map { SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS, "old-$it") }.toSet()
+        SheetsWorkbookEngine(api, "book", conversion).write(added, emptyList(), emptyList(), deletions = deletions)
+        val updates = batches.flatMap { it.requests }.mapNotNull { it.updateCells }
+            .filter { it.start.sheetId == 0 }
+        assertTrue(updates.map { it.start.rowIndex }.containsAll((51..100).toSet()))
+        assertTrue(updates.none { it.start.rowIndex > 100 })
+        assertTrue(batches.flatMap { it.requests }.none { it.appendDimension?.dimension == "ROWS" })
+    }
+
     @Test fun `two thousand documents stay within batch limits and keep one value request per row`() = runTest {
         prepare()
         val invoices = (1..2_000).map { index ->

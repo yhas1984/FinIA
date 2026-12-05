@@ -30,6 +30,8 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
     val columns: List<Int>
     private val usedRows: MutableSet<Int> = mutableSetOf()
     private val pendingValues: MutableMap<Int, MutableMap<Int, Any?>> = sortedMapOf()
+    /** Empty holes left by deleted documents are reused before the sheet grows. */
+    private val reusableRows: java.util.TreeSet<Int> = java.util.TreeSet()
     private var nextRow: Int = maxOf(1, snapshot.rows.size)
     private var finished: Boolean = false
     init {
@@ -66,6 +68,11 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
             requests += Request().setAppendDimension(AppendDimensionRequest().setSheetId(snapshot.id).setDimension("COLUMNS")
                 .setLength((columns.maxOrNull()!! + 1) - snapshot.columnCount))
         }
+        // A previous deletion can leave blank managed cells between live rows. Reuse those
+        // holes only when the row has no personal value; user data must never be overwritten.
+        snapshot.rows.forEachIndexed { index, row ->
+            if (index > 0 && !hasPersonalValue(row) && managedCellsBlank(row)) reusableRows += index
+        }
         definition.headers.forEachIndexed { index, value -> put(0, index, value) }
     }
     fun put(row: Int, column: Int, value: Any?) {
@@ -100,10 +107,32 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
                 }) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
             }
         } else null
-        val row: Int = matching.firstOrNull() ?: legacyRow ?: nextRow++
+        val existing: Int? = matching.firstOrNull() ?: legacyRow
+        val row: Int = existing ?: reusableRows.pollFirst() ?: nextRow++
+        if (existing != null) reusableRows.remove(existing)
         usedRows += row
         record.values.forEachIndexed { column, value -> put(row, column, value) }
     }
+
+    /**
+     * Rows of documents deleted in this same sync can be reused by new records without waiting
+     * for the next metadata read. Only rows without personal values are released.
+     */
+    fun releaseForReuse(predicate: (List<Any>) -> Boolean) {
+        check(!finished) { "SHEETS_PLAN_FINISHED" }
+        snapshot.rows.forEachIndexed { index, raw ->
+            if (index > 0 && index !in usedRows && !hasPersonalValue(raw) &&
+                predicate(columns.map { raw.getOrNull(it) ?: "" })) reusableRows += index
+        }
+    }
+
+    private fun hasPersonalValue(row: List<Any>): Boolean {
+        val managed: Set<Int> = columns.toSet()
+        return row.indices.any { index -> index !in managed && row[index].toString().isNotBlank() }
+    }
+
+    private fun managedCellsBlank(row: List<Any>): Boolean =
+        columns.all { row.getOrNull(it)?.toString().orEmpty().isBlank() }
     fun clearWhere(predicate: (List<Any>) -> Boolean) {        snapshot.rows.forEachIndexed { index, raw ->
             if (index > 0 && index !in usedRows && predicate(columns.map { raw.getOrNull(it) ?: "" })) {
                 definition.headers.indices.forEach { put(index, it, null) }
