@@ -250,6 +250,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.updateDefaultCountry(country) }
     }
 
+    fun updatePlayCountry(country: String?) {
+        viewModelScope.launch { settingsRepository.updatePlayCountry(country) }
+    }
+
     fun updateDarkMode(mode: String) {
         viewModelScope.launch { settingsRepository.updateDarkMode(mode) }
     }

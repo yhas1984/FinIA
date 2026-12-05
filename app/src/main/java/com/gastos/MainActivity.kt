@@ -196,10 +196,15 @@ class MainActivity : ComponentActivity() {
                 uiState.settings.userProfileMode
             ) {
                 countryResolution = CountryResolution.Resolving
-                countryResolution = if (uiState.isLoading) {
+                val resolved = if (uiState.isLoading) {
                     CountryResolution.Resolving
                 } else {
                     com.gastos.ReformGateAndroid.resolve(this@MainActivity, uiState.settings)
+                }
+                countryResolution = resolved
+                // The workbook must see the same Play country as the app gate.
+                if (resolved is CountryResolution.Decided && resolved.playResolved) {
+                    settingsViewModel.updatePlayCountry(resolved.playCountry)
                 }
             }
             val reformEnabled = when (val resolution = countryResolution) {

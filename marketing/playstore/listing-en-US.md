@@ -49,7 +49,7 @@ GOOGLE DRIVE AND GOOGLE SHEETS
 With Premium, sync one Google Sheets workbook: Received Invoices, Income, Products, Taxes, Summary and Personal analysis. ES self-employed profiles add Trimestres and Notas (estimated 303/130). Informational summary: it is not a tax return, does not replace an adviser, and FinAI does not file models. Excludes the Canary Islands, Ceuta/Melilla, regional regimes, surcharge, modules, intra-community operations, pro-rata, capital goods, cash-basis criteria, foreign currency or boxes 13–19 of form 130. Personal sheets and columns are preserved; Drive stores originals and encrypted backups.
 
 OPTIONAL WALLET CAPTURE
-With notification access, record supported future Google Wallet payment notices. Notices require a clear amount, currency and merchant; original text is not saved or sent to AI. You can turn this off at any time.
+With notification access, record supported future Wallet payment notices. Notices need amount, currency, merchant; original text is not saved or sent to AI. Taxes are not inferred from a payment. Disable anytime.
 
 ENCRYPTED, RECOVERABLE BACKUPS
 Export a password-protected .finai file, data-only or with original documents; backups preserve records, products, history, tax settings and image links.

@@ -12,6 +12,7 @@ import com.gastos.domain.model.TaxTreatment
 import com.gastos.domain.model.VatDeductible
 import com.gastos.domain.model.WithholdingState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.math.BigDecimal
@@ -90,6 +91,7 @@ class SpanishFiscalEngineTest {
         assertEquals(ZERO_MONEY, result.v303.boxes["151"])
         assertEquals(ZERO_MONEY, result.v303.boxes["152"])
         assertEquals(money("270.00"), result.v303.boxes["27"])
+        assertFalse(result.v303.boxes.keys.any { it in setOf("60", "61", "62", "63") })
     }
 
     @Test

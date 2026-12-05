@@ -72,6 +72,31 @@ class UserProfileModeTest {
                 ReformGate.stateFor(null, false, null, repo.settings.first().userProfileMode)
             )
 
+            // Play no-ES + Autónomo + país sin elegir: la app y el libro deben quedar en legacy.
+            repo.updatePlayCountry("FR")
+            val playFrance = repo.settings.first()
+            assertEquals("FR", playFrance.playCountry)
+            assertEquals(false, playFrance.defaultCountryChosen)
+            assertEquals(
+                ReformCountryState.NO_ES,
+                ReformGate.stateFor(
+                    playFrance.defaultCountry,
+                    playFrance.defaultCountryChosen,
+                    playFrance.playCountry,
+                    playFrance.userProfileMode
+                )
+            )
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals("GENERIC", repo.fiscalProfile.first { it == "GENERIC" })
+            }
+
+            // Play ES vuelve a habilitar el perfil fiscal sin tocar el país elegido.
+            repo.updatePlayCountry("ES")
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals("ES_AUTONOMO", repo.fiscalProfile.first { it == "ES_AUTONOMO" })
+            }
+            repo.updatePlayCountry(null)
+
             repo.updateDefaultCountry("FR")
             val france = repo.settings.first()
             assertEquals("FR", france.defaultCountry)

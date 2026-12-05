@@ -52,7 +52,7 @@ BACKUP CIFRADO Y RECUPERABLE
 Exporta una copia .finai protegida con tu contraseña. Elige solo datos o una copia completa con fotografías. Las copias conservan movimientos, productos, historial, ajustes fiscales e identificadores necesarios para recuperar las imágenes vinculadas.
 
 CAPTURA OPCIONAL DE WALLET
-Con permiso de notificaciones, registra avisos compatibles de pagos futuros de Google Wallet. Requiere importe, moneda y comercio claros; no guarda el texto original ni lo envía a la IA. Puedes desactivarlo cuando quieras.
+Con permiso de notificaciones, registra avisos compatibles de pagos futuros de Google Wallet. Requiere importe, moneda y comercio; no guarda el texto original ni lo envía a la IA. Un pago no deduce impuestos. Puedes desactivarlo cuando quieras.
 
 PRIVACIDAD Y CONTROL
 Los movimientos y el historial se guardan en el dispositivo. Las funciones de IA envían a Gemini el texto, documento y contexto necesario para tu solicitud, mediante la clave API que configuras. Drive y Sheets solo se usan cuando conectas tu cuenta de Google y autorizas esas funciones.

@@ -163,10 +163,8 @@ object SpanishFiscalEngine {
             put("110", compensation)
             put("78", applied)
             put("69", result69)
-            put("60", compensation)
-            put("61", applied)
-            put("62", result46)
-            put("63", result69)
+            // 60-63 are informational/cash-criteria boxes outside the MVP. Do not publish
+            // compensation or result amounts there; exempt and out-of-scope bases are explicit.
         }
         return Fiscal303(
             lines = lines,

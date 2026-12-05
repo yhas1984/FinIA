@@ -37,6 +37,8 @@ data class AppSettings(
     val defaultCountry: String = "ES",
     /** true solo si el usuario eligió país; las instalaciones antiguas conservan ES sin marcar. */
     val defaultCountryChosen: Boolean = false,
+    /** País resuelto por Play; null si Play no respondió. */
+    val playCountry: String? = null,
     val darkMode: String = "system",
     val isPro: Boolean = false,
     val remindersEnabled: Boolean = false,
@@ -87,6 +89,7 @@ class SettingsRepository @Inject constructor(
         val DEFAULT_CURRENCY = stringPreferencesKey("default_currency")
         val DEFAULT_COUNTRY = stringPreferencesKey("default_country")
         val DEFAULT_COUNTRY_CHOSEN = booleanPreferencesKey("default_country_chosen")
+        val PLAY_COUNTRY = stringPreferencesKey("play_country")
         val DARK_MODE = stringPreferencesKey("dark_mode")
         val DASHBOARD_WIDGET_ORDER = stringPreferencesKey("dashboard_widget_order")
         val DASHBOARD_HIDDEN_WIDGETS = stringPreferencesKey("dashboard_hidden_widgets")
@@ -126,6 +129,7 @@ class SettingsRepository @Inject constructor(
             defaultCurrency = preferences[Keys.DEFAULT_CURRENCY] ?: "EUR",
             defaultCountry = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
             defaultCountryChosen = preferences[Keys.DEFAULT_COUNTRY_CHOSEN] ?: false,
+            playCountry = preferences[Keys.PLAY_COUNTRY]?.takeIf { it.isNotBlank() },
             darkMode = preferences[Keys.DARK_MODE] ?: "system",
             remindersEnabled = preferences[Keys.REMINDERS_ENABLED] ?: false,
             remindersPerDay = (preferences[Keys.REMINDERS_PER_DAY] ?: 1).coerceIn(1, 2),
@@ -167,7 +171,7 @@ class SettingsRepository @Inject constructor(
             // Play country is not persisted in settings; the silent gate resolves it in the app.
             // With Play unknown (null), Autónomo keeps ES_AUTONOMO and Particular stays GENERIC.
             com.gastos.repository.FiscalProfilePreference.value(
-                playCountry = null,
+                playCountry = current.playCountry,
                 fiscalCountry = current.defaultCountry,
                 countryChosen = current.defaultCountryChosen,
                 profile = current.userProfileMode
@@ -219,6 +223,15 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { preferences ->
             preferences[Keys.DEFAULT_COUNTRY] = country
             preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = true
+        }
+    }
+
+    /** Play country resolved by the silent gate; null means Play did not answer. */
+    suspend fun updatePlayCountry(country: String?) {
+        context.dataStore.edit { preferences ->
+            val normalized = country?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+            if (normalized == null) preferences.remove(Keys.PLAY_COUNTRY)
+            else preferences[Keys.PLAY_COUNTRY] = normalized
         }
     }
 
