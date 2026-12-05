@@ -37,7 +37,7 @@
     <string name="confirm_sheet_action">Continue</string>
     <string name="sheets_discard_creation">Discard pending creation</string>
     <string name="sheets_discard_creation_title">Discard pending creation</string>
-    <string name="sheets_discard_creation_explanation">The creation marker will be cleared and the export retried. If Drive returns the workbook with that marker, it will be adopted; no duplicate will be created.</string>
+    <string name="sheets_discard_creation_explanation">Check in Drive first that no FinAI-created workbook exists. The marker will be cleared and the export retried; if Drive returns the workbook with that marker, it will be adopted.</string>
     <string name="sheets_queue_state">Pending: %1$d · Failed: %2$d</string>
     <string name="sheets_all_synced">All changes are synced.</string>
     <string name="sheets_error_other_device">Another phone manages this workbook. Transfer sync ownership in advanced options.</string>
@@ -45,6 +45,7 @@
     <string name="sheets_error_identity">The workbook contains ambiguous columns or document identities. Data was preserved for review.</string>
     <string name="sheets_error_safety_copy">The recovery copy could not be verified. The workbook was not changed.</string>
     <string name="sheets_error_creation_pending">Workbook creation is awaiting confirmation. Sync again when connected; another workbook will not be created.</string>
+    <string name="sheets_error_ambiguous_creation">More than one workbook carries the same creation marker. Delete one of them in Drive and sync again; neither was written.</string>
     <string name="sheets_error_link_unavailable">The linked workbook is unavailable. Check the account, permission and link.</string>
     <string name="sheets_error_link_trashed">The workbook is in Drive trash. Restore it to keep the same link.</string>
     <string name="sheets_error_account">Connect the Google account linked to the workbook and grant the required permissions.</string>

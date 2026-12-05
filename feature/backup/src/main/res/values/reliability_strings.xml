@@ -37,7 +37,7 @@
     <string name="confirm_sheet_action">Continuar</string>
     <string name="sheets_discard_creation">Descartar creación pendiente</string>
     <string name="sheets_discard_creation_title">Descartar creación pendiente</string>
-    <string name="sheets_discard_creation_explanation">Se borrará el marcador de creación y se reintentará. Si Drive devuelve el libro con ese marcador, se adoptará; no se creará un duplicado.</string>
+    <string name="sheets_discard_creation_explanation">Comprueba antes en Drive que no existe un libro creado por FinAI. Se borrará el marcador y se reintentará; si Drive devuelve el libro con ese marcador, se adoptará.</string>
     <string name="sheets_queue_state">Pendientes: %1$d · Fallidas: %2$d</string>
     <string name="sheets_all_synced">Todos los cambios están sincronizados.</string>
     <string name="sheets_error_other_device">Otro teléfono gestiona este libro. Puedes transferir la sincronización en las opciones avanzadas.</string>
@@ -45,6 +45,7 @@
     <string name="sheets_error_identity">Hay columnas o documentos ambiguos en el libro. Se han conservado los datos para revisarlos.</string>
     <string name="sheets_error_safety_copy">No se pudo verificar la copia de recuperación. El libro no se ha modificado.</string>
     <string name="sheets_error_creation_pending">La creación del libro está pendiente de confirmación. Vuelve a sincronizar con conexión; no se creará otro libro.</string>
+    <string name="sheets_error_ambiguous_creation">Hay más de un libro con el mismo marcador de creación. Elimina uno de ellos en Drive y vuelve a sincronizar; no se ha escrito en ninguno.</string>
     <string name="sheets_error_link_unavailable">El libro vinculado no está disponible. Revisa la cuenta, el permiso y el enlace.</string>
     <string name="sheets_error_link_trashed">El libro está en la papelera de Drive. Recupéralo para conservar el mismo enlace.</string>
     <string name="sheets_error_account">Conecta la cuenta Google vinculada al libro y concede los permisos necesarios.</string>
