@@ -2,6 +2,7 @@ package com.gastos.feature.backup
 
 import com.gastos.domain.model.*
 import com.gastos.repository.ExchangeRateProvider
+import com.gastos.repository.FiscalProfilePreference
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -301,6 +302,21 @@ class SheetsFiscalProfileTest {
         val row = SheetsSchema.expenseRow(sample, conversion, SheetsFiscalProfile.ES_AUTONOMO)
         assertEquals(0.0, row[6])
         assertEquals(0.0, row[7])
+    }
+
+    @Test fun `silent gate chooses fiscal profile from play country and profile`() {
+        assertEquals(FiscalProfilePreference.ES_AUTONOMO,
+            FiscalProfilePreference.value("ES", null, countryChosen = false, profile = UserProfileMode.AUTONOMO))
+        assertEquals(FiscalProfilePreference.GENERIC,
+            FiscalProfilePreference.value("FR", null, countryChosen = false, profile = UserProfileMode.AUTONOMO))
+        assertEquals(FiscalProfilePreference.ES_AUTONOMO,
+            FiscalProfilePreference.value(null, null, countryChosen = false, profile = UserProfileMode.AUTONOMO))
+        assertEquals(FiscalProfilePreference.GENERIC,
+            FiscalProfilePreference.value(null, null, countryChosen = false, profile = UserProfileMode.PARTICULAR))
+        assertEquals(FiscalProfilePreference.ES_AUTONOMO,
+            FiscalProfilePreference.value("FR", "ES", countryChosen = true, profile = UserProfileMode.AUTONOMO))
+        assertEquals(FiscalProfilePreference.GENERIC,
+            FiscalProfilePreference.value("ES", "FR", countryChosen = true, profile = UserProfileMode.AUTONOMO))
     }
 
     @Test fun `unknown gate keeps the stored profile instead of inferring one`() {

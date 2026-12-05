@@ -164,14 +164,16 @@ class SettingsRepository @Inject constructor(
 
     override val fiscalProfile: kotlinx.coroutines.flow.StateFlow<String> =
         settings.map { current ->
-            when {
-                // Before the country is chosen the gate is UNKNOWN: the workbook must keep its
-                // current fiscal shape instead of being downgraded or upgraded by inference.
-                !current.defaultCountryChosen -> "UNKNOWN"
-                current.defaultCountry.equals("ES", ignoreCase = true) &&
-                    current.profileMode == ProfileMode.AUTONOMO -> "ES_AUTONOMO"
-                else -> "GENERIC"
-            }
+            // Play country is not persisted in settings; the silent gate resolves it in the app.
+            // With Play unknown (null), Autónomo keeps ES_AUTONOMO and Particular stays GENERIC.
+            com.gastos.repository.FiscalProfilePreference.value(
+                playCountry = null,
+                fiscalCountry = current.defaultCountry,
+                countryChosen = current.defaultCountryChosen,
+                profile = current.userProfileMode
+            )
+        // Only the first emission is UNKNOWN: it preserves the workbook's stored profile until
+        // DataStore and the silent Play/profile gate have resolved.
         }.stateIn(repoScope, SharingStarted.Eagerly, "UNKNOWN")
 
     override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
