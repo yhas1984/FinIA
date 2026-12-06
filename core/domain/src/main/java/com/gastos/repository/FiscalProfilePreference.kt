@@ -17,6 +17,11 @@ interface FiscalProfilePreference {
 
     suspend fun saveFiscalSetup(setup: SpanishFiscalSetup)
 
+    /** Aviso único en Trimestres; las implementaciones persistidas lo sobreescriben. */
+    suspend fun fiscalSetupNoticeSeen(): Boolean = true
+
+    suspend fun markFiscalSetupNoticeSeen() {}
+
     companion object {
         const val ES_AUTONOMO = "ES_AUTONOMO"
         const val GENERIC = "GENERIC"

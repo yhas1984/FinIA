@@ -161,7 +161,8 @@ class SheetsExportService @Inject constructor(
                 ?: previousProfile
             val refresh = sheetsRefreshDecision(version, previousProfile, profile)
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
-                manualInputsFor(invoices, incomes), setup = fiscalProfile.fiscalSetup.value) { verifyWriter(drive, id) }.write(invoices, incomes, products,
+                manualInputsFor = { year, quarter -> fiscalManualInputsStore.get(year, quarter) },
+                setup = fiscalProfile.fiscalSetup.value) { verifyWriter(drive, id) }.write(invoices, incomes, products,
                 full = true,
                 initializeFilters = refresh.initializeFilters,
                 initializeWorkbook = properties["finaiInitializing"] == "true")
@@ -205,7 +206,8 @@ class SheetsExportService @Inject constructor(
                 ?: previousProfile
             val locale = SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
-                manualInputs = manualInputsFor(invoices, incomes), setup = fiscalProfile.fiscalSetup.value) { verifyWriter(drive, id) }
+                manualInputsFor = { year, quarter -> fiscalManualInputsStore.get(year, quarter) },
+                setup = fiscalProfile.fiscalSetup.value) { verifyWriter(drive, id) }
                 .write(invoices, incomes, products, deletions = deletions)
             // A profile switch changes fiscal headers and hides/shows Trimestres. Persist it only
             // after the financial batch committed, then refresh filters and appearance in place.
@@ -459,12 +461,6 @@ class SheetsExportService @Inject constructor(
             page = result.nextPageToken
         } while (page != null)
         files
-    }
-
-    private fun manualInputsFor(invoices: List<Invoice>, incomes: List<Income>): FiscalManualInputs {
-        val latest = (invoices.map { it.fecha } + incomes.map { it.fecha }).maxOrNull() ?: System.currentTimeMillis()
-        val period = VatPeriodCalculator.quarterOf(latest, java.util.TimeZone.getTimeZone("Europe/Madrid"))
-        return fiscalManualInputsStore.get(period.year, period.quarter ?: 1)
     }
 
     private suspend fun markAsFinAiSpreadsheet(drive: Drive, spreadsheetId: String, locale: SheetsSchema.LocaleCode = SheetsSchema.LocaleCode.ES,

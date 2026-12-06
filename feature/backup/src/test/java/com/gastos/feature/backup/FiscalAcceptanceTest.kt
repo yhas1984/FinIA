@@ -212,14 +212,15 @@ class FiscalAcceptanceTest {
             setup(previousNet = 8_000.0)
         )
         assertEquals(money("7000.00"), q2.v130.income01)
-        assertEquals(money("4400.00"), q2.v130.expenses02)
-        assertEquals(money("2600.00"), q2.v130.net03)
-        assertEquals(money("520.00"), q2.v130.rate04)
+        // Difícil justificación sobre el rendimiento corriente: 5 % de (7.000 − 4.000) = 150.
+        assertEquals(money("4150.00"), q2.v130.expenses02)
+        assertEquals(money("2850.00"), q2.v130.net03)
+        assertEquals(money("570.00"), q2.v130.rate04)
         assertEquals(money("0.00"), q2.v130.previous05)
-        assertEquals(money("520.00"), q2.v130.result07)
+        assertEquals(money("570.00"), q2.v130.result07)
         assertEquals(money("100.00"), q2.v130.minoracion13)
         assertEquals(money("100.00"), q2.v130.previousNegatives15)
-        assertEquals(money("320.00"), q2.v130.result19)
+        assertEquals(money("370.00"), q2.v130.result19)
     }
 
     @Test fun `T5 previous year income 9500 gives box 13 of 75`() {
@@ -242,7 +243,7 @@ class FiscalAcceptanceTest {
         val q2 = SpanishFiscalEngine.calculate(
             2026, 2, invoices,
             incomes + sale(1_000.0, vatRate = 0.0, withholdingRate = 0.0, month = 4),
-            FiscalManualInputs(2026, 2), setup()
+            FiscalManualInputs(2026, 2), setup(irpf = IrpfRegime.ED_NORMAL)
         )
         assertEquals(money("200.00"), q2.v130.previous05Automatic)
         assertEquals(money("200.00"), q2.v130.previous05)
@@ -250,9 +251,35 @@ class FiscalAcceptanceTest {
         val overridden = SpanishFiscalEngine.calculate(
             2026, 2, invoices,
             incomes + sale(1_000.0, vatRate = 0.0, withholdingRate = 0.0, month = 4),
-            FiscalManualInputs(2026, 2, previous130Payments = money("150")), setup()
+            FiscalManualInputs(2026, 2, previous130Payments = money("150")),
+            setup(irpf = IrpfRegime.ED_NORMAL)
         )
         assertEquals(money("250.00"), overridden.v130.result07)
+        val forcedZero = SpanishFiscalEngine.calculate(
+            2026, 2, invoices,
+            incomes + sale(1_000.0, vatRate = 0.0, withholdingRate = 0.0, month = 4),
+            FiscalManualInputs(2026, 2, previous130Payments = money("0")),
+            setup(irpf = IrpfRegime.ED_NORMAL)
+        )
+        assertEquals(money("200.00"), forcedZero.v130.previous05Automatic)
+        assertEquals(money("0.00"), forcedZero.v130.previous05)
+        assertEquals(money("400.00"), forcedZero.v130.result07)
+    }
+
+    @Test fun `unclassified counters include business records with unresolved classification`() {
+        val expenses = listOf(
+            purchase(deductible = VatDeductible.UNKNOWN),
+            purchase(deductible = VatDeductible.YES, documentKind = InvoiceDocumentKind.UNKNOWN),
+            purchase(treatment = TaxTreatment.UNKNOWN)
+        )
+        val result = SpanishFiscalEngine.calculate(
+            2026, 1, expenses,
+            listOf(sale(treatment = TaxTreatment.UNKNOWN))
+        )
+        assertEquals(3, result.v303.unclassifiedExpenses)
+        assertEquals(1, result.v303.unclassifiedIncomes)
+        assertTrue(result.warnings.any { it.contains("3 gastos sin clasificar") })
+        assertTrue(result.warnings.any { it.contains("1 ingresos sin clasificar") })
     }
 
     @Test fun `T4B UNKNOWN expenses are not deducted and are reported`() {
@@ -281,7 +308,7 @@ class FiscalAcceptanceTest {
         assertEquals(money("60.50"), result.v130.expenses02)
     }
 
-    @Test fun `T6 hard to justify is automatic and capped in EDS`() {
+    @Test fun `T6 hard to justify uses current year income and is capped in EDS`() {
         val q4 = SpanishFiscalEngine.calculate(
             2026, 4,
             listOf(purchase(base = 0.0, vatRate = 0.0, irpfPct = 100)),
@@ -297,7 +324,41 @@ class FiscalAcceptanceTest {
             listOf(sale(10_000.0, vatRate = 0.0, withholdingRate = 0.0)),
             FiscalManualInputs(2026, 1), setup(previousNet = 40_000.0)
         )
-        assertEquals(money("2000.00"), q1.v130.expenses02)
+        // La base es el rendimiento corriente (10.000), no los 40.000 del año anterior: 500.
+        assertEquals(money("500.00"), q1.v130.expenses02)
+        assertEquals(money("10000.00"), q1.v130.income01)
+    }
+
+    @Test fun `T6b manual hard to justify fills only the remaining cap and needs positive income`() {
+        val withAdjustment = SpanishFiscalEngine.calculate(
+            2026, 1, emptyList(),
+            listOf(sale(10_000.0, vatRate = 0.0, withholdingRate = 0.0)),
+            FiscalManualInputs(2026, 1, hardToJustifyAdjustment = money("1000")),
+            setup(previousNet = 40_000.0)
+        )
+        // Automática 500 + ajuste manual 1.000, sin pasar del tope de 2.000.
+        assertEquals(money("1500.00"), withAdjustment.v130.expenses02)
+
+        val negative = SpanishFiscalEngine.calculate(
+            2026, 1,
+            listOf(purchase(base = 2_000.0, vatRate = 0.0, irpfPct = 100)),
+            listOf(sale(1_000.0, vatRate = 0.0, withholdingRate = 0.0)),
+            FiscalManualInputs(2026, 1, hardToJustifyAdjustment = money("1000")),
+            setup(previousNet = 40_000.0)
+        )
+        // Sin rendimiento corriente positivo no hay gasto de difícil justificación.
+        assertEquals(money("2000.00"), negative.v130.expenses02)
+    }
+
+    @Test fun `box 13 is missing for ED normal too`() {
+        val result = SpanishFiscalEngine.calculate(
+            2026, 1, emptyList(),
+            listOf(sale(1_000.0, vatRate = 0.0, withholdingRate = 0.0)),
+            FiscalManualInputs(2026, 1), setup(irpf = IrpfRegime.ED_NORMAL)
+        )
+        assertTrue(result.v130.needsPreviousYearIncome)
+        assertEquals(money("0.00"), result.v130.minoracion13)
+        assertTrue(result.warnings.any { it.contains("rendimiento neto del año anterior") })
     }
 
     @Test fun `M4 foreign currency is excluded with a warning`() {
@@ -363,5 +424,40 @@ class BookQuarterTest {
         assertEquals(1, summary.period.quarter)
         assertEquals(BigDecimal("1000.00"), summary.v130.income01)
         assertTrue(summary.warnings.any { it.contains("fecha futura") })
+    }
+
+    @Test fun `book summary loads manual inputs for the current quarter from the provider`() {
+        val income = Income(
+            fecha = at(2026, 2, 10), concepto = "Cliente", monto = 1_000.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            evidence = DocumentEvidence(ScannedDocument(taxBase = 1_000.0))
+        )
+        var requested: Pair<Int, Int>? = null
+        val summary = fiscalBookSummary(
+            invoices = emptyList(), incomes = listOf(income),
+            manual = null, setup = null, now = at(2026, 2, 15),
+            manualInputsFor = { year, quarter ->
+                requested = year to quarter
+                FiscalManualInputs(year, quarter, amortizations = BigDecimal("100.00"))
+            }
+        )
+        assertEquals(2026 to 1, requested)
+        assertEquals(BigDecimal("100.00"), summary.v130.expenses02)
+    }
+
+    @Test fun `year workbook asks for each quarter's own manual inputs`() {
+        val income = Income(
+            fecha = at(2026, 2, 10), concepto = "Cliente", monto = 1_000.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            evidence = DocumentEvidence(ScannedDocument(taxBase = 1_000.0))
+        )
+        val summaries = fiscalYearSummaries(2026, emptyList(), listOf(income), null) { year, quarter ->
+            FiscalManualInputs(year, quarter, previous130Payments = BigDecimal.valueOf(quarter * 100L))
+        }
+        assertEquals(listOf(1, 2, 3, 4), summaries.map { it.period.quarter })
+        assertEquals(BigDecimal("100.00"), summaries[0].v130.previous05)
+        assertEquals(BigDecimal("200.00"), summaries[1].v130.previous05)
+        assertEquals(BigDecimal("300.00"), summaries[2].v130.previous05)
+        assertEquals(BigDecimal("400.00"), summaries[3].v130.previous05)
     }
 }

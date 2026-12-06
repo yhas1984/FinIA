@@ -1,6 +1,7 @@
 package com.gastos.feature.backup
 
 import android.content.Context
+import com.gastos.domain.model.*
 import com.gastos.repository.*
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,67 @@ class BackupViewModelReliabilityTest {
             } finally { store.clear() }
         } finally { Dispatchers.resetMain() }
     }
+    @Test fun `confirmed Spanish setup keeps the quarter block even when the general country differs`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val context = mockk<Context>(relaxed = true)
+            val prefs = mockk<CloudBackupPreferences>(relaxed = true) {
+                every { status() } returns CloudBackupStatus(false, null, null)
+                every { statusFlow } returns MutableStateFlow(CloudBackupStatus(false, null, null))
+            }
+            val export = mockk<SheetsExportService>(relaxed = true) {
+                every { appearance } returns MutableStateFlow(SheetsAppearanceState())
+                every { getLastSignedInAccount() } returns null
+            }
+            val sync = mockk<SheetsSyncManager>(relaxed = true) {
+                every { operations } returns MutableStateFlow(emptyList())
+            }
+            val currency = mockk<CurrencyPreference> {
+                every { defaultCurrency } returns MutableStateFlow("EUR")
+            }
+            val defaults = mockk<ManualEntryDefaultsProvider> {
+                coEvery { manualEntryDefaults() } returns ManualEntryDefaults("MXN", "MX")
+            }
+            val mexico = CountryFiscalConfig("MX", "México", tipoPeriodo = TaxPeriodType.QUARTERLY)
+            val fiscalConfigs = mockk<CountryFiscalConfigRepository> {
+                coEvery { getConfigByCountry("MX") } returns mexico
+            }
+            val dataset = BackupDataset(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+            val snapshots = mockk<BackupDataRepository> {
+                coEvery { financialSnapshot() } returns dataset
+            }
+            val setup = SpanishFiscalSetup(
+                country = "ES", territory = FiscalTerritory.COMUN, indirectTerritory = FiscalTerritory.COMUN,
+                contributorType = FiscalContributorType.AUTONOMO_PF, activity = FiscalActivityType.PROFESIONAL,
+                irpfRegime = IrpfRegime.ED_NORMAL, vatRegime = VatRegime.GENERAL,
+                year = 2026, confirmedAt = 1L
+            )
+            val fiscalProfile = mockk<FiscalProfilePreference> {
+                every { fiscalProfile } returns MutableStateFlow(FiscalProfilePreference.ES_AUTONOMO)
+                every { fiscalSetup } returns MutableStateFlow(setup)
+            }
+            val model = BackupViewModel(context, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+                prefs, BackupRestoreCoordinator(), export, sync, mockk(relaxed = true), mockk(relaxed = true),
+                mockk(relaxed = true), mockk(relaxed = true),
+                mockk { every { isPremium } returns MutableStateFlow(false) }, mockk(relaxed = true),
+                currency, mockk(relaxed = true), mockk(relaxed = true), fiscalConfigs, defaults, snapshots,
+                fiscalProfilePreference = fiscalProfile)
+            val store = androidx.lifecycle.ViewModelStore().apply { put("vm", model) }
+            try {
+                advanceUntilIdle()
+                assertEquals("MX", model.uiState.value.fiscalConfig?.paisCodigo)
+                val quarter = model.uiState.value.fiscalSummary?.quarter
+                assertNotNull(quarter)
+                assertTrue(quarter!!.supports303)
+                assertTrue(quarter.supports130)
+            } finally {
+                store.clear()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun `linked workbook opens immediately and a double tap waits for one remote sync`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

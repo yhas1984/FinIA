@@ -28,7 +28,8 @@ data class FiscalManualInputs(
     val quarter: Int,
     val amortizations: BigDecimal = ZERO_MONEY,
     val hardToJustifyAdjustment: BigDecimal = ZERO_MONEY,
-    val previous130Payments: BigDecimal = ZERO_MONEY,
+    /** null = no se toca: la casilla 05 se precarga con las 07 positivas anteriores. */
+    val previous130Payments: BigDecimal? = null,
     val vatCompensation: BigDecimal = ZERO_MONEY,
     val prior130NegativeBalance: BigDecimal = ZERO_MONEY
 )
@@ -98,6 +99,8 @@ data class QuarterFiscalSummary(
     val manual: FiscalManualInputs,
     val supports303: Boolean = true,
     val supports130: Boolean = true,
+    /** false = el usuario aún no ha confirmado su situación fiscal; no es «no soportado». */
+    val setupConfirmed: Boolean = true,
     val setupWarning: String? = null,
     val parametersNote: String? = null,
     val notIncluded: List<String> = NOT_INCLUDED,
@@ -153,11 +156,20 @@ object SpanishFiscalEngine {
         val reviewIncomes = businessIncomes.filter { it.needsBaseReview }
         val activityIncomes = businessIncomes.filterNot { it.needsBaseReview }
         val unclassifiedIncomes = mergedIncomes.count {
-            it.activityScope == FiscalActivity.UNKNOWN && inPeriod(it.fecha) && it.moneda.equals("EUR", true)
+            inPeriod(it.fecha) && it.moneda.equals("EUR", true) && (
+                it.activityScope == FiscalActivity.UNKNOWN ||
+                    (it.activityScope == FiscalActivity.BUSINESS && it.vatTreatment == TaxTreatment.UNKNOWN)
+                )
         }
         val unclassifiedExpenses = invoices.count {
-            it.tipo == InvoiceType.GASTO && it.activityScope == FiscalActivity.UNKNOWN &&
-                inPeriod(it.fecha) && it.moneda.equals("EUR", true)
+            it.tipo == InvoiceType.GASTO && inPeriod(it.fecha) && it.moneda.equals("EUR", true) && (
+                it.activityScope == FiscalActivity.UNKNOWN ||
+                    (it.activityScope == FiscalActivity.BUSINESS && (
+                        it.vatDeductible == VatDeductible.UNKNOWN ||
+                            it.documentKind == InvoiceDocumentKind.UNKNOWN ||
+                            it.vatTreatment == TaxTreatment.UNKNOWN
+                        ))
+                )
         }
         val foreignDocuments = (invoices.map { it.fecha to it.moneda } + mergedIncomes.map { it.fecha to it.moneda })
             .count { (date, currency) -> inPeriod(date) && !currency.equals("EUR", true) }
@@ -215,7 +227,8 @@ object SpanishFiscalEngine {
             manual = manual,
             supports303 = setup?.supports303 ?: true,
             supports130 = setup?.supports130 ?: true,
-            setupWarning = setup?.takeIf { it.isConfirmed }?.modelWarning(),
+            setupConfirmed = setup?.isConfirmed ?: true,
+            setupWarning = setup?.modelWarning(),
             parametersNote = "303/130 estimado (orientativo) · parámetros 2026" +
                 if (year == 2026 && setup?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA && quarter == 4)
                     " · RDL 43/2026 pendiente de convalidación" else "",
@@ -353,11 +366,18 @@ object SpanishFiscalEngine {
         val ratePercent = TWENTY // 2026 y 2027 conservador; el RDL puede bajar al 19 % en 2027.
         val edSimplified = setup?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA
         val previousNet = setup?.previousYearNetIncome
+        val amortizations = manual.amortizations.max(BigDecimal.ZERO)
 
         fun monthEnd(q: Int): Long = VatPeriodCalculator.quarter(year, q, MADRID).endExclusive
         fun inUntil(timestamp: Long, q: Int) = timestamp >= start && timestamp < monthEnd(q)
 
-        fun hardToJustify(q: Int): BigDecimal {
+        /**
+         * Gastos de difícil justificación (art. 30.2 RIRPF) solo en EDS. La base es el rendimiento
+         * corriente del ejercicio: 01 − gastos − amortizaciones, nunca el rendimiento del año
+         * anterior (ese solo alimenta la casilla 13). El ajuste manual solo puede cubrir el tope
+         * que quede libre y nunca se aplica si el rendimiento corriente es ≤ 0.
+         */
+        fun hardToJustify(q: Int, income01: BigDecimal, expenses: BigDecimal): BigDecimal {
             if (!edSimplified) return ZERO
             val pct: BigDecimal
             val cap: BigDecimal
@@ -368,9 +388,13 @@ object SpanishFiscalEngine {
                 pct = if (setup?.territory == FiscalTerritory.CEUTA) BigDecimal("10") else BigDecimal("5")
                 cap = BigDecimal("2000")
             }
-            val rendimiento = (previousNet ?: 0.0).coerceAtLeast(0.0)
-            val automatic = BigDecimal(rendimiento).multiply(pct).divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
-            val adjustment = manual.hardToJustifyAdjustment.max(BigDecimal.ZERO).min(cap)
+            val rendimiento = income01.subtract(expenses).subtract(amortizations)
+                .max(BigDecimal.ZERO)
+            if (rendimiento.signum() <= 0) return ZERO
+            val automatic = rendimiento.multiply(pct).divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+                .min(cap)
+            val remaining = cap.subtract(automatic).max(BigDecimal.ZERO)
+            val adjustment = manual.hardToJustifyAdjustment.max(BigDecimal.ZERO).min(remaining)
             return automatic.add(adjustment).min(cap).setScale(2, RoundingMode.HALF_UP)
         }
 
@@ -386,16 +410,17 @@ object SpanishFiscalEngine {
             val withholdings = activityIncomes.fold(ZERO) { acc, income -> acc.add(withholdingOf(income)) }
                 .setScale(2, RoundingMode.HALF_UP)
             var unclassified = 0
-            val expenses = invoices.filter {
+            val invoiceExpenses = invoices.filter {
                 it.tipo == InvoiceType.GASTO && it.activityScope == FiscalActivity.BUSINESS &&
                     inUntil(it.fecha, q) && it.moneda.equals("EUR", true)
             }.fold(ZERO) { acc, invoice ->
                 val value = expenseOf(invoice)
                 if (value == null) { unclassified++; acc } else acc.add(value)
             }
-            val totalExpenses = expenses
-                .add(manual.amortizations.max(BigDecimal.ZERO))
-                .add(hardToJustify(q))
+            val hardToJustify = hardToJustify(q, income01, invoiceExpenses)
+            val totalExpenses = invoiceExpenses
+                .add(amortizations)
+                .add(hardToJustify)
                 .setScale(2, RoundingMode.HALF_UP)
             return Partial(income01, totalExpenses, withholdings, unclassified)
         }
@@ -411,8 +436,8 @@ object SpanishFiscalEngine {
                 current.income.subtract(current.expenses).multiply(ratePercent)
                     .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
             } else ZERO
-            val previous = if (manual.previous130Payments.signum() > 0) manual.previous130Payments
-            else if (q == 1) ZERO else autoPrevious
+            val previous = manual.previous130Payments?.setScale(2, RoundingMode.HALF_UP)
+                ?: if (q == 1) ZERO else autoPrevious
             current07 = rate04.subtract(previous).subtract(current.withheld).setScale(2, RoundingMode.HALF_UP)
             if (q < quarter) autoPrevious = autoPrevious.add(current07.max(BigDecimal.ZERO))
             if (q == quarter) {
@@ -453,7 +478,9 @@ object SpanishFiscalEngine {
                     unclassified = current.unclassified,
                     toReview = toReview,
                     exemptBy70 = exempt,
-                    needsPreviousYearIncome = edSimplified && previousNet == null,
+                    needsPreviousYearIncome = setup?.irpfRegime in setOf(
+                        IrpfRegime.ED_NORMAL, IrpfRegime.ED_SIMPLIFICADA
+                    ) && previousNet == null,
                     hardToJustifyRule = if (edSimplified) "difícil justificación automática" else null
                 )
             }
@@ -531,18 +558,34 @@ object SpanishFiscalEngine {
  * Trimestre en curso según el reloj de Madrid, nunca `max(fecha)`: un documento con fecha futura
  * no puede vaciar el trimestre actual. Las fechas futuras se ignoran con aviso.
  */
+/** Los cuatro trimestres del mismo año, cada uno con sus propias entradas manuales. */
+internal fun fiscalYearSummaries(
+    year: Int,
+    invoices: List<Invoice>,
+    incomes: List<Income>,
+    setup: SpanishFiscalSetup?,
+    manualInputsFor: (Int, Int) -> FiscalManualInputs
+): List<QuarterFiscalSummary> = (1..4).map { quarter ->
+    SpanishFiscalEngine.calculate(year, quarter, invoices, incomes,
+        manualInputsFor(year, quarter), setup = setup)
+}
+
 internal fun fiscalBookSummary(
     invoices: List<Invoice>,
     incomes: List<Income>,
     manual: FiscalManualInputs?,
     setup: SpanishFiscalSetup?,
-    now: Long = System.currentTimeMillis()
+    now: Long = System.currentTimeMillis(),
+    /** Fuente por (año, trimestre); permite cargar las entradas del trimestre en curso. */
+    manualInputsFor: ((Int, Int) -> FiscalManualInputs)? = null
 ): QuarterFiscalSummary {
     val madrid = TimeZone.getTimeZone("Europe/Madrid")
     val period = VatPeriodCalculator.quarterOf(now, madrid)
+    val quarter = period.quarter ?: 1
     val current = SpanishFiscalEngine.calculate(
-        period.year, period.quarter ?: 1, invoices, incomes,
-        manual ?: FiscalManualInputs(period.year, period.quarter ?: 1), setup = setup
+        period.year, quarter, invoices, incomes,
+        manual ?: manualInputsFor?.invoke(period.year, quarter)
+            ?: FiscalManualInputs(period.year, quarter), setup = setup
     )
     val future = (invoices.map { it.fecha } + incomes.map { it.fecha }).count { it > now }
     return if (future == 0) current else current.copy(

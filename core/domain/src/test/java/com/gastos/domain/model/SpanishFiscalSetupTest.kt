@@ -70,22 +70,40 @@ class SpanishFiscalSetupTest {
         assertFalse(mixta.supports130)
     }
 
-    @Test fun `modules keep 303 but disable 130`() {
+    @Test fun `ED normal also enables both models`() {
+        val normal = common.copy(irpfRegime = IrpfRegime.ED_NORMAL)
+        assertTrue(normal.supports303)
+        assertTrue(normal.supports130)
+    }
+
+    @Test fun `modules disable both models and go generic`() {
         val modules = common.copy(irpfRegime = IrpfRegime.MODULOS)
-        assertTrue(modules.supports303)
+        assertFalse(modules.supports303)
         assertFalse(modules.supports130)
         assertTrue(modules.modelWarning()!!.contains("131"))
     }
 
-    @Test fun `recargo and cash criteria keep 130 but disable 303`() {
-        listOf(VatRegime.RECARGO, VatRegime.CRITERIO_CAJA).forEach { regime ->
+    @Test fun `non general VAT regimes disable both models`() {
+        listOf(
+            VatRegime.SIMPLIFICADO, VatRegime.RECARGO, VatRegime.REAGP,
+            VatRegime.CRITERIO_CAJA, VatRegime.REDA
+        ).forEach { regime ->
             val setup = common.copy(vatRegime = regime)
             assertFalse(regime.name, setup.supports303)
-            assertTrue(regime.name, setup.supports130)
+            assertFalse(regime.name, setup.supports130)
+            assertTrue(regime.name, setup.modelWarning() != null)
         }
-        val simplified = common.copy(vatRegime = VatRegime.SIMPLIFICADO)
-        assertFalse(simplified.supports303)
-        assertTrue(simplified.supports130)
+    }
+
+    @Test fun `agricultural activity keeps 303 and disables 130`() {
+        val agricultural = common.copy(activity = FiscalActivityType.AGRICOLA)
+        assertTrue(agricultural.supports303)
+        assertFalse(agricultural.supports130)
+        assertTrue(agricultural.modelWarning()!!.contains("agrícola"))
+
+        val mixed = common.copy(activity = FiscalActivityType.MIXTA)
+        assertTrue(mixed.supports303)
+        assertFalse(mixed.supports130)
     }
 
     @Test fun `special operations that the MVP cannot file disable both`() {

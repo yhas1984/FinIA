@@ -600,9 +600,11 @@ fun FinAIApp(
                     onSaveManualInputs = { inputs ->
                         backupModel.saveFiscalManualInputs(inputs.year, inputs.quarter,
                             inputs.amortizations.toDouble(), inputs.hardToJustifyAdjustment.toDouble(),
-                            inputs.previous130Payments.toDouble(), inputs.vatCompensation.toDouble(),
+                            inputs.previous130Payments?.toDouble(), inputs.vatCompensation.toDouble(),
                             inputs.prior130NegativeBalance.toDouble())
                     },
+                    showFiscalSetupNotice = backupState.showFiscalSetupNotice,
+                    onDismissFiscalSetupNotice = backupModel::dismissFiscalSetupNotice,
                     onNavigateBack = { navController.popBackStack() },
                     onExportForAdvisor = { openExportForDate(null) },
                     onReviewExpenses = { navController.navigate(Screen.Invoices.route) { launchSingleTop = true } },

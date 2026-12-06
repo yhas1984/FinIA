@@ -84,20 +84,23 @@ data class SpanishFiscalSetup(
         FiscalActivityType.PROFESIONAL, FiscalActivityType.AGRICOLA
     )
 
-    /** 303 solo con territorio común, autónomo PF, IVA general y operaciones soportadas. */
+    /** 303 solo con territorio común, autónomo PF, ED/EDS, IVA general y operaciones soportadas. */
     val supports303: Boolean
         get() = confirmedAt != null && country.equals("ES", ignoreCase = true) && common &&
             contributorType == FiscalContributorType.AUTONOMO_PF &&
+            irpfRegime in setOf(IrpfRegime.ED_NORMAL, IrpfRegime.ED_SIMPLIFICADA) &&
             vatRegime == VatRegime.GENERAL && !unsupportedOperations && year == 2026
 
     /**
-     * 130 con territorio común, autónomo PF, ED normal o simplificada y sin exención del 70 %.
-     * La actividad agrícola y la mixta con componente agrícola (08–11) quedan fuera del MVP.
+     * 130 con territorio común, autónomo PF, ED normal o simplificada, IVA general y sin exención
+     * del 70 %. La actividad agrícola y la mixta con componente agrícola (08–11) quedan fuera del
+     * MVP; módulos, recargo, simplificado, REAGP, criterio de caja y REDA van a libro genérico.
      */
     val supports130: Boolean
         get() = confirmedAt != null && country.equals("ES", ignoreCase = true) && common &&
             contributorType == FiscalContributorType.AUTONOMO_PF &&
             irpfRegime in setOf(IrpfRegime.ED_NORMAL, IrpfRegime.ED_SIMPLIFICADA) &&
+            vatRegime == VatRegime.GENERAL &&
             activity in setOf(FiscalActivityType.PROFESIONAL, FiscalActivityType.EMPRESARIAL) &&
             !(exempt130By70 == true && exemptionApplies) && !unsupportedOperations
 
@@ -125,14 +128,14 @@ data class SpanishFiscalSetup(
             contributorType != null && contributorType != FiscalContributorType.AUTONOMO_PF ->
                 "Este libro cubre autónomos persona física. Sociedades y entidades en atribución tienen otros modelos."
             vatRegime != null && vatRegime != VatRegime.GENERAL -> when (vatRegime) {
-                VatRegime.SIMPLIFICADO -> "El IVA simplificado se declara en el 303 con las casillas 47–58. Este libro no lo calcula."
-                VatRegime.RECARGO -> "Como minorista en recargo de equivalencia no liquidas el 303 por esas ventas; el 130 puede aplicar. Este libro no calcula el recargo."
-                VatRegime.REAGP -> "En el régimen especial agrario no repercutes IVA y el 130 usa el apartado agrícola 08–11. Este libro no lo calcula."
-                VatRegime.CRITERIO_CAJA -> "El criterio de caja exige las casillas 62/63/74/75 y devengo por cobro/pago. Este libro no lo calcula."
-                VatRegime.REDA -> "El REDA sustituye los 303 trimestrales por una declaración anual y está pendiente de convalidación."
+                VatRegime.SIMPLIFICADO -> "El IVA simplificado se declara en el 303 con las casillas 47–58. Este libro no lo calcula: el bloque 303/130 queda en modo genérico."
+                VatRegime.RECARGO -> "Como minorista en recargo de equivalencia no liquidas el 303 por esas ventas y el 130 no se calcula con este perfil. El libro queda en modo genérico."
+                VatRegime.REAGP -> "En el régimen especial agrario no repercutes IVA y el 130 usa el apartado agrícola 08–11. Este libro no lo calcula: el bloque 303/130 queda en modo genérico."
+                VatRegime.CRITERIO_CAJA -> "El criterio de caja exige las casillas 62/63/74/75 y devengo por cobro/pago. Este libro no lo calcula: el bloque 303/130 queda en modo genérico."
+                VatRegime.REDA -> "El REDA sustituye los 303 trimestrales por una declaración anual y está pendiente de convalidación. El bloque 303/130 queda en modo genérico."
                 else -> null
             }
-            irpfRegime == IrpfRegime.MODULOS -> "En módulos el pago fraccionado es el 131, no el 130. El 130 no se calcula en este libro."
+            irpfRegime == IrpfRegime.MODULOS -> "En módulos el pago fraccionado es el 131, no el 130, y el 303 no se calcula con este perfil. El libro queda en modo genérico."
             activity == FiscalActivityType.AGRICOLA ->
                 "El 130 agrícola usa las casillas 08–11 (2 % del volumen). Este libro no lo calcula."
             activity == FiscalActivityType.MIXTA ->

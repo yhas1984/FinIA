@@ -39,6 +39,8 @@ fun QuarterVatDetailScreen(
     isLoading: Boolean = false,
     manualInputs: FiscalManualInputs? = null,
     onSaveManualInputs: (FiscalManualInputs) -> Unit = {},
+    showFiscalSetupNotice: Boolean = false,
+    onDismissFiscalSetupNotice: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onExportForAdvisor: () -> Unit,
     onReviewExpenses: () -> Unit,
@@ -167,6 +169,13 @@ fun QuarterVatDetailScreen(
                     }
 
                     summary.quarter?.let { quarter ->
+                        if (showFiscalSetupNotice && quarter.setupWarning != null) {
+                            FiscalSetupNoticeCard(
+                                quarter = quarter,
+                                onConfigure = onOpenRegionalSettings,
+                                onDismiss = onDismissFiscalSetupNotice
+                            )
+                        }
                         QuarterFiscalSection(quarter, locale)
                         ManualInputsCard(quarter, manualInputs, onSaveManualInputs, locale)
                     }
@@ -281,6 +290,40 @@ fun QuarterVatDetailScreen(
 }
 
 @Composable
+private fun FiscalSetupNoticeCard(
+    quarter: QuarterFiscalSummary,
+    onConfigure: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (quarter.setupConfirmed) "Tu situación fiscal no encaja en el 303/130 del MVP"
+                else "Confirma tu situación fiscal",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+            )
+            Text(
+                quarter.setupWarning.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onConfigure, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Configurar")
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Entendido")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.util.Locale) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -290,9 +333,20 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!quarter.supports303 && !quarter.supports130) {
-                Text("Libro sin modelos", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                Text("Tu situación fiscal no encaja en el 303/130 del MVP. El libro conserva tus datos y las columnas fiscales, pero no calcula modelos.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (quarter.setupConfirmed) "Libro sin modelos" else "Confirma tu situación fiscal",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    if (quarter.setupConfirmed) "Tu situación fiscal no encaja en el 303/130 del MVP. El libro conserva tus datos y las columnas fiscales, pero no calcula modelos."
+                    else "Aún no has confirmado tu situación fiscal. El libro conserva tus datos y las columnas fiscales; el 303/130 aparecerá cuando la confirmes en Ajustes.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                quarter.setupWarning?.let { warning ->
+                    Text(warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            } else if (quarter.setupWarning != null) {
+                Text(quarter.setupWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (quarter.supports303) {
                 Text("303 estimado · parámetros 2026", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
@@ -390,7 +444,7 @@ private fun ManualInputsCard(
         mutableStateOf((manual?.hardToJustifyAdjustment ?: java.math.BigDecimal.ZERO).toPlainString())
     }
     var previous by remember(quarter.period.year, quarter.period.quarter, manual) {
-        mutableStateOf((manual?.previous130Payments ?: java.math.BigDecimal.ZERO).toPlainString())
+        mutableStateOf(manual?.previous130Payments?.toPlainString().orEmpty())
     }
     var compensation by remember(quarter.period.year, quarter.period.quarter, manual) {
         mutableStateOf((manual?.vatCompensation ?: java.math.BigDecimal.ZERO).toPlainString())
@@ -413,7 +467,7 @@ private fun ManualInputsCard(
             listOf(
                 "Amortizaciones" to (amortizations to { value: String -> amortizations = value }),
                 "Ajuste de difícil justificación (solo EDS)" to (hardToJustify to { value: String -> hardToJustify = value }),
-                "Pagos 130 previos (05)" to (previous to { value: String -> previous = value }),
+                "Pagos 130 previos (05) · vacío = automático" to (previous to { value: String -> previous = value }),
                 "Negativos 130 anteriores (15)" to (priorNegatives to { value: String -> priorNegatives = value }),
                 "Compensación 303 (110)" to (compensation to { value: String -> compensation = value })
             ).forEach { (label, pair) ->
@@ -430,7 +484,9 @@ private fun ManualInputsCard(
                 onClick = {
                     val amort = parse(amortizations) ?: return@Button
                     val hard = parse(hardToJustify) ?: return@Button
-                    val prev = parse(previous) ?: return@Button
+                    val prev = previous.trim().let { text ->
+                        if (text.isEmpty()) null else parse(text) ?: return@Button
+                    }
                     val comp = parse(compensation) ?: return@Button
                     val negatives = parse(priorNegatives) ?: return@Button
                     onSave(FiscalManualInputs(quarter.period.year, quarter.period.quarter ?: 1,

@@ -54,6 +54,10 @@ class Migration20To21Test {
                 INSERT INTO incomes (documentUuid, fecha, concepto, monto, totalDevengado, totalNeto, moneda, ivaPercent, irpfPercent, createdAt, updatedAt)
                 VALUES ('migration-20-income', 1700000000000, 'Cliente', 121.0, 0.0, 0.0, 'EUR', 21.0, 15.0, 1, 1)
             """.trimIndent())
+            db.execSQL("""
+                INSERT INTO incomes (documentUuid, fecha, concepto, monto, totalDevengado, totalNeto, moneda, ivaPercent, irpfPercent, evidenceJson, createdAt, updatedAt)
+                VALUES ('migration-20-income-with-base', 1700000000000, 'Cliente con base', 121.0, 0.0, 0.0, 'EUR', 21.0, 15.0, '{"document":{"taxBase":100.0}}', 1, 1)
+            """.trimIndent())
             db.version = 20
         }
     }
@@ -69,9 +73,13 @@ class Migration20To21Test {
             assertEquals("UNKNOWN", invoice.documentKind)
             assertEquals(100, invoice.vatDeductiblePct)
             assertEquals(100, invoice.irpfDeductiblePct)
-            val income = db.incomeDao().getAllIncomes().first().single()
+            val incomes = db.incomeDao().getAllIncomes().first().sortedBy { it.documentUuid }
             // Un ingreso antiguo con IVA/IRPF pero sin base fiscal no se interpreta por «monto».
-            assertTrue(income.needsBaseReview)
+            val withoutBase = incomes.single { it.documentUuid == "migration-20-income" }
+            assertTrue(withoutBase.needsBaseReview)
+            // Si la evidencia ya guardaba la base, no hay nada que revisar.
+            val withBase = incomes.single { it.documentUuid == "migration-20-income-with-base" }
+            assertEquals(false, withBase.needsBaseReview)
         } finally {
             db.close()
         }

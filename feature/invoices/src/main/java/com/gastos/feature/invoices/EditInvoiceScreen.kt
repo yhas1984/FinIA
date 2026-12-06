@@ -234,6 +234,35 @@ fun EditInvoiceScreen(
                     ) { Text("Ticket") }
                 }
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = form.entryKind == ExpenseEntryKind.FACTURA_SIMPLIFICADA,
+                    onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_SIMPLIFICADA, locale) },
+                    label = { Text("Simplificada con NIF") },
+                    enabled = !uiState.isSaving,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = brandFilterChipColors()
+                )
+                FilterChip(
+                    selected = form.entryKind == ExpenseEntryKind.DESCONOCIDA,
+                    onClick = { viewModel.selectEntryKind(ExpenseEntryKind.DESCONOCIDA, locale) },
+                    label = { Text("Tipo desconocido") },
+                    enabled = !uiState.isSaving,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = brandFilterChipColors()
+                )
+            }
+            if (form.entryKind == ExpenseEntryKind.DESCONOCIDA ||
+                (form.entryKind != ExpenseEntryKind.TICKET && form.nifReceptor.isBlank())
+            ) {
+                Text(
+                    if (form.entryKind == ExpenseEntryKind.DESCONOCIDA)
+                        "Tipo de justificante desconocido: el IVA no se deducirá hasta que indiques una factura con tu NIF."
+                    else "Sin NIF del destinatario: el IVA no será deducible.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
 
             // 2. Total + EUR · Cambiar
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

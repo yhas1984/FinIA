@@ -11,7 +11,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     private val conversion: SheetsSchema.ConversionSnapshot,
     private val profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
     private val previousProfile: SheetsFiscalProfile? = null,
-    private val manualInputs: FiscalManualInputs? = null,
+    /** Entradas manuales por (año, trimestre): el libro no reutiliza las del último documento. */
+    private val manualInputsFor: (Int, Int) -> FiscalManualInputs = { year, quarter -> FiscalManualInputs(year, quarter) },
     private val setup: SpanishFiscalSetup? = null,
     private val beforeCommit: suspend () -> Unit = {}) {
     private val descriptor: SheetsSchema.Descriptor = SheetsSchema.descriptor(conversion.locale)
@@ -352,12 +353,9 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     }
 
     private fun writeTrimestres(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
-        val summary = fiscalBookSummary(invoices, incomes, manualInputs, setup)
+        val summary = fiscalBookSummary(invoices, incomes, null, setup, manualInputsFor = manualInputsFor)
         val year = summary.period.year
-        val yearSummaries = (1..4).map { quarter ->
-            SpanishFiscalEngine.calculate(year, quarter, invoices, incomes,
-                manualInputs ?: FiscalManualInputs(year, quarter), setup = setup)
-        }
+        val yearSummaries = fiscalYearSummaries(year, invoices, incomes, setup, manualInputsFor)
         val rows = TrimestresSheet.rows(summary) + TrimestresSheet.yearRows(yearSummaries)
         val maxRows = maxOf(rows.size + 1, 40)
         plan.ensureRows(maxRows + 1)
@@ -369,7 +367,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     }
 
     private fun writeNotas(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
-        val summary = fiscalBookSummary(invoices, incomes, manualInputs, setup)
+        val summary = fiscalBookSummary(invoices, incomes, null, setup, manualInputsFor = manualInputsFor)
         val rows = NotasSheet.rows(summary)
         val maxRows = maxOf(rows.size + 1, 20)
         plan.ensureRows(maxRows + 1)

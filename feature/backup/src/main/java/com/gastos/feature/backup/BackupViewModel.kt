@@ -102,7 +102,9 @@ data class BackupUiState(
     val fiscalConfig: com.gastos.domain.model.CountryFiscalConfig? = null,
     /** Periodo de declaración elegido por el usuario cuando el país no lo tiene verificado. */
     val fiscalRequestedPeriod: VatPeriodType = VatPeriodType.MONTHLY,
-    val isAutonomo: Boolean = true
+    val isAutonomo: Boolean = true,
+    /** Aviso único en Trimestres para quien aún no confirmó su situación fiscal. */
+    val showFiscalSetupNotice: Boolean = false
 ) {
     val isRestoring: Boolean
         get() = restoreState is BackupRestoreState.Running
@@ -817,13 +819,13 @@ class BackupViewModel @Inject constructor(
     private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
 
     fun saveFiscalManualInputs(year: Int, quarter: Int, amortizations: Double, hardToJustify: Double,
-        previous130Payments: Double, vatCompensation: Double, prior130NegativeBalance: Double = 0.0) {
+        previous130Payments: Double?, vatCompensation: Double, prior130NegativeBalance: Double = 0.0) {
         fiscalManualInputsStore.save(FiscalManualInputs(
             year = year,
             quarter = quarter,
             amortizations = java.math.BigDecimal.valueOf(amortizations.coerceAtLeast(0.0)),
             hardToJustifyAdjustment = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
-            previous130Payments = java.math.BigDecimal.valueOf(previous130Payments.coerceAtLeast(0.0)),
+            previous130Payments = previous130Payments?.let { java.math.BigDecimal.valueOf(it.coerceAtLeast(0.0)) },
             vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0)),
             prior130NegativeBalance = java.math.BigDecimal.valueOf(prior130NegativeBalance.coerceAtLeast(0.0))
         ))
@@ -858,21 +860,28 @@ class BackupViewModel @Inject constructor(
                     incomes = data.incomes,
                     fiscalConfig = config
                 )
-                val isAutonomo = userProfileModePreference?.userProfileMode?.value != com.gastos.domain.model.UserProfileMode.PARTICULAR
-                // Se calcula siempre para poder mostrar el aviso específico cuando el setup
-                // apaga uno o los dos modelos; las tarjetas respetan supports303/supports130.
-                val quarterSummary = if (config?.paisCodigo.equals("ES", ignoreCase = true) &&
-                    period.type == VatPeriodType.QUARTERLY && isAutonomo
-                ) {
+                // El bloque fiscal español depende de la situación fiscal confirmada, no del país
+                // o los documentos: así una app configurada en otro país sigue mostrando 303/130
+                // si el usuario confirmó que tributa en España con un modelo soportado.
+                val fiscalSetup = fiscalProfilePreference?.fiscalSetup?.value
+                val usesSpanishModels = fiscalSetup != null &&
+                    fiscalSetup.country.equals("ES", ignoreCase = true) &&
+                    fiscalSetup.isConfirmed && fiscalSetup.supportsAnyModel
+                val quarterSummary = if (usesSpanishModels) {
                     SpanishFiscalEngine.calculate(
                         year = period.year,
                         quarter = period.quarter ?: 1,
                         invoices = data.invoices,
                         incomes = data.incomes,
                         manual = fiscalManualInputsStore.get(period.year, period.quarter ?: 1),
-                        setup = fiscalProfilePreference?.fiscalSetup?.value
+                        setup = fiscalSetup
                     )
                 } else null
+                // El prompt de situación fiscal se muestra una sola vez a quien aún no la
+                // confirmó; no se repite al volver a Trimestres.
+                val noticePending = if (fiscalSetup == null || !fiscalSetup.isConfirmed) {
+                    fiscalProfilePreference?.fiscalSetupNoticeSeen()?.not() ?: false
+                } else false
                 _uiState.update {
                     it.copy(
                         fiscalSummary = summary.copy(quarter = quarterSummary),
@@ -881,7 +890,8 @@ class BackupViewModel @Inject constructor(
                         fiscalYear = year,
                         fiscalMonthOrQuarter = selector,
                         fiscalConfig = config,
-                        fiscalRequestedPeriod = requested
+                        fiscalRequestedPeriod = requested,
+                        showFiscalSetupNotice = noticePending
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -890,6 +900,13 @@ class BackupViewModel @Inject constructor(
                 // El resumen es informativo: si no se puede calcular, se marca error con reintento.
                 _uiState.update { it.copy(fiscalSummary = null, isFiscalLoading = false, fiscalError = true) }
             }
+        }
+    }
+
+    fun dismissFiscalSetupNotice() {
+        _uiState.update { it.copy(showFiscalSetupNotice = false) }
+        viewModelScope.launch {
+            fiscalProfilePreference?.markFiscalSetupNoticeSeen()
         }
     }
 

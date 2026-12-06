@@ -52,7 +52,9 @@ data class EditInvoiceUiState(
 
 enum class ExpenseEntryKind {
     FACTURA_RECIBIDA,
-    TICKET
+    FACTURA_SIMPLIFICADA,
+    TICKET,
+    DESCONOCIDA
 }
 
 /**
@@ -372,11 +374,14 @@ class EditInvoiceViewModel @Inject constructor(
                             vatTreatment = invoice.vatTreatment.name,
                             withholdingState = invoice.withholdingState.name,
                             vatDeductible = invoice.vatDeductible.name,
-                            // Las filas antiguas (UNKNOWN) siguen mostrando «Factura recibida»;
-                            // el usuario puede cambiarlo y se persiste el tipo elegido.
-                            entryKind = if (invoice.documentKind == InvoiceDocumentKind.TICKET) {
-                                ExpenseEntryKind.TICKET
-                            } else ExpenseEntryKind.FACTURA_RECIBIDA,
+                            // Se conserva el tipo documental real; UNKNOWN no se convierte en
+                            // COMPLETA al abrir una fila migrada sin revisar.
+                            entryKind = when (invoice.documentKind) {
+                                InvoiceDocumentKind.TICKET -> ExpenseEntryKind.TICKET
+                                InvoiceDocumentKind.SIMPLIFICADA_CON_NIF -> ExpenseEntryKind.FACTURA_SIMPLIFICADA
+                                InvoiceDocumentKind.UNKNOWN -> ExpenseEntryKind.DESCONOCIDA
+                                InvoiceDocumentKind.COMPLETA -> ExpenseEntryKind.FACTURA_RECIBIDA
+                            },
                             vatDeductiblePct = invoice.vatDeductiblePct.toString(),
                             irpfDeductiblePct = invoice.irpfDeductiblePct.toString()
                         )
@@ -430,7 +435,7 @@ class EditInvoiceViewModel @Inject constructor(
     fun selectEntryKind(kind: ExpenseEntryKind, locale: Locale) {
         _form.update { current ->
             when (kind) {
-                ExpenseEntryKind.FACTURA_RECIBIDA -> {
+                ExpenseEntryKind.FACTURA_RECIBIDA, ExpenseEntryKind.FACTURA_SIMPLIFICADA -> {
                     current.copy(
                         entryKind = kind,
                         vatEnabled = true,
@@ -451,6 +456,21 @@ class EditInvoiceViewModel @Inject constructor(
                         ivaPercent = "",
                         vatTreatment = TaxTreatment.UNKNOWN.name,
                         vatDeductible = VatDeductible.NO.name,
+                        taxes = emptyList(),
+                        withheldAmountRead = null,
+                        withheldRateRead = null,
+                        baseImponible = "",
+                        cuotaIva = "",
+                        manualAmountAdjusted = false
+                    )
+                }
+                ExpenseEntryKind.DESCONOCIDA -> {
+                    current.copy(
+                        entryKind = kind,
+                        vatEnabled = true,
+                        ivaPercent = "",
+                        vatTreatment = TaxTreatment.UNKNOWN.name,
+                        vatDeductible = VatDeductible.UNKNOWN.name,
                         taxes = emptyList(),
                         withheldAmountRead = null,
                         withheldRateRead = null,
@@ -789,6 +809,8 @@ class EditInvoiceViewModel @Inject constructor(
                 val storesBase: Boolean = totalChanged || !(form.taxes.isEmpty() && original != null && form.baseImponible.isBlank())
                 val resolvedDocumentKind = when (form.entryKind) {
                     ExpenseEntryKind.TICKET -> InvoiceDocumentKind.TICKET
+                    ExpenseEntryKind.FACTURA_SIMPLIFICADA -> InvoiceDocumentKind.SIMPLIFICADA_CON_NIF
+                    ExpenseEntryKind.DESCONOCIDA -> InvoiceDocumentKind.UNKNOWN
                     ExpenseEntryKind.FACTURA_RECIBIDA -> InvoiceDocumentKind.COMPLETA
                 }
                 val invoice = Invoice(
@@ -846,8 +868,12 @@ class EditInvoiceViewModel @Inject constructor(
                     withholdingState = runCatching { WithholdingState.valueOf(form.withholdingState) }.getOrDefault(WithholdingState.UNKNOWN),
                     vatDeductible = resolvedDocumentKind.let { kind ->
                         val declared = effectiveDeductible(form.activityScope, form.vatTreatment, form.vatDeductible)
+                        // Sin NIF del destinatario o con justificante desconocido el IVA no se
+                        // deduce, aunque el usuario hubiera marcado «Sí». Se preserva UNKNOWN
+                        // cuando el problema es solo la clasificación de actividad/tratamiento.
                         if (kind == InvoiceDocumentKind.TICKET ||
-                            (form.nifReceptor.isBlank() && kind != InvoiceDocumentKind.COMPLETA)
+                            kind == InvoiceDocumentKind.UNKNOWN ||
+                            form.nifReceptor.isBlank()
                         ) VatDeductible.NO else declared
                     },
                     documentKind = resolvedDocumentKind,

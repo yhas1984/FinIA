@@ -144,7 +144,8 @@ fun EditIncomeScreen(
                 ManualTextField(
                     form.monto, viewModel::updateMonto,
                     when {
-                        uiState.isAutonomo && form.amountIsBase -> "Base imponible (sin IVA)"
+                        uiState.isAutonomo && (form.amountIsBase || (form.taxes.isNotEmpty() && form.activityScope == FiscalActivity.BUSINESS.name)) ->
+                            "Base imponible (sin IVA)"
                         uiState.isAutonomo -> "Importe cobrado (revisar base)"
                         else -> stringResource(R.string.amount)
                     },
@@ -159,9 +160,7 @@ fun EditIncomeScreen(
                     Text("${form.moneda} · Cambiar")
                 }
             }
-            val legacyVat = LocalizedNumbers.parse(form.ivaPercent, locale) ?: 0.0
-            val legacyIrpf = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
-            if (uiState.isAutonomo && form.id != 0L && form.taxBase.isBlank() && legacyVat + legacyIrpf > 0.0) {
+            if (uiState.isAutonomo && uiState.needsBaseReview) {
                 Text(
                     "Ingreso antiguo sin base fiscal declarada: revisa la base. El libro lo excluye del 303/130 hasta que lo confirmes.",
                     style = MaterialTheme.typography.bodySmall,
@@ -455,7 +454,7 @@ fun EditIncomeScreen(
                     ManualField.VAT, uiState.fieldErrors, uiState.validationAttempt, true)
                 if (form.taxes.none { it.effect == com.gastos.domain.model.TaxEffect.WITHHOLDING }) ManualTextField(form.irpfPercent, viewModel::updateIrpfPercent, stringResource(R.string.irpf_percent),
                     ManualField.WITHHOLDING, uiState.fieldErrors, uiState.validationAttempt, true)
-                if (form.taxes.isNotEmpty()) ManualTextField(form.taxBase, viewModel::updateTaxBase, stringResource(com.gastos.common.R.string.taxes_base), ManualField.BASE, uiState.fieldErrors, uiState.validationAttempt, true)
+                if (form.taxes.isNotEmpty() || uiState.needsBaseReview) ManualTextField(form.taxBase, viewModel::updateTaxBase, stringResource(com.gastos.common.R.string.taxes_base), ManualField.BASE, uiState.fieldErrors, uiState.validationAttempt, true)
                 ManualErrorTarget(ManualField.TAX_BREAKDOWN, uiState.fieldErrors, uiState.validationAttempt) { target, error ->
                     Column(target) {
                         com.gastos.common.TaxBreakdownEditor(form.taxes, form.moneda, locale, viewModel::updateTaxes, { viewModel.addTax(locale) }, showDisclosure = false)

@@ -2,6 +2,7 @@ package com.gastos.local.database
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.gastos.domain.model.DocumentEvidenceCodec
 
 /**
  * 20→21: justificante y afectación del gasto; base fiscal revisable en ingresos.
@@ -25,5 +26,18 @@ val MIGRATION_20_21: Migration = object : Migration(20, 21) {
             WHERE (ivaPercent IS NOT NULL AND ivaPercent > 0) OR irpfPercent > 0
             """.trimIndent()
         )
+        // El SQL anterior no puede leer el JSON de evidencia. Se desmarcan los ingresos que ya
+        // tenían una base fiscal declarada: el usuario no tiene que revisar lo que ya era correcto.
+        val withBase = mutableListOf<Long>()
+        db.query("SELECT id, evidenceJson FROM incomes WHERE needsBaseReview = 1").use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val evidence = DocumentEvidenceCodec.decode(cursor.getString(1))
+                if (evidence?.document?.taxBase != null) withBase += id
+            }
+        }
+        withBase.chunked(900).forEach { ids ->
+            db.execSQL("UPDATE incomes SET needsBaseReview = 0 WHERE id IN (${ids.joinToString(",")})")
+        }
     }
 }

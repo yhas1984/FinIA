@@ -2,6 +2,7 @@ package com.gastos.feature.incomes
 
 import android.content.Context
 import com.gastos.common.SaveState
+import com.gastos.common.TaxFormRow
 import com.gastos.domain.model.*
 import com.gastos.repository.IncomeRepository
 import com.gastos.feature.backup.SheetsSyncManager
@@ -35,10 +36,14 @@ class EditIncomeSaveRegressionTest {
         val vm = EditIncomeViewModel(context, repo, sync)
         vm.loadIncome(1, es); advanceUntilIdle()
         assertEquals("", vm.form.value.ivaPercent)
-        vm.updateMonto("120"); vm.saveIncome(es); advanceUntilIdle()
+        vm.updateActivityScope(FiscalActivity.BUSINESS)
+        vm.updateMonto("100")
+        vm.updateTaxes(listOf(TaxFormRow(name = "GST", rate = "5", base = "100", amount = "99")))
+        vm.saveIncome(es); advanceUntilIdle()
         assertTrue(vm.uiState.value.saveState is SaveState.Error)
         coVerify(exactly = 0) { repo.updateIncome(any()) }
-        vm.updateMonto("112"); vm.updateConcepto("Edited"); vm.saveIncome(es); advanceUntilIdle()
+        vm.updateTaxes(taxes.map { TaxFormRow.from(it, es) })
+        vm.updateConcepto("Edited"); vm.saveIncome(es); advanceUntilIdle()
         assertEquals(SaveState.Success, vm.uiState.value.saveState)
         coVerify { repo.updateIncome(match { it.taxes == taxes && it.ivaPercent == null && it.evidence!!.document.vatAmount == 12.0 }) }
     }
@@ -143,5 +148,87 @@ class EditIncomeFiscalBaseTest {
         assertEquals(java.math.BigDecimal("1000.00"), result.v130.income01)
         assertEquals(java.math.BigDecimal("150.00"), result.v130.withholdings06)
         assertEquals(java.math.BigDecimal("50.00"), result.v130.result07)
+    }
+
+    private fun legacyPendingIncome() = Income(
+        id = 1, fecha = 1, concepto = "Ingreso antiguo", monto = 121.0, ivaPercent = 21.0,
+        activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+        withholdingState = WithholdingState.KNOWN, needsBaseReview = true
+    )
+
+    @Test fun `pending legacy income keeps review until base is confirmed and then stores it`() = runTest(dispatcher) {
+        val original = legacyPendingIncome()
+        coEvery { repo.getIncomeById(1) } returns original
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.loadIncome(1, es); advanceUntilIdle()
+        assertTrue(vm.uiState.value.needsBaseReview)
+        assertEquals("121", vm.form.value.monto)
+
+        vm.updateConcepto("Revisado"); vm.saveIncome(es); advanceUntilIdle()
+        assertEquals(SaveState.Success, vm.uiState.value.saveState)
+
+        val reopened = EditIncomeViewModel(context, repo, sync)
+        reopened.loadIncome(1, es); advanceUntilIdle()
+        assertTrue(reopened.uiState.value.needsBaseReview)
+        reopened.updateTaxBase("100"); reopened.saveIncome(es); advanceUntilIdle()
+        assertEquals(SaveState.Success, reopened.uiState.value.saveState)
+
+        val updated = mutableListOf<Income>()
+        coVerify(exactly = 2) { repo.updateIncome(capture(updated)) }
+        assertTrue(updated[0].needsBaseReview)
+        assertNull(updated[0].evidence?.document?.taxBase)
+        assertFalse(updated[1].needsBaseReview)
+        assertEquals(100.0, updated[1].evidence!!.document.taxBase!!, 0.001)
+        assertEquals(121.0, updated[1].monto, 0.001)
+        assertFalse(reopened.uiState.value.needsBaseReview)
+    }
+
+    @Test fun `tax breakdown confirms the base and clears review`() = runTest(dispatcher) {
+        coEvery { repo.getIncomeById(1) } returns legacyPendingIncome()
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.loadIncome(1, es); advanceUntilIdle()
+        vm.updateTaxes(listOf(TaxFormRow(name = "IVA", rate = "21", base = "100", amount = "21", effect = TaxEffect.CHARGE)))
+        vm.saveIncome(es); advanceUntilIdle()
+        assertEquals(SaveState.Success, vm.uiState.value.saveState)
+        val saved = slot<Income>()
+        coVerify { repo.updateIncome(capture(saved)) }
+        assertFalse(saved.captured.needsBaseReview)
+        assertEquals(100.0, saved.captured.evidence!!.document.taxBase!!, 0.001)
+    }
+
+    @Test fun `business income with tax breakdown treats the main amount as base and computes the total`() = runTest(dispatcher) {
+        coEvery { repo.insertIncome(any()) } returns 9L
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.updateConcepto("Cliente con IVA")
+        vm.updateActivityScope(FiscalActivity.BUSINESS)
+        vm.updateMonto("1000")
+        vm.updateTaxes(listOf(TaxFormRow(name = "IVA", rate = "21", base = "1000", amount = "210", effect = TaxEffect.CHARGE)))
+        vm.saveIncome(es); advanceUntilIdle()
+        assertEquals(SaveState.Success, vm.uiState.value.saveState)
+        val saved = slot<Income>()
+        coVerify { repo.insertIncome(capture(saved)) }
+        assertEquals(1_210.0, saved.captured.monto, 0.001)
+        assertEquals(1_000.0, saved.captured.evidence!!.document.taxBase!!, 0.001)
+    }
+
+    @Test fun `unknown fiscal classifications survive a round trip through the editor`() = runTest(dispatcher) {
+        val original = legacyPendingIncome().copy(
+            activityScope = FiscalActivity.UNKNOWN,
+            vatTreatment = TaxTreatment.UNKNOWN,
+            withholdingState = WithholdingState.UNKNOWN
+        )
+        coEvery { repo.getIncomeById(1) } returns original
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.loadIncome(1, es); advanceUntilIdle()
+        assertEquals(FiscalActivity.UNKNOWN.name, vm.form.value.activityScope)
+        assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
+        assertEquals(WithholdingState.UNKNOWN.name, vm.form.value.withholdingState)
+        vm.saveIncome(es); advanceUntilIdle()
+        val saved = slot<Income>()
+        coVerify { repo.updateIncome(capture(saved)) }
+        assertEquals(FiscalActivity.UNKNOWN, saved.captured.activityScope)
+        assertEquals(TaxTreatment.UNKNOWN, saved.captured.vatTreatment)
+        assertEquals(WithholdingState.UNKNOWN, saved.captured.withholdingState)
+        assertTrue(saved.captured.needsBaseReview)
     }
 }

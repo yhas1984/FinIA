@@ -39,6 +39,8 @@ data class EditIncomeUiState(
     val availableCategories: List<String> = TransactionCategories.defaultIncomeCategories,
     val availableSubcategories: List<String> = emptyList(),
     val isAutonomo: Boolean = true,
+    /** Ingreso antiguo con IVA/IRPF y sin base declarada: hay que confirmar la base. */
+    val needsBaseReview: Boolean = false,
     val error: String? = null
 ) {
     val isSaving: Boolean get() = saveState == SaveState.Saving
@@ -242,6 +244,7 @@ class EditIncomeViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             income = income,
+                            needsBaseReview = income.needsBaseReview,
                             defaultsReady = true,
                             availableSubcategories = TransactionCategories.availableSubcategories(
                                 defaults = TransactionCategories.suggestedSubcategories(income.categoria, isIncome = true),
@@ -442,19 +445,30 @@ class EditIncomeViewModel @Inject constructor(
                 return@launch
             }
             val parsedTaxes: List<DocumentTax>? = TaxFormRow.parseAll(form.taxes, locale, form.moneda)
-            // En autónomo nuevo (o editado con base ya declarada) el campo principal es la base
-            // sin IVA; el cobrado se calcula. Un ingreso antiguo sin base conserva su semántica y
-            // queda marcado para revisión: no se adivina si «monto» era base o cobrado.
-            val baseSemantics = _uiState.value.isAutonomo && form.taxes.isEmpty() &&
-                !clearStaleFiscalInParticular && (form.amountIsBase || originalIncome == null)
+            // En autónomo nuevo, con base ya declarada o con desglose de impuestos el campo
+            // principal es la base sin IVA; el cobrado se calcula. Un ingreso antiguo sin base y
+            // sin clasificar conserva su semántica y queda marcado: no se adivina si «monto» era
+            // base o cobrado.
+            val businessScope = runCatching { FiscalActivity.valueOf(form.activityScope) }
+                .getOrDefault(FiscalActivity.UNKNOWN) == FiscalActivity.BUSINESS
+            val baseSemantics = _uiState.value.isAutonomo && !clearStaleFiscalInParticular &&
+                (form.amountIsBase || originalIncome == null ||
+                    (form.taxes.isNotEmpty() && businessScope && !_uiState.value.needsBaseReview))
             fun round2(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
             val fiscalBase = if (baseSemantics) primaryAmount else null
             val computedVat = if (fiscalBase != null) round2(fiscalBase * ((iva ?: 0.0) / 100.0)) else null
-            val computedWithholding = if (fiscalBase != null) round2(fiscalBase * ((irpf ?: 0.0) / 100.0)) else null
-            val monto = if (fiscalBase != null) {
-                round2(fiscalBase + (computedVat ?: 0.0) - (computedWithholding ?: 0.0))
-            } else primaryAmount
-            val base: Double? = LocalizedNumbers.parse(form.taxBase, locale) ?: fiscalBase
+            val computedWithholding = if (fiscalBase != null) round2(fiscalBase * (irpf / 100.0)) else null
+            val breakdownCharges = parsedTaxes?.takeIf { it.isNotEmpty() }?.let { DocumentTaxes.total(it, TaxEffect.CHARGE) }
+            val breakdownWithholding = parsedTaxes?.takeIf { it.isNotEmpty() }
+                ?.let { DocumentTaxes.total(it, TaxEffect.WITHHOLDING) } ?: 0.0
+            val monto = when {
+                fiscalBase != null && breakdownCharges != null ->
+                    round2(fiscalBase + breakdownCharges - breakdownWithholding)
+                fiscalBase != null -> round2(fiscalBase + (computedVat ?: 0.0) - (computedWithholding ?: 0.0))
+                else -> primaryAmount
+            }
+            val parsedTaxBase: Double? = LocalizedNumbers.parse(form.taxBase, locale)
+            val base: Double? = parsedTaxBase ?: fiscalBase
             val withholding: Double? = when {
                 computedWithholding != null -> computedWithholding
                 irpf == originalIncome?.irpfPercent -> originalIncome?.evidence?.document?.withholdingAmount
@@ -507,7 +521,7 @@ class EditIncomeViewModel @Inject constructor(
                             gross = if (form.manualAmountAdjusted) original?.evidence?.document?.gross else devengado, net = if (form.manualAmountAdjusted) original?.evidence?.document?.net else neto,
                             taxes = parsedTaxes, taxesComplete = if (parsedTaxes.isNotEmpty()) true else null,
                             taxBase = if (clearStaleFiscalInParticular) null
-                                else (taxTotals?.base ?: fiscalBase ?: original?.evidence?.document?.taxBase),
+                                else (taxTotals?.base ?: fiscalBase ?: parsedTaxBase ?: original?.evidence?.document?.taxBase),
                             vatAmount = if (clearStaleFiscalInParticular) null
                                 else (taxTotals?.charges ?: computedVat ?: original?.evidence?.document?.vatAmount),
                             withholdingAmount = when {
@@ -547,6 +561,8 @@ class EditIncomeViewModel @Inject constructor(
                     needsBaseReview = when {
                         original == null -> false
                         baseSemantics -> false
+                        taxTotals?.base != null -> false
+                        parsedTaxBase != null -> false
                         else -> original.needsBaseReview
                     },
                     imagenUri = original?.imagenUri,
@@ -563,7 +579,7 @@ class EditIncomeViewModel @Inject constructor(
                 }
                 originalIncome = saved
                 _form.update { it.copy(id = saved.id) }
-                _uiState.update { it.copy(saveState = SaveState.Success) }
+                _uiState.update { it.copy(saveState = SaveState.Success, needsBaseReview = saved.needsBaseReview) }
                 // Startup reconciliation recovers a commit interrupted before enqueue.
                 try {
                     sheetsSyncManager.upsertIncome(saved)

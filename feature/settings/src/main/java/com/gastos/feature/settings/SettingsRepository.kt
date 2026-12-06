@@ -194,10 +194,10 @@ class SettingsRepository @Inject constructor(
     }
 
     /** Aviso único tras actualizar: se marca la primera vez que se muestra. */
-    suspend fun fiscalSetupNoticeSeen(): Boolean =
+    override suspend fun fiscalSetupNoticeSeen(): Boolean =
         context.dataStore.data.first()[Keys.FISCAL_SETUP_NOTICE_SEEN] ?: false
 
-    suspend fun markFiscalSetupNoticeSeen() {
+    override suspend fun markFiscalSetupNoticeSeen() {
         context.dataStore.edit { it[Keys.FISCAL_SETUP_NOTICE_SEEN] = true }
     }
 
