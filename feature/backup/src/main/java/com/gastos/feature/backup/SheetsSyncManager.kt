@@ -161,19 +161,30 @@ class SheetsSyncManager @Inject constructor(
                 RemoteSyncTarget.INCOME_SHEETS -> it.sheetKey() !in incomeByUuid
                 else -> false
             } }.mapNotNull { it.sheetKey() }.toSet()
+        val fiscalFingerprint = summaryFingerprint(data)
+        val needsFiscalRefresh = sheetsLinkStore.fiscalSummaryFingerprint(key, book) != fiscalFingerprint
+        val batches = (dirty + deletions).distinct().chunked(SHEETS_DOCUMENT_BATCH_SIZE)
         try {
             val version = sheetsExportService.schemaVersion(account, book)
             check(version == null || version <= SheetsSchema.SCHEMA_VERSION) { "SHEETS_NEWER_SCHEMA" }
             if (version != SheetsSchema.SCHEMA_VERSION) sheetsExportService.exportToSheets(account, data.invoices, data.incomes, data.products, book)
-            (dirty + deletions).distinct().chunked(SHEETS_DOCUMENT_BATCH_SIZE).forEach { batch ->
+            batches.forEach { batch ->
                 val changed = batch.toSet()
                 val expenses = data.invoices.filter { it.sheetKey() in changed }
                 val nativeIncomes = data.incomes.filter { it.sheetKey() in changed }
                 val parentIds = expenses.map { it.id }.toSet()
                 sheetsExportService.syncDocuments(account, book, expenses, nativeIncomes,
-                    data.products.filter { it.invoiceId in parentIds }, deletions.intersect(changed))
+                    data.products.filter { it.invoiceId in parentIds }, deletions.intersect(changed),
+                    summaryInvoices = data.invoices, summaryIncomes = data.incomes)
                 sheetsLinkStore.recordFingerprints(key, book, batch.associate { it.fingerprintKey to acknowledgements[it] })
                 items.filter { it.sheetKey() in changed }.forEach { remoteSyncOutboxRepository.delete(it) }
+            }
+            if (batches.isEmpty() && needsFiscalRefresh) {
+                sheetsExportService.syncDocuments(account, book, emptyList(), emptyList(), emptyList(), emptySet(),
+                    summaryInvoices = data.invoices, summaryIncomes = data.incomes)
+            }
+            if (batches.isNotEmpty() || needsFiscalRefresh) {
+                sheetsLinkStore.recordFiscalSummaryFingerprint(key, book, fiscalFingerprint)
             }
             // Old queued upserts may be identical to their confirmed remote version.
             items.filter { it.sheetKey() !in dirty && it.sheetKey() !in deletions }.forEach { remoteSyncOutboxRepository.delete(it) }
@@ -191,7 +202,9 @@ class SheetsSyncManager @Inject constructor(
         }
     }
 
-    private companion object { const val SHEETS_DOCUMENT_BATCH_SIZE = 50 }
+    private companion object {
+        const val SHEETS_DOCUMENT_BATCH_SIZE = 50
+    }
 
     internal suspend fun process(original: RemoteSyncOutboxEntity): Boolean = operationCoordinator.syncMutex.withLock {
         processUnlocked(original)
@@ -236,9 +249,11 @@ class SheetsSyncManager @Inject constructor(
             }
         }
         if (!remoteSyncOutboxRepository.isCurrent(item)) return true
+        val all = snapshots.financialSnapshot()
         sheetsExportService.syncDocument(account, book, if (item.action == RemoteSyncAction.DELETE) emptyList() else listOfNotNull(invoice),
             if (item.action == RemoteSyncAction.DELETE) emptyList() else listOfNotNull(income), if (item.action == RemoteSyncAction.DELETE) emptyList() else products,
-            deletion = item.sheetKey().takeIf { item.action == RemoteSyncAction.DELETE })
+            deletion = item.sheetKey().takeIf { item.action == RemoteSyncAction.DELETE },
+            summaryInvoices = all.invoices, summaryIncomes = all.incomes)
         sheetsLinkStore.recordFingerprint(accountKey(account), book, requireNotNull(item.sheetKey()).fingerprintKey, fingerprint)
         return true
     }
@@ -246,7 +261,20 @@ class SheetsSyncManager @Inject constructor(
     private fun fingerprint(invoice: Invoice?, income: Income?, products: List<Product>): String {
         val text = invoice.toString() + income.toString() + products.sortedBy { it.id }.toString() +
             currencyPreference.defaultCurrency.value + exchangeRateProvider.rates.value.toSortedMap().toString() +
-            exchangeRateProvider.lastUpdated.value + SheetsSchema.SCHEMA_VERSION + ":" + SheetsSchema.RENDER_REVISION
+            exchangeRateProvider.lastUpdated.value + sheetsExportService.fiscalProfileValue() +
+            SheetsSchema.SCHEMA_VERSION + ":" + SheetsSchema.RENDER_REVISION
+        return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun summaryFingerprint(data: BackupDataset): String {
+        val calendar = java.util.Calendar.getInstance()
+        val years = buildSet {
+            add(calendar.get(java.util.Calendar.YEAR))
+            data.invoices.forEach { calendar.timeInMillis = it.fecha; add(calendar.get(java.util.Calendar.YEAR)) }
+            data.incomes.forEach { calendar.timeInMillis = it.fecha; add(calendar.get(java.util.Calendar.YEAR)) }
+        }
+        val text = sheetsExportService.fiscalStateFingerprint(years) + "|" + currencyPreference.defaultCurrency.value +
+            "|" + SheetsSchema.SCHEMA_VERSION + ":" + SheetsSchema.RENDER_REVISION
         return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 }

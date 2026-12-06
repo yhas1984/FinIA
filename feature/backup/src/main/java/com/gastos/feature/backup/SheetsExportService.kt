@@ -183,11 +183,27 @@ class SheetsExportService @Inject constructor(
         raw?.toIntOrNull()
     }
 
+    internal fun fiscalProfileValue(): String = fiscalProfile.fiscalProfile.value
+
+    internal fun fiscalStateFingerprint(years: Set<Int>): String {
+        val setup = fiscalProfile.fiscalSetup.value
+        val manual = years.sorted().flatMap { year ->
+            (1..4).map { quarter -> fiscalManualInputsStore.get(year, quarter).toString() }
+        }
+        val text = fiscalProfile.fiscalProfile.value + "|" + setup.toString() + "|" + manual.joinToString(",")
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
     internal suspend fun syncDocument(account: GoogleSignInAccount, id: String, invoices: List<Invoice>, incomes: List<Income>,
-        products: List<Product>, deletion: SheetsDocumentKey? = null) = syncDocuments(account, id, invoices, incomes, products, setOfNotNull(deletion))
+        products: List<Product>, deletion: SheetsDocumentKey? = null,
+        summaryInvoices: List<Invoice> = invoices, summaryIncomes: List<Income> = incomes) =
+        syncDocuments(account, id, invoices, incomes, products, setOfNotNull(deletion), summaryInvoices, summaryIncomes)
 
     internal suspend fun syncDocuments(account: GoogleSignInAccount, id: String, invoices: List<Invoice>, incomes: List<Income>,
-        products: List<Product>, deletions: Set<SheetsDocumentKey> = emptySet()) = operationCoordinator.mutex.withLock {
+        products: List<Product>, deletions: Set<SheetsDocumentKey> = emptySet(),
+        summaryInvoices: List<Invoice> = invoices, summaryIncomes: List<Income> = incomes) = operationCoordinator.mutex.withLock {
         withContext(Dispatchers.IO) {
             check(premiumStatus.isPremium.value) { "PREMIUM_REQUIRED" }
             check(sheetsLinkStore.getSpreadsheetId(account) == id && getLastSignedInAccount()?.let {
@@ -208,7 +224,8 @@ class SheetsExportService @Inject constructor(
             SheetsWorkbookEngine(sheets, id, conversion(locale), profile, previousProfile,
                 manualInputsFor = { year, quarter -> fiscalManualInputsStore.get(year, quarter) },
                 setup = fiscalProfile.fiscalSetup.value) { verifyWriter(drive, id) }
-                .write(invoices, incomes, products, deletions = deletions)
+                .write(invoices, incomes, products, deletions = deletions,
+                    summaryInvoices = summaryInvoices, summaryIncomes = summaryIncomes)
             // A profile switch changes fiscal headers and hides/shows Trimestres. Persist it only
             // after the financial batch committed, then refresh filters and appearance in place.
             if (profile != previousProfile) {

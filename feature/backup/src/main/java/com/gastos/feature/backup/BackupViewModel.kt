@@ -893,7 +893,7 @@ class BackupViewModel @Inject constructor(
                     (fiscalProfilePreference?.fiscalSetupNoticeSeen()?.not() ?: false)
                 _uiState.update {
                     it.copy(
-                        fiscalSummary = summary.copy(quarter = quarterSummary),
+                        fiscalSummary = summary.alignedWithQuarter(quarterSummary),
                         isFiscalLoading = false,
                         fiscalError = false,
                         fiscalYear = year,

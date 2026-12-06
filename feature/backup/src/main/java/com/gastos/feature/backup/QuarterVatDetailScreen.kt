@@ -105,7 +105,7 @@ fun QuarterVatDetailScreen(
                         Text("Reintentar")
                     }
                 }
-                summary.output.documents == 0 && summary.input.documents == 0 && summary.totalExcluded == 0 -> {
+                !summary.hasRegisteredDocuments -> {
                     summary.quarter?.let { quarter ->
                         QuarterSpanishCards(
                             quarter = quarter,
@@ -190,7 +190,11 @@ fun QuarterVatDetailScreen(
                         }
                     }
                     VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
-                    VatBlockCard(title = "Soportado", block = summary.input, currency = summary.currency)
+                    VatBlockCard(
+                        title = if (summary.alignedWith303) "Soportado deducible (303)" else "Soportado",
+                        block = summary.input,
+                        currency = summary.currency
+                    )
 
                     // Excluidos agrupados por motivo
                     if (summary.totalExcluded > 0) {

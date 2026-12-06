@@ -60,7 +60,9 @@ data class Fiscal303(
     val result71: BigDecimal,
     val boxes: Map<String, BigDecimal> = emptyMap(),
     val unclassifiedExpenses: Int = 0,
-    val unclassifiedIncomes: Int = 0
+    val unclassifiedIncomes: Int = 0,
+    val outputBlock: VatBlock = VatBlock(),
+    val inputBlock: VatBlock = VatBlock()
 )
 
 data class Fiscal130(
@@ -302,7 +304,9 @@ object SpanishFiscalEngine {
             result71 = result71,
             boxes = boxes,
             unclassifiedExpenses = unclassifiedExpenses,
-            unclassifiedIncomes = unclassifiedIncomes
+            unclassifiedIncomes = unclassifiedIncomes,
+            outputBlock = vat.output,
+            inputBlock = input
         )
     }
 

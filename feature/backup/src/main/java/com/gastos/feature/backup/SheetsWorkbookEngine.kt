@@ -24,7 +24,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         previousProfile == SheetsFiscalProfile.ES_AUTONOMO
 
     suspend fun write(invoices: List<Invoice>, incomes: List<Income>, products: List<Product>, full: Boolean = false,
-        initializeFilters: Boolean = false, deletions: Set<SheetsDocumentKey> = emptySet(), initializeWorkbook: Boolean = false) {
+        initializeFilters: Boolean = false, deletions: Set<SheetsDocumentKey> = emptySet(), initializeWorkbook: Boolean = false,
+        summaryInvoices: List<Invoice> = invoices, summaryIncomes: List<Income> = incomes) {
         val metadata: Spreadsheet = runInterruptible { sheets.spreadsheets().get(id).setIncludeGridData(false).execute() }
         val requests: MutableList<Request> = SheetsProfileTransition.requests(metadata, previousProfile, profile).toMutableList()
         val defaultSheetTitle = Regex("^(Hoja|Sheet)\\s*\\d+$", RegexOption.IGNORE_CASE)
@@ -210,8 +211,8 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         // genuinely new summary tab receives the default 0/0 selection.
         requests += summary(summaryId, expensePlan, incomePlan,
             metadata.sheets.none { it.properties.sheetId == summaryId }, metadata.properties?.locale)
-        trimestresPlan?.let { requests += writeTrimestres(it, invoices, incomes) }
-        notasPlan?.let { requests += writeNotas(it, invoices, incomes) }
+        trimestresPlan?.let { requests += writeTrimestres(it, summaryInvoices, summaryIncomes) }
+        notasPlan?.let { requests += writeNotas(it, summaryInvoices, summaryIncomes) }
         val commitToken = java.util.UUID.randomUUID().toString()
         val commitKey = "finaiFinancialCommit"
         val commitRequest: Request = if (metadata.developerMetadata.orEmpty().any { it.metadataKey == commitKey }) {

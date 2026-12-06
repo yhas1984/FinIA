@@ -488,6 +488,104 @@ class SheetsWorkbookEngineTest {
         SheetsWorkbookEngine(api,"book",conversion).write(emptyList(),emptyList(),emptyList())
         assertEquals(1,batches.size)
     }
+
+    @Test fun `incremental expense batch keeps full income and prior expenses in Trimestres and Notas`() = runTest {
+        val madrid = java.util.TimeZone.getTimeZone("Europe/Madrid")
+        val q4Date = java.util.Calendar.getInstance(madrid).apply { clear(); set(2026, 11, 6, 12, 0, 0) }.timeInMillis
+        val income = Income(
+            id = 1, documentUuid = "uuid-inc-1", fecha = q4Date, concepto = "Consultoria_E2E",
+            monto = 1_060.0, moneda = "EUR", irpfPercent = 15.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            taxes = listOf(
+                DocumentTax("IVA", 21.0, 1_000.0, 210.0, TaxTreatment.TAXABLE, TaxEffect.CHARGE),
+                DocumentTax("IRPF", 15.0, 1_000.0, 150.0, TaxTreatment.TAXABLE, TaxEffect.WITHHOLDING)
+            ),
+            evidence = DocumentEvidence(ScannedDocument(taxBase = 1_000.0, vatAmount = 210.0))
+        )
+        val repsol = Invoice(
+            id = 2, documentUuid = "uuid-exp-1", numeroFactura = "F-2026-001", fecha = q4Date,
+            proveedor = "Repsol_E2E", tipo = InvoiceType.GASTO, moneda = "EUR",
+            total = 121.0, baseImponible = 100.0, cuotaIva = 21.0, ivaPercent = 21.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            vatDeductible = VatDeductible.YES, vatDeductiblePct = 50,
+            documentKind = InvoiceDocumentKind.COMPLETA
+        )
+        val cafe = Invoice(
+            id = 3, documentUuid = "uuid-exp-2", fecha = q4Date,
+            proveedor = "Cafe_Ticket_E2E", tipo = InvoiceType.GASTO, moneda = "EUR",
+            total = 24.2, baseImponible = 20.0, cuotaIva = 4.2, ivaPercent = 21.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            vatDeductible = VatDeductible.NO,
+            documentKind = InvoiceDocumentKind.TICKET
+        )
+        val setup = SpanishFiscalSetup(
+            country = "ES", territory = FiscalTerritory.COMUN, indirectTerritory = FiscalTerritory.COMUN,
+            contributorType = FiscalContributorType.AUTONOMO_PF, activity = FiscalActivityType.PROFESIONAL,
+            irpfRegime = IrpfRegime.ED_SIMPLIFICADA, vatRegime = VatRegime.GENERAL, year = 2026, confirmedAt = 1L
+        )
+        val sheets = listOf(
+            descriptor.recibidasTitle to SheetMetadata.EXPENSES,
+            descriptor.ingresosTitle to SheetMetadata.INCOMES,
+            descriptor.productosTitle to SheetMetadata.PRODUCTS,
+            "Impuestos" to SheetMetadata.TAXES,
+            "Trimestres" to SheetMetadata.TRIMESTRES,
+            "Notas" to SheetMetadata.NOTAS,
+            descriptor.resumenTitle to SheetMetadata.SUMMARY,
+            "Análisis personal" to SheetMetadata.PERSONAL
+        ).mapIndexed { index, (title, key) ->
+            Sheet().setProperties(SheetProperties().setSheetId(index).setTitle(title)
+                .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(36)))
+                .setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY)
+                    .setMetadataValue(key).setVisibility("DOCUMENT")))
+        }
+        every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns Spreadsheet().setSheets(sheets)
+        every {
+            api.spreadsheets().values().batchGet("book").setRanges(any()).setValueRenderOption("UNFORMATTED_VALUE")
+                .setDateTimeRenderOption("SERIAL_NUMBER").execute()
+        } returns BatchGetValuesResponse().setValueRanges(List(6) { ValueRange().setValues(emptyList()) })
+        every { api.spreadsheets().batchUpdate("book", capture(batches)).execute() } returns BatchUpdateSpreadsheetResponse()
+
+        // Sync 2 incremental: solo vienen Repsol + Cafe en dirty y incomes=[], pero summary tiene todo el libro.
+        val state = FakeSheetState(emptyMap())
+        val allInvoices = listOf(repsol, cafe)
+        val allIncomes = listOf(income)
+        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO, setup = setup)
+            .write(
+                invoices = allInvoices, incomes = emptyList(), products = emptyList(),
+                summaryInvoices = allInvoices, summaryIncomes = allIncomes
+            )
+        batches.forEach { state.apply(it) }
+
+        val trimestresRows = state.values(4)
+        fun trimValue(block: String, concept: String): Any? =
+            trimestresRows.firstOrNull { it.getOrNull(0) == block && it.getOrNull(1) == concept }?.getOrNull(2)
+        val expected = SpanishFiscalEngine.calculate(2026, 4, allInvoices, allIncomes, setup = setup)
+        assertEquals(210.0, trimValue("303", "IVA devengado (27)"))
+        assertEquals(10.5, trimValue("303", "IVA deducible (45)"))
+        assertEquals(199.5, trimValue("303", "Resultado del régimen general (46)"))
+        assertEquals(1000.0, trimValue("130", "01 Ingresos de actividad"))
+        assertEquals(expected.v130.expenses02.toDouble(), trimValue("130", "02 Gastos deducibles"))
+        assertEquals(150.0, trimValue("130", "06 Retenciones"))
+        assertTrue(state.values(5).any { it.getOrNull(0) == "Periodo" && it.getOrNull(1) == "T4 2026 · año 2026" })
+
+        // Sync 3: borrado incremental de Repsol manteniendo Consultoria + Cafe en el libro.
+        batches.clear()
+        val afterDelete = FakeSheetState(emptyMap())
+        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO, setup = setup)
+            .write(
+                invoices = emptyList(), incomes = emptyList(), products = emptyList(),
+                deletions = setOf(SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS, repsol.documentUuid)),
+                summaryInvoices = listOf(cafe), summaryIncomes = allIncomes
+            )
+        batches.forEach { afterDelete.apply(it) }
+        val trimAfterDelete = afterDelete.values(4)
+        fun trimAfter(block: String, concept: String): Any? =
+            trimAfterDelete.firstOrNull { it.getOrNull(0) == block && it.getOrNull(1) == concept }?.getOrNull(2)
+        assertEquals(210.0, trimAfter("303", "IVA devengado (27)"))
+        assertEquals(0.0, trimAfter("303", "IVA deducible (45)"))
+        assertEquals(210.0, trimAfter("303", "Resultado del régimen general (46)"))
+        assertEquals(1000.0, trimAfter("130", "01 Ingresos de actividad"))
+    }
 }
 
 private class FakeSheetState(headers: Map<Int, List<Any>>) {

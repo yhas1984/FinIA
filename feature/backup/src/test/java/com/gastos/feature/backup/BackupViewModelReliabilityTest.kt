@@ -156,7 +156,8 @@ class BackupViewModelReliabilityTest {
         setup: SpanishFiscalSetup,
         config: CountryFiscalConfig,
         userProfileMode: UserProfileMode? = UserProfileMode.AUTONOMO,
-        noticeSeen: Boolean = false
+        noticeSeen: Boolean = false,
+        dataset: BackupDataset = BackupDataset(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
     ): Pair<BackupViewModel, FiscalProfilePreference> {
         val context = mockk<Context>(relaxed = true)
         val prefs = mockk<CloudBackupPreferences>(relaxed = true) {
@@ -180,7 +181,7 @@ class BackupViewModelReliabilityTest {
             coEvery { getConfigByCountry(config.paisCodigo) } returns config
         }
         val snapshots = mockk<BackupDataRepository> {
-            coEvery { financialSnapshot() } returns BackupDataset(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+            coEvery { financialSnapshot() } returns dataset
         }
         val profilePref = mockk<UserProfileModePreference> {
             every { this@mockk.userProfileMode } returns MutableStateFlow(userProfileMode)
@@ -276,6 +277,68 @@ class BackupViewModelReliabilityTest {
                 assertEquals(java.math.BigDecimal("100.00"), quarter.v130.minoracion13)
                 assertFalse(quarter.v130.needsPreviousYearIncome)
             } finally { store.clear() }
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun `active 303 aligns headline summary with deductible 50 percent and excludes ticket while Canarias keeps raw VAT`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val es = CountryFiscalConfig("ES", "España", tipoPeriodo = TaxPeriodType.QUARTERLY)
+            val madrid = java.util.TimeZone.getTimeZone("Europe/Madrid")
+            val q4Date = java.util.Calendar.getInstance(madrid).apply { clear(); set(2026, 11, 6, 12, 0, 0) }.timeInMillis
+            val income = com.gastos.domain.model.Income(
+                id = 1, fecha = q4Date, concepto = "Consultoria_E2E", monto = 1_060.0, moneda = "EUR",
+                activityScope = com.gastos.domain.model.FiscalActivity.BUSINESS,
+                vatTreatment = com.gastos.domain.model.TaxTreatment.TAXABLE,
+                taxes = listOf(com.gastos.domain.model.DocumentTax("IVA", 21.0, 1_000.0, 210.0, com.gastos.domain.model.TaxTreatment.TAXABLE))
+            )
+            val repsol = com.gastos.domain.model.Invoice(
+                id = 2, fecha = q4Date, proveedor = "Repsol_E2E", tipo = com.gastos.domain.model.InvoiceType.GASTO,
+                moneda = "EUR", total = 121.0, baseImponible = 100.0, cuotaIva = 21.0, ivaPercent = 21.0,
+                activityScope = com.gastos.domain.model.FiscalActivity.BUSINESS,
+                vatTreatment = com.gastos.domain.model.TaxTreatment.TAXABLE,
+                vatDeductible = com.gastos.domain.model.VatDeductible.YES, vatDeductiblePct = 50,
+                documentKind = com.gastos.domain.model.InvoiceDocumentKind.COMPLETA
+            )
+            val cafe = com.gastos.domain.model.Invoice(
+                id = 3, fecha = q4Date, proveedor = "Cafe_Ticket_E2E", tipo = com.gastos.domain.model.InvoiceType.GASTO,
+                moneda = "EUR", total = 24.2, baseImponible = 20.0, cuotaIva = 4.2, ivaPercent = 21.0,
+                activityScope = com.gastos.domain.model.FiscalActivity.BUSINESS,
+                vatTreatment = com.gastos.domain.model.TaxTreatment.TAXABLE,
+                vatDeductible = com.gastos.domain.model.VatDeductible.NO,
+                documentKind = com.gastos.domain.model.InvoiceDocumentKind.TICKET
+            )
+            val dataset = BackupDataset(listOf(repsol, cafe), emptyList(), listOf(income), emptyList(), emptyList())
+            val comunSetup = SpanishFiscalSetup(
+                country = "ES", territory = FiscalTerritory.COMUN, indirectTerritory = FiscalTerritory.COMUN,
+                contributorType = FiscalContributorType.AUTONOMO_PF, activity = FiscalActivityType.PROFESIONAL,
+                irpfRegime = IrpfRegime.ED_SIMPLIFICADA, vatRegime = VatRegime.GENERAL, year = 2026, confirmedAt = 1L
+            )
+            val (comunModel, _) = buildFiscalBackupModel(comunSetup, es, dataset = dataset)
+            val comunStore = androidx.lifecycle.ViewModelStore().apply { put("vm", comunModel) }
+            try {
+                comunModel.setFiscalPeriod(2026, 12)
+                advanceUntilIdle()
+                val summary = comunModel.uiState.value.fiscalSummary!!
+                assertTrue(summary.alignedWith303)
+                assertEquals(java.math.BigDecimal("210.00"), summary.output.quota)
+                assertEquals(java.math.BigDecimal("10.50"), summary.input.quota)
+                assertEquals(java.math.BigDecimal("199.50"), summary.result)
+                assertEquals(summary.quarter!!.v303.result71, summary.result)
+            } finally { comunStore.clear() }
+
+            val canariasSetup = comunSetup.copy(territory = FiscalTerritory.CANARIAS, indirectTerritory = FiscalTerritory.CANARIAS)
+            val (canariasModel, _) = buildFiscalBackupModel(canariasSetup, es, dataset = dataset)
+            val canariasStore = androidx.lifecycle.ViewModelStore().apply { put("vm", canariasModel) }
+            try {
+                canariasModel.setFiscalPeriod(2026, 12)
+                advanceUntilIdle()
+                val summary = canariasModel.uiState.value.fiscalSummary!!
+                assertFalse(summary.alignedWith303)
+                assertEquals(java.math.BigDecimal("210.00"), summary.output.quota)
+                assertEquals(java.math.BigDecimal("25.20"), summary.input.quota)
+                assertEquals(java.math.BigDecimal("184.80"), summary.result)
+            } finally { canariasStore.clear() }
         } finally { Dispatchers.resetMain() }
     }
 }

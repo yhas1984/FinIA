@@ -195,7 +195,9 @@ data class FiscalSummary(
     val excludedExpenseMissingVat: Int = 0,
     val outputExemptBase: BigDecimal = ZERO_MONEY,
     val outputOutOfScopeBase: BigDecimal = ZERO_MONEY,
-    val quarter: QuarterFiscalSummary? = null
+    val quarter: QuarterFiscalSummary? = null,
+    val hasRegisteredDocuments: Boolean = output.documents > 0 || input.documents > 0 || excluded.isNotEmpty(),
+    val alignedWith303: Boolean = false
 ) {
     /** Tres estados: a ingresar, a compensar/devolver o exactamente cero. */
     val resultKind: VatResultKind get() = when (result.signum()) {
@@ -205,6 +207,26 @@ data class FiscalSummary(
     }
     val isPayable: Boolean get() = resultKind == VatResultKind.PAYABLE
     val totalExcluded: Int get() = excluded.values.sum()
+}
+
+/**
+ * Cuando el régimen español 303 está activo para el mismo periodo, alinea los totales visibles
+ * con el devengado (27), soportado deducible (45) y resultado final (71) para no contradecir
+ * el bloque 303 en la cabecera ni en Inicio.
+ */
+internal fun FiscalSummary.alignedWithQuarter(quarter: QuarterFiscalSummary?): FiscalSummary {
+    if (quarter == null || !quarter.supports303 || period != quarter.period) {
+        return copy(quarter = quarter)
+    }
+    val registered = output.documents > 0 || input.documents > 0 || totalExcluded > 0
+    return copy(
+        output = quarter.v303.outputBlock,
+        input = quarter.v303.inputBlock,
+        result = quarter.v303.result71,
+        quarter = quarter,
+        hasRegisteredDocuments = registered,
+        alignedWith303 = true
+    )
 }
 
 enum class VatResultKind { PAYABLE, REFUNDABLE, ZERO }

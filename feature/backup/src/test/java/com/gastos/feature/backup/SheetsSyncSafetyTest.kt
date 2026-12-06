@@ -20,13 +20,16 @@ class SheetsSyncSafetyTest {
         coEvery { f.snapshots.financialSnapshot() } answers { data }
         coEvery { f.outbox.pending() } returns emptyList()
         val acknowledged = mutableMapOf<String,String?>()
+        var summaryFp: String? = null
         every { f.links.fingerprint(any(),any(),any()) } answers { acknowledged[thirdArg()] }
         every { f.links.recordFingerprint(any(),any(),any(),any()) } answers { acknowledged[thirdArg()] = arg(3) }
+        every { f.links.fiscalSummaryFingerprint(any(),any()) } answers { summaryFp }
+        every { f.links.recordFiscalSummaryFingerprint(any(),any(),any()) } answers { summaryFp = thirdArg() }
         f.manager.syncChanges()
         assertEquals(setOf("EXPENSE:${expense.documentUuid}","INCOME:${expense.documentUuid}"),acknowledged.keys)
         data = data.copy(invoices=listOf(expense.copy(total=3.0)))
         f.manager.syncChanges()
-        coVerify(exactly=1) { f.export.syncDocuments(f.account,"book",listOf(expense.copy(total=3.0)),emptyList(),emptyList(),emptySet()) }
+        coVerify(exactly=1) { f.export.syncDocuments(f.account,"book",listOf(expense.copy(total=3.0)),emptyList(),emptyList(),emptySet(),data.invoices,data.incomes) }
     }
     @Test fun `one thousand and ten thousand documents use bounded delta batches and no second financial write`() = runTest {
         for (size in listOf(1_000,10_000)) {
@@ -41,7 +44,7 @@ class SheetsSyncSafetyTest {
             every { f.links.recordFingerprint(any(),any(),any(),any()) } answers { acknowledged[thirdArg()] = arg(3) }
             var batches = 0
             var sent = 0
-            coEvery { f.export.syncDocuments(any(),any(),any(),any(),any(),any()) } coAnswers {
+            coEvery { f.export.syncDocuments(any(),any(),any(),any(),any(),any(),any(),any()) } coAnswers {
                 val documents = arg<List<Invoice>>(2)
                 assertTrue(documents.size in 1..50)
                 assertEquals(documents.map { it.id }.toSet(), arg<List<Product>>(4).map { it.invoiceId }.toSet())
@@ -64,14 +67,17 @@ class SheetsSyncSafetyTest {
         coEvery { f.snapshots.financialSnapshot() } answers { data }
         coEvery { f.outbox.pending() } returns emptyList()
         val acknowledged = mutableMapOf<String,String?>()
+        var summaryFp: String? = null
         every { f.links.fingerprint(any(),any(),any()) } answers { acknowledged[thirdArg()] }
         every { f.links.recordFingerprint(any(),any(),any(),any()) } answers { acknowledged[thirdArg()] = arg(3) }
+        every { f.links.fiscalSummaryFingerprint(any(),any()) } answers { summaryFp }
+        every { f.links.recordFiscalSummaryFingerprint(any(),any(),any()) } answers { summaryFp = thirdArg() }
         f.manager.syncChanges()
         f.manager.syncChanges()
-        coVerify(exactly=1) { f.export.syncDocuments(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=1) { f.export.syncDocuments(any(),any(),any(),any(),any(),any(),any(),any()) }
         data = data.copy(invoices=listOf(first.copy(total=5.0),second))
         f.manager.syncChanges()
-        coVerify(exactly=1) { f.export.syncDocuments(f.account,"book",listOf(first.copy(total=5.0)),emptyList(),emptyList(),emptySet()) }
+        coVerify(exactly=1) { f.export.syncDocuments(f.account,"book",listOf(first.copy(total=5.0)),emptyList(),emptyList(),emptySet(),data.invoices,data.incomes) }
     }
     @Test fun `one tap commits the entire snapshot and only deletes from the linked destination`() = runTest {
         val f = Fixture()
@@ -84,7 +90,7 @@ class SheetsSyncSafetyTest {
         val otherBook = f.item.copy(targetKey="other", spreadsheetId="other-book")
         coEvery { f.outbox.pending() } returnsMany listOf(listOf(f.item,otherBook),listOf(otherBook))
         assertEquals(0, f.manager.syncChanges())
-        coVerify(exactly=1) { f.export.syncDocuments(f.account,"book",data.invoices,data.incomes,data.products,setOf(SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS,"old-uuid"))) }
+        coVerify(exactly=1) { f.export.syncDocuments(f.account,"book",data.invoices,data.incomes,data.products,setOf(SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS,"old-uuid")),data.invoices,data.incomes) }
         coVerify { f.outbox.delete(f.item) }
         coVerify(exactly=0) { f.outbox.delete(otherBook) }
         coVerify(exactly=0) { f.export.exportToSheets(any(),any(),any(),any(),any()) }
@@ -95,7 +101,7 @@ class SheetsSyncSafetyTest {
         val f = Fixture()
         coEvery { f.snapshots.financialSnapshot() } returns BackupDataset(emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
         coEvery { f.outbox.pending() } returns listOf(f.item)
-        coEvery { f.export.syncDocuments(any(),any(),any(),any(),any(),any()) } throws java.net.SocketTimeoutException("synthetic")
+        coEvery { f.export.syncDocuments(any(),any(),any(),any(),any(),any(),any(),any()) } throws java.net.SocketTimeoutException("synthetic")
         assertTrue(runCatching { f.manager.syncChanges() }.isFailure)
         coVerify(exactly=0) { f.outbox.delete(any()) }
         coVerify(exactly=0) { f.links.recordFingerprint(any(),any(),any(),any()) }
@@ -110,7 +116,7 @@ class SheetsSyncSafetyTest {
         val later = original.copy(operationId="later-operation")
         var pending = listOf(original)
         coEvery { f.outbox.pending() } answers { pending }
-        coEvery { f.export.syncDocuments(any(),any(),any(),any(),any(),any()) } coAnswers { pending = listOf(later) }
+        coEvery { f.export.syncDocuments(any(),any(),any(),any(),any(),any(),any(),any()) } coAnswers { pending = listOf(later) }
         assertEquals(1,f.manager.syncChanges())
         coVerify { f.outbox.delete(original) }
         coVerify(exactly=0) { f.outbox.delete(later) }
@@ -121,6 +127,8 @@ class SheetsSyncSafetyTest {
         val export = mockk<SheetsExportService>(relaxed=true) {
             every { getLastSignedInAccount() } returns account
             every { isSignedIn() } returns true
+            every { fiscalProfileValue() } returns FiscalProfilePreference.GENERIC
+            every { fiscalStateFingerprint(any()) } returns "state-v1"
             coEvery { schemaVersion(any(),any()) } returns SheetsSchema.SCHEMA_VERSION
         }
         val invoices = mockk<InvoiceRepository>(relaxed=true)
@@ -133,6 +141,9 @@ class SheetsSyncSafetyTest {
             }
         }
         val links = mockk<SheetsLinkStore>(relaxed=true) { every { getSpreadsheetId(any()) } returns "book" }.also { store ->
+            var summaryFingerprint: String? = null
+            every { store.fiscalSummaryFingerprint(any(), any()) } answers { summaryFingerprint }
+            every { store.recordFiscalSummaryFingerprint(any(), any(), any()) } answers { summaryFingerprint = thirdArg() }
             every { store.recordFingerprints(any(),any(),any()) } answers {
                 thirdArg<Map<String,String?>>().forEach { (uuid, fingerprint) -> store.recordFingerprint(firstArg(), secondArg(), uuid, fingerprint) }
             }
@@ -143,6 +154,7 @@ class SheetsSyncSafetyTest {
             every { lastUpdated } returns MutableStateFlow(123L)
         }
         val snapshots = mockk<BackupDataRepository> {
+            coEvery { financialSnapshot() } returns BackupDataset(emptyList(),emptyList(),emptyList(),emptyList(),emptyList())
             coEvery { documentSnapshot(any(),any()) } coAnswers {
                 val isIncome = firstArg<Boolean>()
                 val id = secondArg<Long>()
@@ -160,7 +172,7 @@ class SheetsSyncSafetyTest {
         val f = Fixture()
         assertFalse(f.manager.process(f.item.copy(accountId="different")))
         assertFalse(f.manager.process(f.item.copy(spreadsheetId="different")))
-        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any(),any(),any()) }
     }
     @Test fun `prepared deletion surviving a process interruption is recovered by UUID`() = runTest {
         val f = Fixture()
@@ -168,7 +180,7 @@ class SheetsSyncSafetyTest {
         val prepared = f.item.copy(status=RemoteSyncStatus.PREPARED)
         assertTrue(f.manager.process(prepared))
         coVerify { f.outbox.confirmPrepared(prepared) }
-        coVerify { f.export.syncDocument(f.account,"book",emptyList(),emptyList(),emptyList(),SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS,"old-uuid")) }
+        coVerify { f.export.syncDocument(f.account,"book",emptyList(),emptyList(),emptyList(),SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS,"old-uuid"),emptyList(),emptyList()) }
     }
     @Test fun `prepared deletion with a surviving local record is discarded`() = runTest {
         val f = Fixture()
@@ -176,13 +188,13 @@ class SheetsSyncSafetyTest {
         val prepared = f.item.copy(status=RemoteSyncStatus.PREPARED)
         assertTrue(f.manager.process(prepared))
         coVerify { f.outbox.delete(prepared) }
-        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any(),any(),any()) }
     }
     @Test fun `recycled local id never updates a different UUID`() = runTest {
         val f = Fixture()
         coEvery { f.invoices.getInvoiceById(1) } returns Invoice(documentUuid="new-uuid",id=1,fecha=1,proveedor="Synthetic",tipo=InvoiceType.GASTO,total=1.0)
         assertTrue(f.manager.process(f.item.copy(action=RemoteSyncAction.UPSERT)))
-        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any(),any(),any()) }
     }
     @Test fun `newer schema fails safely without reexporting`() = runTest {
         val f = Fixture()
@@ -190,7 +202,7 @@ class SheetsSyncSafetyTest {
         coEvery { f.export.schemaVersion(any(),any()) } returns SheetsSchema.SCHEMA_VERSION + 1
         assertTrue(runCatching { f.manager.process(f.item) }.isFailure)
         coVerify(exactly=0) { f.export.exportToSheets(any(),any(),any(),any(),any()) }
-        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=0) { f.export.syncDocument(any(),any(),any(),any(),any(),any(),any(),any()) }
     }
     @Test fun `confirmed unchanged documents skip remote writes but edits sync again`() = runTest {
         val f = Fixture()
@@ -203,10 +215,10 @@ class SheetsSyncSafetyTest {
         assertTrue(f.manager.process(upsert))
         assertNotNull(acknowledged)
         assertTrue(f.manager.process(upsert))
-        coVerify(exactly=1) { f.export.syncDocument(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=1) { f.export.syncDocument(any(),any(),any(),any(),any(),any(),any(),any()) }
         invoice = invoice.copy(total=2.0)
         assertTrue(f.manager.process(upsert))
-        coVerify(exactly=2) { f.export.syncDocument(any(),any(),any(),any(),any(),any()) }
+        coVerify(exactly=2) { f.export.syncDocument(any(),any(),any(),any(),any(),any(),any(),any()) }
     }
 
     @Test fun `local deletion stays successful if marking the durable intent confirmed fails`() = runTest {
@@ -219,6 +231,63 @@ class SheetsSyncSafetyTest {
         try { f.manager.deleteLocal(invoice) } finally { unmockkObject(com.gastos.extension.SafeLog) }
         coVerify { f.invoices.deleteInvoice(invoice) }
         coVerify(exactly=0) { f.outbox.delete(any()) }
+    }
+
+    @Test fun `incremental sync after prior income passes full repository docs for Trimestres and fiscal change refreshes empty delta`() = runTest {
+        val f = Fixture()
+        var profile = FiscalProfilePreference.ES_AUTONOMO
+        var fiscalState = "es-comun"
+        every { f.export.fiscalProfileValue() } answers { profile }
+        every { f.export.fiscalStateFingerprint(any()) } answers { "$profile:$fiscalState" }
+
+        val income = Income(
+            id = 10, fecha = 1_796_515_200_000L, concepto = "Consultoria_E2E", monto = 1_060.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            taxes = listOf(DocumentTax("IVA", 21.0, 1_000.0, 210.0, TaxTreatment.TAXABLE))
+        )
+        val repsol = Invoice(
+            id = 1, fecha = 1_796_515_200_000L, proveedor = "Repsol_E2E", tipo = InvoiceType.GASTO,
+            total = 121.0, baseImponible = 100.0, cuotaIva = 21.0, ivaPercent = 21.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            vatDeductible = VatDeductible.YES, vatDeductiblePct = 50
+        )
+        var data = BackupDataset(emptyList(), emptyList(), listOf(income), emptyList(), emptyList())
+        coEvery { f.snapshots.financialSnapshot() } answers { data }
+        coEvery { f.outbox.pending() } returns emptyList()
+        val acknowledged = mutableMapOf<String, String?>()
+        var summaryFp: String? = null
+        every { f.links.fingerprint(any(), any(), any()) } answers { acknowledged[thirdArg()] }
+        every { f.links.recordFingerprint(any(), any(), any(), any()) } answers { acknowledged[thirdArg()] = arg(3) }
+        every { f.links.fiscalSummaryFingerprint(any(), any()) } answers { summaryFp }
+        every { f.links.recordFiscalSummaryFingerprint(any(), any(), any()) } answers { summaryFp = thirdArg() }
+
+        // Sync 1: solo el ingreso.
+        f.manager.syncChanges()
+        coVerify(exactly = 1) {
+            f.export.syncDocuments(f.account, "book", emptyList(), listOf(income), emptyList(), emptySet(), emptyList(), listOf(income))
+        }
+
+        // Sync 2: llega un gasto nuevo en incremental, sin tocar el ingreso ya sincronizado.
+        data = data.copy(invoices = listOf(repsol))
+        f.manager.syncChanges()
+        coVerify(exactly = 1) {
+            f.export.syncDocuments(f.account, "book", listOf(repsol), emptyList(), emptyList(), emptySet(), listOf(repsol), listOf(income))
+        }
+
+        // Sync 3: cambia la situación fiscal (sin modificar documentos) -> refresca Trimestres/Notas.
+        fiscalState = "es-comun-box13"
+        f.manager.syncChanges()
+        coVerify(exactly = 1) {
+            f.export.syncDocuments(f.account, "book", emptyList(), emptyList(), emptyList(), emptySet(), listOf(repsol), listOf(income))
+        }
+
+        // Sync 4: pasa de ES_AUTONOMO -> GENERIC (ej. Común -> Canarias) -> refresca filas + Trimestres.
+        profile = FiscalProfilePreference.GENERIC
+        fiscalState = "es-canarias"
+        f.manager.syncChanges()
+        coVerify(exactly = 1) {
+            f.export.syncDocuments(f.account, "book", listOf(repsol), listOf(income), emptyList(), emptySet(), listOf(repsol), listOf(income))
+        }
     }
 
 }
