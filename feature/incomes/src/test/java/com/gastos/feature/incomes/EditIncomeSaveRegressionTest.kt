@@ -231,4 +231,20 @@ class EditIncomeFiscalBaseTest {
         assertEquals(WithholdingState.UNKNOWN, saved.captured.withholdingState)
         assertTrue(saved.captured.needsBaseReview)
     }
+
+    @Test fun `pending legacy income with tax breakdown keeps primary field as collected monto`() = runTest(dispatcher) {
+        coEvery { repo.getIncomeById(1) } returns legacyPendingIncome()
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.loadIncome(1, es); advanceUntilIdle()
+        assertTrue(vm.uiState.value.needsBaseReview)
+        vm.updateTaxes(listOf(TaxFormRow(name = "IVA", rate = "21", base = "200", amount = "42", effect = TaxEffect.CHARGE)))
+        vm.updateMonto("242")
+        vm.saveIncome(es); advanceUntilIdle()
+        assertEquals(SaveState.Success, vm.uiState.value.saveState)
+        val saved = slot<Income>()
+        coVerify { repo.updateIncome(capture(saved)) }
+        assertEquals(242.0, saved.captured.monto, 0.001)
+        assertEquals(200.0, saved.captured.evidence!!.document.taxBase!!, 0.001)
+        assertFalse(saved.captured.needsBaseReview)
+    }
 }

@@ -110,6 +110,23 @@ class UserProfileModeTest {
             val france = repo.settings.first()
             assertEquals("FR", france.defaultCountry)
             assertTrue(france.defaultCountryChosen)
+
+            // snapshotSettings / restoreSettings round-trips fiscalSetup including previousYearNetIncome.
+            val setupWithBox13 = setup.copy(previousYearNetIncome = 8_500.0)
+            repo.saveFiscalSetup(setupWithBox13)
+            kotlinx.coroutines.withTimeout(5_000) {
+                repo.fiscalSetup.first { it == setupWithBox13 }
+            }
+            val snap = repo.snapshotSettings()
+            assertEquals(setupWithBox13, snap.fiscalSetup)
+            repo.saveFiscalSetup(com.gastos.domain.model.SpanishFiscalSetup())
+            kotlinx.coroutines.withTimeout(5_000) {
+                repo.fiscalSetup.first { it == com.gastos.domain.model.SpanishFiscalSetup() }
+            }
+            repo.restoreSettings(snap)
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals(setupWithBox13, repo.fiscalSetup.first { it == setupWithBox13 })
+            }
         } finally {
             tempDir.deleteRecursively()
         }

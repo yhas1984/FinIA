@@ -460,4 +460,17 @@ class BookQuarterTest {
         assertEquals(BigDecimal("300.00"), summaries[2].v130.previous05)
         assertEquals(BigDecimal("400.00"), summaries[3].v130.previous05)
     }
+
+    @Test fun `2027 parameters note and TrimestresSheet year row reflect 2027`() {
+        val setup2027 = SpanishFiscalSetup(
+            country = "ES", territory = FiscalTerritory.COMUN, indirectTerritory = FiscalTerritory.COMUN,
+            contributorType = FiscalContributorType.AUTONOMO_PF, activity = FiscalActivityType.PROFESIONAL,
+            irpfRegime = IrpfRegime.ED_SIMPLIFICADA, vatRegime = VatRegime.GENERAL,
+            year = 2027, confirmedAt = 1L
+        )
+        val summary2027 = SpanishFiscalEngine.calculate(2027, 1, emptyList(), emptyList(), setup = setup2027)
+        assertTrue(summary2027.parametersNote!!.contains("parámetros 2027"))
+        val rows = TrimestresSheet.yearRows(listOf(summary2027))
+        assertEquals("Parámetros 2027", rows.first()[3])
+    }
 }

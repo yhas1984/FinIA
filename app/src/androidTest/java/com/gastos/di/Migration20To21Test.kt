@@ -51,6 +51,10 @@ class Migration20To21Test {
                 VALUES ('migration-20-invoice', 1700000000000, 'Proveedor', 'GASTO', 'EUR', 121.0, 21.0, 0.0, 'ES', 1, 1)
             """.trimIndent())
             db.execSQL("""
+                INSERT INTO invoices (documentUuid, fecha, proveedor, tipo, categoria, subcategoria, moneda, total, ivaPercent, irpfPercent, paisCodigo, createdAt, updatedAt)
+                VALUES ('migration-20-vehicle', 1700000000000, 'Gasolinera', 'GASTO', 'Transporte', 'Combustible', 'EUR', 60.5, 21.0, 0.0, 'ES', 1, 1)
+            """.trimIndent())
+            db.execSQL("""
                 INSERT INTO incomes (documentUuid, fecha, concepto, monto, totalDevengado, totalNeto, moneda, ivaPercent, irpfPercent, createdAt, updatedAt)
                 VALUES ('migration-20-income', 1700000000000, 'Cliente', 121.0, 0.0, 0.0, 'EUR', 21.0, 15.0, 1, 1)
             """.trimIndent())
@@ -69,10 +73,15 @@ class Migration20To21Test {
             .addMigrations(*MIGRACIONES_DE_APP)
             .build()
         try {
-            val invoice = db.invoiceDao().getAllInvoices().first().single()
+            val invoices = db.invoiceDao().getAllInvoices().first()
+            val invoice = invoices.single { it.documentUuid == "migration-20-invoice" }
             assertEquals("UNKNOWN", invoice.documentKind)
             assertEquals(100, invoice.vatDeductiblePct)
             assertEquals(100, invoice.irpfDeductiblePct)
+            val vehicle = invoices.single { it.documentUuid == "migration-20-vehicle" }
+            assertEquals("UNKNOWN", vehicle.documentKind)
+            assertEquals(50, vehicle.vatDeductiblePct)
+            assertEquals(0, vehicle.irpfDeductiblePct)
             val incomes = db.incomeDao().getAllIncomes().first().sortedBy { it.documentUuid }
             // Un ingreso antiguo con IVA/IRPF pero sin base fiscal no se interpreta por «monto».
             val withoutBase = incomes.single { it.documentUuid == "migration-20-income" }

@@ -402,7 +402,8 @@ class SettingsRepository @Inject constructor(
             darkMode = current.darkMode,
             dashboardWidgetOrder = layout.widgetOrder,
             dashboardHiddenWidgets = layout.hiddenWidgets.toList(),
-            floatingButtonPositions = fabPositions
+            floatingButtonPositions = fabPositions,
+            fiscalSetup = current.fiscalSetup
         )
     }
 
@@ -428,6 +429,13 @@ class SettingsRepository @Inject constructor(
                 preferences.remove(Keys.FLOATING_BUTTON_POSITIONS)
             } else {
                 preferences[Keys.FLOATING_BUTTON_POSITIONS] = fabPositions
+            }
+            if (settings.fiscalSetup == SpanishFiscalSetup()) {
+                preferences.remove(Keys.FISCAL_SETUP_JSON)
+            } else {
+                preferences[Keys.FISCAL_SETUP_JSON] = fiscalSetupJson.encodeToString(
+                    SpanishFiscalSetup.serializer(), settings.fiscalSetup
+                )
             }
         }
     }

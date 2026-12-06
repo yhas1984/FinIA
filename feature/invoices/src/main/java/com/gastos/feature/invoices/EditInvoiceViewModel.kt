@@ -95,7 +95,9 @@ data class EditInvoiceForm(
     /** 0..100: turismos 50 % de IVA. */
     val vatDeductiblePct: String = "100",
     /** 0..100: turismos 0 % de IRPF salvo uso exclusivo. */
-    val irpfDeductiblePct: String = "100"
+    val irpfDeductiblePct: String = "100",
+    /** true cuando el usuario eligió un preset manual de afectación y no debe pisarse al cambiar categoría. */
+    val deductiblePercentagesManuallyChosen: Boolean = false
 ) : java.io.Serializable {
 
     /**
@@ -383,7 +385,11 @@ class EditInvoiceViewModel @Inject constructor(
                                 InvoiceDocumentKind.COMPLETA -> ExpenseEntryKind.FACTURA_RECIBIDA
                             },
                             vatDeductiblePct = invoice.vatDeductiblePct.toString(),
-                            irpfDeductiblePct = invoice.irpfDeductiblePct.toString()
+                            irpfDeductiblePct = invoice.irpfDeductiblePct.toString(),
+                            deductiblePercentagesManuallyChosen =
+                                invoice.vatDeductiblePct != 100 ||
+                                invoice.irpfDeductiblePct != 100 ||
+                                isVehicleExpense(invoice.categoria, invoice.subcategoria)
                         )
                     }
                     rememberBaseline()
@@ -594,7 +600,8 @@ class EditInvoiceViewModel @Inject constructor(
             it.copy(
                 vatDeductiblePct = vatPct.coerceIn(0, 100).toString(),
                 irpfDeductiblePct = irpfPct.coerceIn(0, 100).toString(),
-                vatDeductible = if (vatPct <= 0) VatDeductible.NO.name else VatDeductible.YES.name
+                vatDeductible = if (vatPct <= 0) VatDeductible.NO.name else VatDeductible.YES.name,
+                deductiblePercentagesManuallyChosen = true
             )
         }
     }
@@ -652,15 +659,24 @@ class EditInvoiceViewModel @Inject constructor(
     fun updatePaisCodigo(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(paisCodigo = value) } }
     fun updateNifEmisor(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(nifEmisor = value) } }
     fun updateNifReceptor(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(nifReceptor = value) } }
-    fun updateCategoria(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(categoria = value) } }
-    fun updateSubcategoria(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(subcategoria = value) } }
-    fun selectCategory(value: String?, isCustomCategory: Boolean) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return;
+    fun updateCategoria(value: String) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update { withVehicleDeductibleDefault(it.copy(categoria = value)) }
+    }
+    fun updateSubcategoria(value: String) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update { withVehicleDeductibleDefault(it.copy(subcategoria = value)) }
+    }
+    fun selectCategory(value: String?, isCustomCategory: Boolean) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
         _form.update {
-            it.copy(
-                categoria = value.orEmpty(),
-                isCustomCategory = isCustomCategory,
-                subcategoria = if (value.orEmpty() != it.categoria) "" else it.subcategoria,
-                isCustomSubcategory = if (value.orEmpty() != it.categoria) false else it.isCustomSubcategory
+            withVehicleDeductibleDefault(
+                it.copy(
+                    categoria = value.orEmpty(),
+                    isCustomCategory = isCustomCategory,
+                    subcategoria = if (value.orEmpty() != it.categoria) "" else it.subcategoria,
+                    isCustomSubcategory = if (value.orEmpty() != it.categoria) false else it.isCustomSubcategory
+                )
             )
         }
         _uiState.update {
@@ -673,13 +689,45 @@ class EditInvoiceViewModel @Inject constructor(
         }
         if (catalog != null) refreshCatalog()
     }
-    fun selectSubcategory(value: String?, isCustom: Boolean) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return;
+    fun selectSubcategory(value: String?, isCustom: Boolean) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
         _form.update {
-            it.copy(
-                subcategoria = value.orEmpty(),
-                isCustomSubcategory = isCustom
+            withVehicleDeductibleDefault(
+                it.copy(
+                    subcategoria = value.orEmpty(),
+                    isCustomSubcategory = isCustom
+                )
             )
         }
+    }
+
+    private fun withVehicleDeductibleDefault(form: EditInvoiceForm): EditInvoiceForm {
+        if (form.deductiblePercentagesManuallyChosen) return form
+        return if (isVehicleExpense(form.categoria, form.subcategoria)) {
+            form.copy(vatDeductiblePct = "50", irpfDeductiblePct = "0")
+        } else {
+            form.copy(vatDeductiblePct = "100", irpfDeductiblePct = "100")
+        }
+    }
+
+    private fun isVehicleExpense(category: String?, subcategory: String?): Boolean {
+        fun norm(value: String?): String = value.orEmpty().trim().lowercase(Locale.ROOT)
+            .replace('á', 'a').replace('é', 'e').replace('í', 'i')
+            .replace('ó', 'o').replace('ú', 'u')
+        val sub = norm(subcategory)
+        val cat = norm(category)
+        val publicOrNonCar = setOf(
+            "transporte publico", "public transport", "taxi", "tren", "metro",
+            "bus", "autobus", "vuelo", "avion"
+        )
+        if (sub in publicOrNonCar) return false
+        val vehicleSubcategories = setOf(
+            "combustible", "fuel", "gasolina", "diesel", "mantenimiento", "maintenance",
+            "seguro del coche", "car insurance", "aparcamiento", "parking", "peajes", "tolls",
+            "vehiculo", "coche", "taller", "itv"
+        )
+        if (sub in vehicleSubcategories) return true
+        return cat in setOf("transporte", "transport", "vehiculo", "coche")
     }
     fun updateNotas(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(notas = value) } }
 

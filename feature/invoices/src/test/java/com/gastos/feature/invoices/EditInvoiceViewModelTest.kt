@@ -593,4 +593,98 @@ class EditInvoiceViewModelTest {
             })
         }
     }
+
+    @Test
+    fun `simplified and unknown entry kinds save documentKind and blank receptor NIF forces vatDeductible NO`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val saved = mutableListOf<Invoice>()
+        coEvery { repo.insertInvoice(capture(saved)) } returns 21L
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Estación")
+        vm.selectEntryKind(ExpenseEntryKind.FACTURA_SIMPLIFICADA, locale)
+        vm.updateActivityScope(FiscalActivity.BUSINESS)
+        vm.selectVatTreatment(TaxTreatment.TAXABLE, locale)
+        vm.updateTotal("121")
+        vm.updateNifReceptor("")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        assertEquals(com.gastos.domain.model.InvoiceDocumentKind.SIMPLIFICADA_CON_NIF, saved.last().documentKind)
+        assertEquals(VatDeductible.NO, saved.last().vatDeductible)
+
+        val vmUnknown = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vmUnknown.updateProveedor("Antiguo")
+        vmUnknown.selectEntryKind(ExpenseEntryKind.DESCONOCIDA, locale)
+        vmUnknown.updateActivityScope(FiscalActivity.BUSINESS)
+        vmUnknown.selectVatTreatment(TaxTreatment.TAXABLE, locale)
+        vmUnknown.updateTotal("121")
+        vmUnknown.updateNifReceptor("12345678Z")
+        vmUnknown.saveInvoice(locale)
+        advanceUntilIdle()
+        assertEquals(com.gastos.domain.model.InvoiceDocumentKind.UNKNOWN, saved.last().documentKind)
+        assertEquals(VatDeductible.NO, saved.last().vatDeductible)
+    }
+
+    @Test
+    fun `loading invoice with documentKind UNKNOWN preserves DESCONOCIDA`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        val original = Invoice(
+            id = 33L, fecha = 1L, proveedor = "Legacy", tipo = InvoiceType.GASTO,
+            total = 121.0, ivaPercent = 21.0, irpfPercent = 0.0,
+            documentKind = com.gastos.domain.model.InvoiceDocumentKind.UNKNOWN
+        )
+        coEvery { repo.getInvoiceById(33L) } returns original
+        every { repo.getAllInvoices() } returns flowOf(listOf(original))
+        coEvery { repo.updateInvoice(any()) } returns Unit
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.loadInvoice(33L, locale)
+        advanceUntilIdle()
+        assertEquals(ExpenseEntryKind.DESCONOCIDA, vm.form.value.entryKind)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        coVerify { repo.updateInvoice(match { it.documentKind == com.gastos.domain.model.InvoiceDocumentKind.UNKNOWN }) }
+    }
+
+    @Test
+    fun `selecting vehicle category preselects 50 vat and 0 irpf unless manually overridden`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val saved = mutableListOf<Invoice>()
+        coEvery { repo.insertInvoice(capture(saved)) } returns 44L
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.selectCategory("Transporte", isCustomCategory = false)
+        vm.selectSubcategory("Combustible", isCustom = false)
+        assertEquals("50", vm.form.value.vatDeductiblePct)
+        assertEquals("0", vm.form.value.irpfDeductiblePct)
+
+        vm.selectSubcategory("Transporte público", isCustom = false)
+        assertEquals("100", vm.form.value.vatDeductiblePct)
+        assertEquals("100", vm.form.value.irpfDeductiblePct)
+
+        vm.selectSubcategory("Combustible", isCustom = false)
+        assertEquals("50", vm.form.value.vatDeductiblePct)
+        assertEquals("0", vm.form.value.irpfDeductiblePct)
+
+        vm.updateProveedor("Gasolinera")
+        vm.updateTotal("60.50")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        assertEquals(50, saved.last().vatDeductiblePct)
+        assertEquals(0, saved.last().irpfDeductiblePct)
+
+        val vmManual = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vmManual.updateDeductiblePercentages(100, 100)
+        vmManual.selectCategory("Transporte", isCustomCategory = false)
+        vmManual.selectSubcategory("Combustible", isCustom = false)
+        assertEquals("100", vmManual.form.value.vatDeductiblePct)
+        assertEquals("100", vmManual.form.value.irpfDeductiblePct)
+    }
 }

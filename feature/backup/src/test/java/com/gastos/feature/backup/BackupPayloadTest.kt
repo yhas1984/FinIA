@@ -77,6 +77,19 @@ class BackupPayloadTest {
                         edge = FloatingButtonEdge.LEFT.name,
                         verticalFraction = 0.4f
                     )
+                ),
+                fiscalSetup = com.gastos.domain.model.SpanishFiscalSetup(
+                    country = "ES",
+                    territory = com.gastos.domain.model.FiscalTerritory.COMUN,
+                    indirectTerritory = com.gastos.domain.model.FiscalTerritory.COMUN,
+                    contributorType = com.gastos.domain.model.FiscalContributorType.AUTONOMO_PF,
+                    activity = com.gastos.domain.model.FiscalActivityType.PROFESIONAL,
+                    irpfRegime = com.gastos.domain.model.IrpfRegime.ED_SIMPLIFICADA,
+                    vatRegime = com.gastos.domain.model.VatRegime.GENERAL,
+                    exempt130By70 = false,
+                    previousYearNetIncome = 8_500.0,
+                    year = 2026,
+                    confirmedAt = 99L
                 )
             )
         )
@@ -97,6 +110,8 @@ class BackupPayloadTest {
             FloatingButtonPosition(FloatingButtonEdge.LEFT, 0.4f),
             decoded.settings.toDomain().floatingButtonPositions[FloatingButtonIds.DASHBOARD_AI]
         )
+        assertEquals(payload.settings.fiscalSetup, decoded.settings.toDomain().fiscalSetup)
+        assertEquals(payload.settings.fiscalSetup, RestoreJournalSettings.from(decoded.settings.toDomain()).toDomain().fiscalSetup)
         assertEquals(setOf("invoice_7.jpg"), decoded.imageFileNames)
     }
 

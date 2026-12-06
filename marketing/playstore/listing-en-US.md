@@ -46,7 +46,7 @@ YOUR FINANCIAL ACTIVITY IN ONE PLACE
 • Correct individual transactions in chat and undo eligible corrections.
 
 GOOGLE DRIVE AND GOOGLE SHEETS
-With Premium, sync one Google Sheets workbook: Received Invoices, Income, Products, Taxes, Summary and Personal analysis. ES self-employed profiles add Trimestres and Notas (estimated 303/130). Informational summary: it is not a tax return, does not replace an adviser, and FinAI does not file models. Excludes the Canary Islands, Ceuta/Melilla, regional regimes, surcharge, modules, intra-community operations, pro-rata, capital goods, cash-basis criteria, foreign currency or boxes 13–19 of form 130. Personal sheets and columns are preserved; Drive stores originals and encrypted backups.
+With Premium, sync one Google Sheets workbook: Received Invoices, Income, Products, Taxes, Summary and Personal analysis. Spanish self-employed setups (common territory, direct estimation and general VAT, confirmed in Settings) add Trimestres and Notas: Form 303 (boxes 01–09/150–152/27/45/46/69/71) and full Form 130 (01–19). Informational summary: it is not a tax return, does not replace an adviser, and FinAI does not file models. Excludes the Canary Islands/IGIC, Ceuta/Melilla/IPSI, foral regimes, equivalence surcharge, modules, simplified VAT, REAGP, cash-basis VAT, intra-community/export/ISP/OSS operations, pro-rata, capital goods, and foreign currency (excluded with a warning). Personal sheets and columns are preserved; Drive stores originals and encrypted backups.
 
 OPTIONAL WALLET CAPTURE
 With notification access, record supported future Wallet payment notices. Notices need amount, currency, merchant; original text is not saved or sent to AI. Taxes are not inferred from a payment. Disable anytime.

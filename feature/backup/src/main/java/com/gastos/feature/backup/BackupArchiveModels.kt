@@ -341,7 +341,8 @@ internal data class RestorableSettingsDto(
     val dashboardHiddenWidgets: List<String> = emptyList(),
     val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
     /** Ausente en backups antiguos: false para no activar la reforma por sorpresa. */
-    val defaultCountryChosen: Boolean? = false
+    val defaultCountryChosen: Boolean? = false,
+    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup()
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
@@ -353,7 +354,8 @@ internal data class RestorableSettingsDto(
         dashboardHiddenWidgets = dashboardHiddenWidgets,
         floatingButtonPositions = floatingButtonPositions.mapNotNull { (id, position) ->
             position.toDomain()?.let { id to it }
-        }.toMap()
+        }.toMap(),
+        fiscalSetup = fiscalSetup
     )
 }
 
@@ -492,6 +494,7 @@ internal fun BackupDataset.toDto(
         dashboardHiddenWidgets = settings.dashboardHiddenWidgets,
         floatingButtonPositions = settings.floatingButtonPositions.mapValues { (_, position) ->
             FloatingButtonPositionDto.from(position)
-        }
+        },
+        fiscalSetup = settings.fiscalSetup
     )
 )

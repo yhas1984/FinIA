@@ -171,7 +171,10 @@ class BackupViewModel @Inject constructor(
         // quedaba con el país y la moneda anteriores hasta salir de la pantalla y volver a entrar.
         viewModelScope.launch {
             val countryFlow = fiscalCountryPreference?.defaultCountry ?: flowOf("")
-            combine(currencyPreference.defaultCurrency, countryFlow) { _, _ -> Unit }
+            val setupFlow = fiscalProfilePreference?.fiscalSetup
+                ?: flowOf(com.gastos.domain.model.SpanishFiscalSetup())
+            val profileFlow = userProfileModePreference?.userProfileMode ?: flowOf(null)
+            combine(currencyPreference.defaultCurrency, countryFlow, setupFlow, profileFlow) { _, _, _, _ -> Unit }
                 .drop(1)
                 .collect { refreshFiscalSummary() }
         }
@@ -863,25 +866,31 @@ class BackupViewModel @Inject constructor(
                 // El bloque fiscal español depende de la situación fiscal confirmada, no del país
                 // o los documentos: así una app configurada en otro país sigue mostrando 303/130
                 // si el usuario confirmó que tributa en España con un modelo soportado.
+                val isAutonomo = userProfileModePreference?.userProfileMode?.value
+                    ?.let { it != com.gastos.domain.model.UserProfileMode.PARTICULAR }
+                    ?: _uiState.value.isAutonomo
                 val fiscalSetup = fiscalProfilePreference?.fiscalSetup?.value
-                val usesSpanishModels = fiscalSetup != null &&
-                    fiscalSetup.country.equals("ES", ignoreCase = true) &&
-                    fiscalSetup.isConfirmed && fiscalSetup.supportsAnyModel
-                val quarterSummary = if (usesSpanishModels) {
+                val calculateSpanishBlock = isAutonomo && (
+                    fiscalSetup == null ||
+                    !fiscalSetup.isConfirmed ||
+                    fiscalSetup.country.equals("ES", ignoreCase = true)
+                )
+                val spanishQuarter = period.quarter ?: ((selector - 1) / 3 + 1)
+                val quarterSummary = if (calculateSpanishBlock) {
                     SpanishFiscalEngine.calculate(
                         year = period.year,
-                        quarter = period.quarter ?: 1,
+                        quarter = spanishQuarter,
                         invoices = data.invoices,
                         incomes = data.incomes,
-                        manual = fiscalManualInputsStore.get(period.year, period.quarter ?: 1),
-                        setup = fiscalSetup
+                        manual = fiscalManualInputsStore.get(period.year, spanishQuarter),
+                        setup = fiscalSetup ?: com.gastos.domain.model.SpanishFiscalSetup()
                     )
                 } else null
                 // El prompt de situación fiscal se muestra una sola vez a quien aún no la
                 // confirmó; no se repite al volver a Trimestres.
-                val noticePending = if (fiscalSetup == null || !fiscalSetup.isConfirmed) {
-                    fiscalProfilePreference?.fiscalSetupNoticeSeen()?.not() ?: false
-                } else false
+                val noticePending = calculateSpanishBlock &&
+                    (fiscalSetup == null || !fiscalSetup.isConfirmed) &&
+                    (fiscalProfilePreference?.fiscalSetupNoticeSeen()?.not() ?: false)
                 _uiState.update {
                     it.copy(
                         fiscalSummary = summary.copy(quarter = quarterSummary),

@@ -229,7 +229,7 @@ object SpanishFiscalEngine {
             supports130 = setup?.supports130 ?: true,
             setupConfirmed = setup?.isConfirmed ?: true,
             setupWarning = setup?.modelWarning(),
-            parametersNote = "303/130 estimado (orientativo) · parámetros 2026" +
+            parametersNote = "303/130 estimado (orientativo) · parámetros $year" +
                 if (year == 2026 && setup?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA && quarter == 4)
                     " · RDL 43/2026 pendiente de convalidación" else "",
             warnings = warnings.distinct()

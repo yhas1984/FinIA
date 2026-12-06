@@ -144,7 +144,7 @@ fun EditIncomeScreen(
                 ManualTextField(
                     form.monto, viewModel::updateMonto,
                     when {
-                        uiState.isAutonomo && (form.amountIsBase || (form.taxes.isNotEmpty() && form.activityScope == FiscalActivity.BUSINESS.name)) ->
+                        uiState.isAutonomo && (form.amountIsBase || (form.taxes.isNotEmpty() && form.activityScope == FiscalActivity.BUSINESS.name && !uiState.needsBaseReview)) ->
                             "Base imponible (sin IVA)"
                         uiState.isAutonomo -> "Importe cobrado (revisar base)"
                         else -> stringResource(R.string.amount)

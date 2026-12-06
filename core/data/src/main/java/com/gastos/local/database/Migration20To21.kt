@@ -22,6 +22,27 @@ val MIGRATION_20_21: Migration = object : Migration(20, 21) {
         ).forEach(db::execSQL)
         db.execSQL(
             """
+            UPDATE invoices
+            SET vatDeductiblePct = 50, irpfDeductiblePct = 0
+            WHERE (
+                LOWER(COALESCE(subcategoria, '')) IN (
+                    'combustible', 'fuel', 'gasolina', 'diesel', 'diésel',
+                    'mantenimiento', 'maintenance', 'seguro del coche', 'car insurance',
+                    'aparcamiento', 'parking', 'peajes', 'tolls',
+                    'vehiculo', 'vehículo', 'coche', 'taller', 'itv'
+                )
+                OR (
+                    LOWER(COALESCE(categoria, '')) IN ('transporte', 'transport', 'vehiculo', 'vehículo', 'coche')
+                    AND LOWER(COALESCE(subcategoria, '')) NOT IN (
+                        'transporte público', 'transporte publico', 'public transport',
+                        'taxi', 'tren', 'metro', 'bus', 'autobús', 'autobus', 'vuelo', 'avión', 'avion'
+                    )
+                )
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
             UPDATE incomes SET needsBaseReview = 1
             WHERE (ivaPercent IS NOT NULL AND ivaPercent > 0) OR irpfPercent > 0
             """.trimIndent()

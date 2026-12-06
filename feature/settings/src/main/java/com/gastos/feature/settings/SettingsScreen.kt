@@ -1048,6 +1048,13 @@ private fun FiscalSetupCard(
     onSave: (com.gastos.domain.model.SpanishFiscalSetup) -> Unit
 ) {
     var draft by remember(setup) { mutableStateOf(setup) }
+    var previousNetText by remember(setup) {
+        mutableStateOf(
+            setup.previousYearNetIncome
+                ?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }
+                .orEmpty()
+        )
+    }
     val territory = draft.territory
     val sameIndirect = draft.indirectTerritory == null || draft.indirectTerritory == territory
     Text(
@@ -1192,17 +1199,42 @@ private fun FiscalSetupCard(
             }
         }
 
+        val parsedPreviousNet = previousNetText.trim().takeIf { it.isNotEmpty() }
+            ?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        val previousNetInvalid = previousNetText.isNotBlank() && parsedPreviousNet == null
+        if (draft.irpfRegime != com.gastos.domain.model.IrpfRegime.MODULOS) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = previousNetText,
+                onValueChange = { previousNetText = it },
+                label = { Text("Rendimiento neto año anterior (casilla 13) · opcional") },
+                supportingText = {
+                    Text(
+                        if (previousNetInvalid) "Introduce un importe numérico válido o déjalo vacío."
+                        else "Vacío si no lo confirmas (casilla 13 = 0). Hasta 12.000 € aplica minoración (25–100 €)."
+                    )
+                },
+                isError = previousNetInvalid,
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         Spacer(Modifier.height(12.dp))
         val ready = draft.territory != null && draft.indirectTerritory != null &&
             draft.contributorType != null && draft.activity != null && draft.irpfRegime != null &&
-            draft.vatRegime != null && draft.exempt130By70 != null
-        val warning = (if (draft.confirmedAt != null) draft else draft.copy(confirmedAt = 1L)).modelWarning()
+            draft.vatRegime != null && draft.exempt130By70 != null && !previousNetInvalid
+        val previewDraft = draft.copy(previousYearNetIncome = parsedPreviousNet)
+        val warning = (if (previewDraft.confirmedAt != null) previewDraft else previewDraft.copy(confirmedAt = 1L)).modelWarning()
         if (warning != null && draft.confirmedAt != null) {
             Text(warning, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
         }
-        Button(onClick = { onSave(draft) }, enabled = ready,
+        Button(onClick = { onSave(previewDraft) }, enabled = ready,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text(if (draft.confirmedAt == null) "Guardar situación fiscal" else "Actualizar situación fiscal")
         }

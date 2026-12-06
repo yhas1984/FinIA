@@ -5,6 +5,7 @@ import com.gastos.domain.model.CountryFiscalConfig
 import com.gastos.domain.model.Income
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.Product
+import com.gastos.domain.model.SpanishFiscalSetup
 
 data class BackupDataset(
     val invoices: List<Invoice>,
@@ -25,7 +26,8 @@ data class RestorableSettings(
     val darkMode: String = "system",
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),
-    val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap()
+    val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
+    val fiscalSetup: SpanishFiscalSetup = SpanishFiscalSetup()
 )
 
 interface BackupDataRepository {

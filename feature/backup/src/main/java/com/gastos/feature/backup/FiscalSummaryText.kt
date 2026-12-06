@@ -61,11 +61,6 @@ object FiscalSummaryText {
 
     /** Plazo con año, incluido el 4T que se presenta en enero del año siguiente. */
     fun deadline(period: VatPeriod, fiscalConfig: CountryFiscalConfig? = null): String? {
-        if (period.type == VatPeriodType.QUARTERLY && period.quarter == 4 &&
-            fiscalConfig?.paisCodigo.equals("ES", ignoreCase = true)
-        ) {
-            return "1 febrero ${period.year + 1} (provisional)"
-        }
         val hint = period.deadlineHint(fiscalConfig) ?: return null
         val year = when {
             period.type == VatPeriodType.QUARTERLY && period.quarter == 4 -> period.year + 1

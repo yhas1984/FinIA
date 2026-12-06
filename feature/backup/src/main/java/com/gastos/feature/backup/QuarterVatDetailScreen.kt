@@ -106,6 +106,15 @@ fun QuarterVatDetailScreen(
                     }
                 }
                 summary.output.documents == 0 && summary.input.documents == 0 && summary.totalExcluded == 0 -> {
+                    summary.quarter?.let { quarter ->
+                        QuarterSpanishCards(
+                            quarter = quarter,
+                            showFiscalSetupNotice = showFiscalSetupNotice,
+                            onConfigure = onOpenRegionalSettings,
+                            onDismissNotice = onDismissFiscalSetupNotice,
+                            locale = locale
+                        )
+                    }
                     Text(
                         text = "Aún no hay documentos en este trimestre.",
                         style = MaterialTheme.typography.titleMedium
@@ -169,15 +178,16 @@ fun QuarterVatDetailScreen(
                     }
 
                     summary.quarter?.let { quarter ->
-                        if (showFiscalSetupNotice && quarter.setupWarning != null) {
-                            FiscalSetupNoticeCard(
-                                quarter = quarter,
-                                onConfigure = onOpenRegionalSettings,
-                                onDismiss = onDismissFiscalSetupNotice
-                            )
+                        QuarterSpanishCards(
+                            quarter = quarter,
+                            showFiscalSetupNotice = showFiscalSetupNotice,
+                            onConfigure = onOpenRegionalSettings,
+                            onDismissNotice = onDismissFiscalSetupNotice,
+                            locale = locale
+                        )
+                        if (quarter.supports303 || quarter.supports130) {
+                            ManualInputsCard(quarter, manualInputs, onSaveManualInputs, locale)
                         }
-                        QuarterFiscalSection(quarter, locale)
-                        ManualInputsCard(quarter, manualInputs, onSaveManualInputs, locale)
                     }
                     VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
                     VatBlockCard(title = "Soportado", block = summary.input, currency = summary.currency)
@@ -290,6 +300,25 @@ fun QuarterVatDetailScreen(
 }
 
 @Composable
+private fun QuarterSpanishCards(
+    quarter: QuarterFiscalSummary,
+    showFiscalSetupNotice: Boolean,
+    onConfigure: () -> Unit,
+    onDismissNotice: () -> Unit,
+    locale: java.util.Locale
+) {
+    val noticeShown = showFiscalSetupNotice && quarter.setupWarning != null
+    if (noticeShown) {
+        FiscalSetupNoticeCard(
+            quarter = quarter,
+            onConfigure = onConfigure,
+            onDismiss = onDismissNotice
+        )
+    }
+    QuarterFiscalSection(quarter, locale, showConfigureButton = !noticeShown, onConfigure = onConfigure)
+}
+
+@Composable
 private fun FiscalSetupNoticeCard(
     quarter: QuarterFiscalSummary,
     onConfigure: () -> Unit,
@@ -324,7 +353,12 @@ private fun FiscalSetupNoticeCard(
 }
 
 @Composable
-private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.util.Locale) {
+private fun QuarterFiscalSection(
+    quarter: QuarterFiscalSummary,
+    locale: java.util.Locale,
+    showConfigureButton: Boolean = false,
+    onConfigure: () -> Unit = {}
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -345,11 +379,16 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
                 quarter.setupWarning?.let { warning ->
                     Text(warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+                if (showConfigureButton) {
+                    OutlinedButton(onClick = onConfigure, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Configurar")
+                    }
+                }
             } else if (quarter.setupWarning != null) {
                 Text(quarter.setupWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (quarter.supports303) {
-                Text("303 estimado · parámetros 2026", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text("303 estimado · parámetros ${quarter.period.year}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                 QuarterFiscalRow("Total devengado (27)", quarter.v303.outputQuota, locale)
                 QuarterFiscalRow("Total a deducir (45)", quarter.v303.inputTotal, locale)
                 QuarterFiscalRow("Resultado del régimen general (46)", quarter.v303.result46, locale)
@@ -380,11 +419,10 @@ private fun QuarterFiscalSection(quarter: QuarterFiscalSummary, locale: java.uti
                 QuarterFiscalRow("18 Complementaria", quarter.v130.box18, locale)
                 QuarterFiscalRow("19 Resultado final", quarter.v130.result19, locale, emphasized = true)
             }
-            quarter.parametersNote?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            quarter.setupWarning?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (quarter.supports303 || quarter.supports130) {
+                quarter.parametersNote?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

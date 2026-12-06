@@ -71,7 +71,7 @@ internal object TrimestresSheet {
     fun yearRows(summaries: List<QuarterFiscalSummary>): List<List<Any>> {
         if (summaries.isEmpty()) return emptyList()
         val rows = mutableListOf<List<Any>>()
-        rows += listOf("Año", "Trimestres del año (acumulado)", "", "Parámetros 2026")
+        rows += listOf("Año", "Trimestres del año (acumulado)", "", "Parámetros ${summaries.first().period.year}")
         summaries.forEach { summary ->
             val label = summary.period.label()
             if (summary.supports303) {
