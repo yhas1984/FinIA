@@ -215,7 +215,11 @@ data class FiscalSummary(
  * el bloque 303 en la cabecera ni en Inicio.
  */
 internal fun FiscalSummary.alignedWithQuarter(quarter: QuarterFiscalSummary?): FiscalSummary {
-    if (quarter == null || !quarter.supports303 || period != quarter.period) {
+    if (quarter == null || !quarter.supports303 ||
+        period.type != VatPeriodType.QUARTERLY ||
+        period.year != quarter.period.year ||
+        period.quarter != quarter.period.quarter
+    ) {
         return copy(quarter = quarter)
     }
     val registered = output.documents > 0 || input.documents > 0 || totalExcluded > 0
