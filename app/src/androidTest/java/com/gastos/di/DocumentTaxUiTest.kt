@@ -2,8 +2,12 @@ package com.gastos.di
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.view.ContextThemeWrapper
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -14,7 +18,9 @@ import com.gastos.data.local.entity.toEntity
 import com.gastos.domain.model.*
 import com.gastos.feature.invoices.EditInvoiceScreen
 import com.gastos.feature.incomes.EditIncomeScreen
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,15 +30,26 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class DocumentTaxUiTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Before
+    fun seedProfile() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runBlocking {
+            EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
+                .settingsRepository()
+                .apply {
+                    updateUserProfileMode(UserProfileMode.AUTONOMO)
+                    markOnboardingSeen()
+                }
+        }
+    }
+
     @Test fun expenseMixedTaxesSpanish() = verifyEditor("es", false)
     @Test fun incomeSharedTaxesEnglish() = verifyEditor("en", true)
 
-    @Suppress("DEPRECATION")
     private fun verifyEditor(language: String, isIncome: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val originalLocale = Locale.getDefault()
-        val originalConfiguration = Configuration(context.resources.configuration)
         val database = AppModule.provideDatabase(context)
         val taxes = if (isIncome) listOf(DocumentTax("GST", 5.0, 100.0, 5.0, TaxTreatment.TAXABLE), DocumentTax("PST", 7.0, 100.0, 7.0, TaxTreatment.TAXABLE))
             else listOf(DocumentTax("IVA", 21.0, 100.0, 21.0, TaxTreatment.TAXABLE), DocumentTax("IVA", 10.0, 50.0, 5.0, TaxTreatment.TAXABLE), DocumentTax("IVA", 4.0, 25.0, 1.0, TaxTreatment.TAXABLE))
@@ -44,16 +61,24 @@ class DocumentTaxUiTest {
             if (isIncome) database.incomeDao().insertIncomeEntity(invoice.toIncome().toEntity()) else database.invoiceDao().insertInvoice(invoice.toEntity())
         }
         try {
+            lateinit var localized: android.content.Context
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
-                    Locale.setDefault(Locale(language))
-                    val configuration = Configuration(activity.resources.configuration).apply { setLocale(Locale(language)) }
-                    activity.resources.updateConfiguration(configuration, activity.resources.displayMetrics)
-                    activity.setContent { MaterialTheme {
-                        if (isIncome) EditIncomeScreen(id, {}) else EditInvoiceScreen(id, {})
-                    } }
+                    localized = ContextThemeWrapper(activity, activity.theme).apply {
+                        applyOverrideConfiguration(Configuration().apply { setLocale(Locale(language)) })
+                    }
+                    activity.setContent {
+                        CompositionLocalProvider(
+                            LocalContext provides localized,
+                            LocalConfiguration provides localized.resources.configuration
+                        ) {
+                            MaterialTheme {
+                                if (isIncome) EditIncomeScreen(id, {}) else EditInvoiceScreen(id, {})
+                            }
+                        }
+                    }
                 }
-                val title = if (language == "es") "Impuestos (3)" else "Taxes (2)"
+                val title = localized.getString(com.gastos.common.R.string.essential_taxes)
                 compose.waitUntil(15_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
                 compose.onNodeWithText(title).performClick()
@@ -75,8 +100,6 @@ class DocumentTaxUiTest {
                 else database.invoiceDao().deleteByIdentity(id, invoice.documentUuid)
             }
             database.close()
-            Locale.setDefault(originalLocale)
-            context.resources.updateConfiguration(originalConfiguration, context.resources.displayMetrics)
         }
     }
 }

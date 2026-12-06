@@ -145,8 +145,8 @@ fun EditIncomeScreen(
                     form.monto, viewModel::updateMonto,
                     when {
                         uiState.isAutonomo && (form.amountIsBase || (form.taxes.isNotEmpty() && form.activityScope == FiscalActivity.BUSINESS.name && !uiState.needsBaseReview)) ->
-                            "Base imponible (sin IVA)"
-                        uiState.isAutonomo -> "Importe cobrado (revisar base)"
+                            stringResource(R.string.tax_base_without_vat)
+                        uiState.isAutonomo -> stringResource(R.string.collected_amount_review_base)
                         else -> stringResource(R.string.amount)
                     },
                     ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true,
@@ -157,19 +157,19 @@ fun EditIncomeScreen(
                     enabled = !uiState.isSaving,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("${form.moneda} · Cambiar")
+                    Text(stringResource(R.string.currency_change_action, form.moneda))
                 }
             }
             if (uiState.isAutonomo && uiState.needsBaseReview) {
                 Text(
-                    "Ingreso antiguo sin base fiscal declarada: revisa la base. El libro lo excluye del 303/130 hasta que lo confirmes.",
+                    stringResource(R.string.needs_base_review_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
             }
             val conceptLabel = when (form.documentKind) {
-                "factura_emitida" -> "Cliente"
-                "nomina" -> "Empresa"
+                "factura_emitida" -> stringResource(R.string.income_client_label)
+                "nomina" -> stringResource(R.string.income_company_label)
                 else -> stringResource(R.string.concept)
             }
             ManualTextField(form.concepto, viewModel::updateConcepto, conceptLabel,
@@ -178,9 +178,13 @@ fun EditIncomeScreen(
             // IRPF visible en S04b solo en Autónomo
             if (uiState.isAutonomo) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Actividad", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.income_activity_section), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(FiscalActivity.BUSINESS to "Actividad", FiscalActivity.PERSONAL to "Personal", FiscalActivity.UNKNOWN to "Sin clasificar").forEach { (value, label) ->
+                    listOf(
+                        FiscalActivity.BUSINESS to stringResource(R.string.income_scope_business),
+                        FiscalActivity.PERSONAL to stringResource(R.string.income_scope_personal),
+                        FiscalActivity.UNKNOWN to stringResource(R.string.income_scope_unknown)
+                    ).forEach { (value, label) ->
                         FilterChip(
                             selected = form.activityScope == value.name,
                             onClick = { viewModel.updateActivityScope(value) },
@@ -191,7 +195,7 @@ fun EditIncomeScreen(
                         )
                     }
                 }
-                Text("IRPF", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.income_irpf_section), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val selectedIrpf = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
                     listOf(15.0 to "15 %", 7.0 to "7 %", 0.0 to "0 %").forEach { (rate, label) ->
@@ -207,7 +211,7 @@ fun EditIncomeScreen(
                     FilterChip(
                         selected = form.withholdingState == WithholdingState.UNKNOWN.name,
                         onClick = { viewModel.markWithholdingUnknown() },
-                        label = { Text("Sin identificar") },
+                        label = { Text(stringResource(R.string.income_unidentified)) },
                         enabled = !uiState.isSaving,
                         modifier = Modifier.heightIn(min = 48.dp),
                         colors = brandFilterChipColors()
@@ -216,7 +220,7 @@ fun EditIncomeScreen(
                 val irpfVal = LocalizedNumbers.parse(form.irpfPercent, locale) ?: 0.0
                 val retention = (amountVal ?: 0.0) * (irpfVal / 100.0)
                 Text(
-                    text = if (irpfVal <= 0.0) "Sin retención" else "Retención −${com.gastos.domain.model.formatMoney(retention, form.moneda, locale)}",
+                    text = if (irpfVal <= 0.0) stringResource(R.string.income_no_withholding) else stringResource(R.string.income_withholding_amount, com.gastos.domain.model.formatMoney(retention, form.moneda, locale)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -380,19 +384,22 @@ fun EditIncomeScreen(
 
             Text(stringResource(com.gastos.common.R.string.manual_income_kind), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "Ingreso general", "factura_emitida" to "Factura cobrada",
-                    "nomina" to "Nómina").forEach { (value, label) ->
+                listOf(
+                    "" to stringResource(R.string.income_kind_general),
+                    "factura_emitida" to stringResource(R.string.income_kind_collected_invoice),
+                    "nomina" to stringResource(R.string.document_payroll)
+                ).forEach { (value, label) ->
                     FilterChip(enabled = !uiState.isSaving, selected = if (value.isEmpty()) form.documentKind !in listOf("factura_emitida", "nomina") else form.documentKind == value, onClick = { viewModel.updateDocumentField("kind", value) }, label = { Text(label) }, modifier = Modifier.heightIn(min = 48.dp), colors = brandFilterChipColors())
                 }
             }
             if (form.documentKind == "factura_emitida") {
                 Text(
-                    text = "Registro interno. FinAI no emite facturas.",
+                    text = stringResource(R.string.income_internal_record_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (uiState.isAutonomo) {
-                    ManualTextField(form.recipientTaxId, viewModel::updateRecipientTaxId, "NIF del cliente")
+                    ManualTextField(form.recipientTaxId, viewModel::updateRecipientTaxId, stringResource(R.string.income_client_tax_id))
                 }
             }
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_document_data), ManualSection.DOCUMENT, uiState.fieldErrors, uiState.validationAttempt) {
@@ -422,10 +429,10 @@ fun EditIncomeScreen(
             if (uiState.isAutonomo) {
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_taxes), ManualSection.TAXES, uiState.fieldErrors, uiState.validationAttempt,
                 summary = manualTaxSummary(form.taxes, form.ivaPercent, locale)) {
-                Text("Tratamiento IVA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.income_vat_treatment_section), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val selectedVat = LocalizedNumbers.parse(form.ivaPercent, locale)
-                    listOf(21.0 to "21 %", 10.0 to "10 %", 4.0 to "4 %", 0.0 to "0 % donativo").forEach { (rate, label) ->
+                    listOf(21.0 to "21 %", 10.0 to "10 %", 4.0 to "4 %", 0.0 to stringResource(R.string.income_vat_zero_donation)).forEach { (rate, label) ->
                         FilterChip(
                             selected = form.taxes.isEmpty() && form.vatTreatment != TaxTreatment.UNKNOWN.name && selectedVat == rate,
                             onClick = { viewModel.selectVatPreset(rate, locale) },
@@ -436,9 +443,9 @@ fun EditIncomeScreen(
                         )
                     }
                     listOf(
-                        TaxTreatment.EXEMPT to "Exenta art. 20",
-                        TaxTreatment.OUT_OF_SCOPE to "Cliente fuera de España",
-                        TaxTreatment.UNKNOWN to "Sin identificar"
+                        TaxTreatment.EXEMPT to stringResource(R.string.income_vat_exempt_art20),
+                        TaxTreatment.OUT_OF_SCOPE to stringResource(R.string.income_vat_outside_spain),
+                        TaxTreatment.UNKNOWN to stringResource(R.string.income_unidentified)
                     ).forEach { (treatment, label) ->
                         FilterChip(
                             selected = form.vatTreatment == treatment.name,

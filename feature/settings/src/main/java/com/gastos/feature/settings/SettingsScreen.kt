@@ -469,11 +469,11 @@ fun SettingsScreen(
             }
 
             if (page == SettingsPage.PREFERENCES) {
+            val currentMode = uiState.settings.userProfileMode ?: com.gastos.domain.model.UserProfileMode.AUTONOMO
             SettingsSection(
                 title = "Modo de uso",
                 icon = Icons.Outlined.PersonOutline
             ) {
-                val currentMode = uiState.settings.userProfileMode ?: com.gastos.domain.model.UserProfileMode.AUTONOMO
                 Text(
                     text = "Particular oculta la capa fiscal (IVA, IRPF, trimestre, NIF y exportación para gestoría). Autónomo la muestra al completo.",
                     style = MaterialTheme.typography.bodySmall,
@@ -496,14 +496,16 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsSection(
-                title = "Tu situación fiscal",
-                icon = Icons.Outlined.AccountBalance
-            ) {
-                FiscalSetupCard(
-                    setup = uiState.settings.fiscalSetup,
-                    onSave = { viewModel.saveFiscalSetup(it) }
-                )
+            if (currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO) {
+                SettingsSection(
+                    title = "Tu situación fiscal",
+                    icon = Icons.Outlined.AccountBalance
+                ) {
+                    FiscalSetupCard(
+                        setup = uiState.settings.fiscalSetup,
+                        onSave = { viewModel.saveFiscalSetup(it) }
+                    )
+                }
             }
 
             // Sección Recordatorios (S12.1: permiso diferido con pre-prompt)

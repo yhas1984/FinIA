@@ -20,11 +20,14 @@ sealed interface CountryResolution {
  */
 object ReformGateAndroid {
 
+    @Volatile private var cachedPlayCountry: String? = null
+    @Volatile private var playLookupAttempted: Boolean = false
+
     private fun decide(
         settings: AppSettings,
         billingCountry: String?,
         playResolved: Boolean
-    ): CountryResolution =
+    ): CountryResolution.Decided =
         CountryResolution.Decided(
             ReformGate.stateFor(
                 userCountry = settings.defaultCountry.takeIf { settings.defaultCountryChosen },
@@ -36,15 +39,39 @@ object ReformGateAndroid {
             playResolved = playResolved
         )
 
-    fun fromSettings(settings: AppSettings): CountryResolution? =
+    fun fromSettings(settings: AppSettings): CountryResolution.Decided? =
         if (settings.defaultCountryChosen) decide(settings, billingCountry = null, playResolved = false) else null
 
-    suspend fun resolve(context: Context, settings: AppSettings): CountryResolution {
+    /** Resolución síncrona cuando ya hay país elegido, override QA o lectura Play en caché de proceso. */
+    fun fromKnownSettings(settings: AppSettings): CountryResolution.Decided? {
         fromSettings(settings)?.let { return it }
         if (ReformGate.debugOverrideValue() != null) {
             return decide(settings, billingCountry = null, playResolved = false)
         }
-        val billingCountry = PlayCountryProvider.countryCode(context)
+        if (playLookupAttempted) {
+            return decide(settings, cachedPlayCountry, playResolved = true)
+        }
+        return null
+    }
+
+    suspend fun resolve(context: Context, settings: AppSettings): CountryResolution.Decided {
+        fromSettings(settings)?.let { return it }
+        if (ReformGate.debugOverrideValue() != null) {
+            return decide(settings, billingCountry = null, playResolved = false)
+        }
+        val billingCountry = if (playLookupAttempted) {
+            cachedPlayCountry
+        } else {
+            PlayCountryProvider.countryCode(context).also {
+                cachedPlayCountry = it
+                playLookupAttempted = true
+            }
+        }
         return decide(settings, billingCountry, playResolved = true)
+    }
+
+    internal fun resetCacheForTest() {
+        cachedPlayCountry = null
+        playLookupAttempted = false
     }
 }

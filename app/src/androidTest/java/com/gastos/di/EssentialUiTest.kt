@@ -68,9 +68,11 @@ class EssentialUiTest {
     }
 
     @Test fun dashboardBotOpensChatAndManualFormRetainsInvalidDraft() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
-            scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
+        val savedLocale = Locale.getDefault()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
+                scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
             shot("home")
             compose.onNodeWithContentDescription(text(com.gastos.R.string.new_expense)).assertDoesNotExist()
             compose.onNodeWithContentDescription(text(com.gastos.R.string.new_income)).assertDoesNotExist()
@@ -97,12 +99,16 @@ class EssentialUiTest {
             compose.onNodeWithText(text(com.gastos.common.R.string.essential_keep_editing)).performClick()
             compose.onNodeWithContentDescription(text(com.gastos.common.R.string.essential_back)).performClick()
             compose.onNodeWithText(text(com.gastos.common.R.string.essential_discard)).performClick()
-            compose.onNodeWithTag("chat_composer").assertIsDisplayed()
+                compose.onNodeWithTag("chat_composer").assertIsDisplayed()
+            }
+        } finally {
+            Locale.setDefault(savedLocale)
         }
     }
 
     @Test fun settingsConnectionsAndWidgetEditorNavigateWithoutDuplicatedActions() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription(text(com.gastos.feature.dashboard.R.string.settings)).fetchSemanticsNodes().isNotEmpty() }
             settings()
             shot("settings")
             compose.onNodeWithText(text(com.gastos.common.R.string.essential_gemini_hint)).performClick()
@@ -130,6 +136,7 @@ class EssentialUiTest {
 
     @Test fun listPlusButtonsOpenManualFormsAndBackReturnsToTheSameList() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
             for ((tab, field, save) in listOf(
                 Triple(com.gastos.R.string.expenses_title, com.gastos.feature.invoices.R.string.provider, com.gastos.common.R.string.manual_save_expense),
                 Triple(com.gastos.R.string.income_title, com.gastos.feature.incomes.R.string.concept, com.gastos.common.R.string.manual_save_income)
@@ -157,6 +164,7 @@ class EssentialUiTest {
         val expenses = kotlinx.coroutines.runBlocking { database.invoiceDao().documentRecords() }.filter { it.tipo == com.gastos.domain.model.InvoiceType.GASTO }
         val incomes = kotlinx.coroutines.runBlocking { database.incomeDao().documentRecords() }
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
             for ((title, concept, screenshot) in listOf(Triple(com.gastos.R.string.expenses_title, expenses.firstOrNull()?.proveedor, "expenses"), Triple(com.gastos.R.string.income_title, incomes.firstOrNull()?.concepto, "income"))) {
                 compose.onNode(hasText(text(title)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
                 compose.onNodeWithText(text(com.gastos.common.R.string.essential_all_periods)).assertIsSelected()

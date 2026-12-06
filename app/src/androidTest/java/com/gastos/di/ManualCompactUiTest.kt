@@ -48,6 +48,7 @@ class ManualCompactUiTest {
         compose.onNodeWithTag("dashboard_list").performScrollToNode(hasContentDescription(description))
     }
     private fun manual(income: Boolean) {
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
         scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
         compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).performClick()
         compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.chatbot_scan)).performClick()
@@ -96,7 +97,7 @@ class ManualCompactUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             manual(true)
             shot("income-new")
-            compose.onNode(hasText("Base imponible (sin IVA)") and hasSetTextAction()).performTextInput("1500,50")
+            field(com.gastos.feature.incomes.R.string.tax_base_without_vat).performTextInput("1500,50")
             field(com.gastos.feature.incomes.R.string.concept).performTextInput("Nómina de pruebas sin guardar")
             compose.onAllNodesWithText(text(com.gastos.feature.incomes.R.string.document_payroll)).onFirst().performScrollTo().performClick()
             field(com.gastos.feature.incomes.R.string.gross_amount).performScrollTo().assertTextContains("")

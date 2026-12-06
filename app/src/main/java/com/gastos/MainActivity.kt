@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
@@ -188,27 +189,47 @@ class MainActivity : ComponentActivity() {
             }
 
             // Reforma 2.0 silenciosa: país fiscal elegido > Play > perfil. Sin pregunta de país.
-            var countryResolution by remember { mutableStateOf<CountryResolution>(CountryResolution.Resolving) }
+            // Se conserva la última resolución decidida en rememberSaveable/caché de proceso para
+            // no volver a CountrySplash ni desmontar FinAIApp/NavHost en recreate() o rotación.
+            var savedStateName by rememberSaveable { mutableStateOf<String?>(null) }
+            var savedPlayCountry by rememberSaveable { mutableStateOf<String?>(null) }
+            var savedPlayResolved by rememberSaveable { mutableStateOf(false) }
+            val savedResolution: CountryResolution.Decided? = savedStateName?.let { name ->
+                runCatching {
+                    CountryResolution.Decided(
+                        state = com.gastos.domain.reform.ReformCountryState.valueOf(name),
+                        playCountry = savedPlayCountry,
+                        playResolved = savedPlayResolved
+                    )
+                }.getOrNull()
+            }
+            val syncResolution: CountryResolution.Decided? = if (!uiState.isLoading) {
+                com.gastos.ReformGateAndroid.fromKnownSettings(uiState.settings)
+            } else {
+                null
+            }
+            var resolvedInSession by remember { mutableStateOf<CountryResolution.Decided?>(null) }
+
             LaunchedEffect(
                 uiState.isLoading,
                 uiState.settings.defaultCountryChosen,
                 uiState.settings.defaultCountry,
                 uiState.settings.userProfileMode
             ) {
-                countryResolution = CountryResolution.Resolving
-                val resolved = if (uiState.isLoading) {
-                    CountryResolution.Resolving
-                } else {
-                    com.gastos.ReformGateAndroid.resolve(this@MainActivity, uiState.settings)
-                }
-                countryResolution = resolved
+                if (uiState.isLoading) return@LaunchedEffect
+                val resolved = com.gastos.ReformGateAndroid.resolve(this@MainActivity, uiState.settings)
+                resolvedInSession = resolved
+                savedStateName = resolved.state.name
+                savedPlayCountry = resolved.playCountry
+                savedPlayResolved = resolved.playResolved
                 // The workbook must see the same Play country as the app gate.
-                if (resolved is CountryResolution.Decided && resolved.playResolved) {
+                if (resolved.playResolved) {
                     settingsViewModel.updatePlayCountry(resolved.playCountry)
                 }
             }
-            val reformEnabled = when (val resolution = countryResolution) {
-                is CountryResolution.Decided -> resolution.state == com.gastos.domain.reform.ReformCountryState.ES
+            val countryResolution: CountryResolution = syncResolution ?: resolvedInSession ?: savedResolution ?: CountryResolution.Resolving
+            val reformEnabled = when (countryResolution) {
+                is CountryResolution.Decided -> countryResolution.state == com.gastos.domain.reform.ReformCountryState.ES
                 // Mientras se consulta Play, el perfil ya decide para no parpadear.
                 CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
@@ -216,7 +237,7 @@ class MainActivity : ComponentActivity() {
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled
             ) {
-                when (val resolution = countryResolution) {
+                when (countryResolution) {
                     CountryResolution.Resolving -> CountrySplash()
                     is CountryResolution.Decided -> FinAIApp(
                         importedDocument = importedDocument,
