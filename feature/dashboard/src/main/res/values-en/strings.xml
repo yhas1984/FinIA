@@ -3,7 +3,7 @@
     <string name="dashboard_title">Dashboard</string>
     <string name="expenses_title">Expenses</string>
     <string name="income_title">Income</string>
-    <string name="assistant_row_label">AI assistant · Optional</string>
+    <string name="assistant_row_label">FinAI Assistant</string>
     <string name="assistant_row_description">Open AI assistant</string>
     <string name="open_ai_assistant">Open AI assistant</string>
     <string name="new_expense">New expense</string>

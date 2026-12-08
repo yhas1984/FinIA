@@ -106,6 +106,12 @@ class BillingManager internal constructor(
         }
     }
 
+    /** Resultado de una consulta explícita a Play; [completed] separa «sin compra» de «sin respuesta». */
+    data class AiSubscriptionQuery(
+        val purchase: SubscriptionPurchase?,
+        val completed: Boolean
+    )
+
     val isDebugBuild: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     private val legacyPremium = prefs.getBoolean(KEY_IS_PREMIUM, false)
     private var playEntitled: Boolean = prefs.getBoolean(KEY_PLAY_PREMIUM, legacyPremium) &&
@@ -209,35 +215,44 @@ class BillingManager internal constructor(
 
     fun queryProductDetails() {
         val client = billingClient ?: return
-        val params = QueryProductDetailsParams.newBuilder()
-            .setProductList(
-                BillingCatalog.all.map { spec ->
-                    QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(spec.productId)
-                        .setProductType(
-                            when (spec.kind) {
-                                BillingProductKind.INAPP -> BillingClient.ProductType.INAPP
-                                BillingProductKind.SUBS -> BillingClient.ProductType.SUBS
-                            }
-                        )
-                        .build()
+        // Play Billing rechaza mezclar INAPP y SUBS en una sola petición.
+        BillingCatalog.productQueryGroups().forEach { (kind, productIds) ->
+            if (productIds.isEmpty()) return@forEach
+            val productType = when (kind) {
+                BillingProductKind.INAPP -> BillingClient.ProductType.INAPP
+                BillingProductKind.SUBS -> BillingClient.ProductType.SUBS
+            }
+            val params = QueryProductDetailsParams.newBuilder()
+                .setProductList(
+                    productIds.map { productId ->
+                        QueryProductDetailsParams.Product.newBuilder()
+                            .setProductId(productId)
+                            .setProductType(productType)
+                            .build()
+                    }
+                )
+                .build()
+            client.queryProductDetailsAsync(params) { result, queryResult ->
+                if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                    SafeLog.e(TAG, "Error consultando $productType: ${result.responseCode}")
+                    return@queryProductDetailsAsync
                 }
-            )
-            .build()
-        client.queryProductDetailsAsync(params) { result, queryResult ->
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                 val details = queryResult.productDetailsList
-                _productDetails.value = details.firstOrNull { it.productId == PREMIUM_SKU }
-                _aiProductDetails.value = details.firstOrNull { it.productId == AI_SUBSCRIPTION_SKU }
-                _aiPlanOffers.value = _aiProductDetails.value?.let(::planOffersFrom).orEmpty()
-                if (_productDetails.value == null) {
-                    SafeLog.w(TAG, "Producto $PREMIUM_SKU no encontrado en Play Console")
+                when (kind) {
+                    BillingProductKind.INAPP -> {
+                        _productDetails.value = details.firstOrNull { it.productId == PREMIUM_SKU }
+                        if (_productDetails.value == null) {
+                            SafeLog.w(TAG, "Producto $PREMIUM_SKU no encontrado en Play Console")
+                        }
+                    }
+                    BillingProductKind.SUBS -> {
+                        _aiProductDetails.value = details.firstOrNull { it.productId == AI_SUBSCRIPTION_SKU }
+                        _aiPlanOffers.value = _aiProductDetails.value?.let(::planOffersFrom).orEmpty()
+                        if (_aiPlanOffers.value.isEmpty()) {
+                            SafeLog.w(TAG, "Suscripción $AI_SUBSCRIPTION_SKU sin planes base en Play Console")
+                        }
+                    }
                 }
-                if (_aiPlanOffers.value.isEmpty()) {
-                    SafeLog.w(TAG, "Suscripción $AI_SUBSCRIPTION_SKU sin planes base en Play Console")
-                }
-            } else {
-                SafeLog.e(TAG, "Error consultando productos: ${result.responseCode}")
             }
         }
     }
@@ -387,8 +402,17 @@ class BillingManager internal constructor(
      * Consulta Play y espera la respuesta para que «Vincular» no compita con el refresco
      * automático: con Play cargando, `retryLink` leía una compra todavía nula.
      */
-    suspend fun refreshAndAwaitPurchase(timeoutMillis: Long = 10_000L): SubscriptionPurchase? {
-        val client = awaitBillingClient() ?: return _aiSubscriptionPurchase.value
+    suspend fun refreshAndAwaitPurchase(timeoutMillis: Long = 10_000L): SubscriptionPurchase? =
+        refreshAndAwaitSubscriptionQuery(timeoutMillis).purchase
+
+    /**
+     * Igual que [refreshAndAwaitPurchase], pero distingue «Play no tiene suscripción» de
+     * «no se pudo consultar Play». El arranque no debe borrar una sesión válida por un
+     * corte transitorio de red o de servicio.
+     */
+    suspend fun refreshAndAwaitSubscriptionQuery(timeoutMillis: Long = 10_000L): AiSubscriptionQuery {
+        val client = awaitBillingClient()
+            ?: return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         val params = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
@@ -400,10 +424,11 @@ class BillingManager internal constructor(
                 continuation.invokeOnCancellation { }
             }
         }
-        if (response != null && response.first.responseCode == BillingClient.BillingResponseCode.OK) {
-            handleSubscriptionPurchases(response.second)
+        if (response == null || response.first.responseCode != BillingClient.BillingResponseCode.OK) {
+            return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
-        return _aiSubscriptionPurchase.value
+        handleSubscriptionPurchases(response.second)
+        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = true)
     }
 
     /** Consulta las suscripciones activas; el vínculo con la cuenta lo hace `/v2`. */

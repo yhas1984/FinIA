@@ -347,6 +347,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.markOnboardingSeen() }
     }
 
+    fun markAssistantFabOnboardingSeen() {
+        viewModelScope.launch { settingsRepository.markAssistantFabOnboardingSeen() }
+    }
+
     fun markFirstExpenseSavedShown() {
         viewModelScope.launch { settingsRepository.markFirstExpenseSavedShown() }
     }

@@ -69,6 +69,7 @@ class AccountDeletionCoordinatorTest {
         override suspend fun retryLink(): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun linkLegacyPremium(purchaseToken: String): ApiResult<Unit> = error("not used")
         override suspend fun refreshStatus(): ApiResult<SubscriptionStatus> = error("not used")
+        override suspend fun disableManaged(reason: String) { error("not used") }
         override suspend fun signOutLocal() { signedOut++ }
     }
 

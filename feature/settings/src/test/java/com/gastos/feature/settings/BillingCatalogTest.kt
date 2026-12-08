@@ -21,6 +21,21 @@ class BillingCatalogTest {
     }
 
     @Test
+    fun `product queries split INAPP and SUBS without losing any SKU`() {
+        val groups = BillingCatalog.productQueryGroups()
+
+        assertEquals(listOf("finai_premium"), groups[BillingProductKind.INAPP])
+        assertEquals(listOf("finai_ai_150"), groups[BillingProductKind.SUBS])
+        assertEquals(
+            BillingCatalog.all.map { it.productId }.toSet(),
+            groups.values.flatten().toSet()
+        )
+        groups.forEach { (kind, ids) ->
+            assertTrue(ids.all { id -> BillingCatalog.all.single { it.productId == id }.kind == kind })
+        }
+    }
+
+    @Test
     fun `subscription accepts only the two contract base plans`() {
         assertTrue(BillingCatalog.isValidBasePlan("mensual"))
         assertTrue(BillingCatalog.isValidBasePlan("anual"))

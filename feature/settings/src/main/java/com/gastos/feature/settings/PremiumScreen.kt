@@ -384,7 +384,10 @@ fun PremiumScreen(
                         .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.priceSummary,
                     isLaunchOffer = uiState.aiPlanOffers.any { it.isLaunchOffer },
                     isPlayActive = uiState.isAiSubscriptionActive,
-                    isLinked = accountState.session.sessionToken != null,
+                    isLinked = aiSubscriptionLinked(
+                        sessionToken = accountState.session.sessionToken,
+                        managedAiEnabled = accountState.session.managedAiEnabled
+                    ),
                     warning = accountState.session.warning,
                     onLink = { accountViewModel.linkSubscription() },
                     onActivate = { basePlanId ->
@@ -561,6 +564,10 @@ internal data class AiIncludedPurchaseState(
     val monthlyEnabled: Boolean,
     val annualEnabled: Boolean
 )
+
+/** Una sesión vinculada exige token y modo gestionado; un token huérfano no cuenta. */
+internal fun aiSubscriptionLinked(sessionToken: String?, managedAiEnabled: Boolean): Boolean =
+    sessionToken != null && managedAiEnabled
 
 /**
  * Con una suscripción activa en Play pero sin vincular solo se ofrece «Vincular»:

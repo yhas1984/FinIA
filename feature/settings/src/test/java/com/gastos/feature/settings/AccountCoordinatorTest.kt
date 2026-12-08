@@ -43,6 +43,8 @@ class AccountCoordinatorTest {
         )
         val billing = mockk<BillingManager>(relaxed = true)
         every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+        coEvery { billing.refreshAndAwaitSubscriptionQuery(any()) } returns
+            BillingManager.AiSubscriptionQuery(purchase = null, completed = true)
         val ai = mockk<AIService>(relaxed = true)
         coEvery { subscriptions.signOutLocal() } just Runs
         every { ai.setManagedAiEnabled(any()) } just Runs
@@ -61,6 +63,11 @@ class AccountCoordinatorTest {
         )
         val billing = mockk<BillingManager>(relaxed = true)
         every { billing.isAiSubscriptionActive } returns MutableStateFlow(true)
+        coEvery { billing.refreshAndAwaitSubscriptionQuery(any()) } returns
+            BillingManager.AiSubscriptionQuery(
+                purchase = SubscriptionPurchase("token-1", "finai_ai_150", null),
+                completed = true
+            )
         val ai = mockk<AIService>(relaxed = true)
         coEvery { subscriptions.signOutLocal() } just Runs
         every { ai.setManagedAiEnabled(any()) } just Runs
@@ -72,11 +79,56 @@ class AccountCoordinatorTest {
     }
 
     @Test
-    fun `final link failure disables managed AI`() = runBlocking {
+    fun `startup keeps the session when play cannot be queried`() = runBlocking {
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(
+            AccountSessionState(sessionToken = "session-1", managedAiEnabled = true)
+        )
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+        coEvery { billing.refreshAndAwaitSubscriptionQuery(any()) } returns
+            BillingManager.AiSubscriptionQuery(purchase = null, completed = false)
+        val ai = mockk<AIService>(relaxed = true)
+        coEvery { subscriptions.signOutLocal() } just Runs
+        every { ai.setManagedAiEnabled(any()) } just Runs
+
+        coordinator(subscriptions, billing, ai).cleanupOrphanManagedSession()
+
+        coVerify(exactly = 0) { subscriptions.signOutLocal() }
+        verify(exactly = 0) { ai.setManagedAiEnabled(any()) }
+    }
+
+    @Test
+    fun `startup does not delete a token saved while play was queried`() = runBlocking {
+        val session = MutableStateFlow(
+            AccountSessionState(sessionToken = "old-session", managedAiEnabled = true)
+        )
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns session
+        coEvery { subscriptions.signOutLocal() } just Runs
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+        coEvery { billing.refreshAndAwaitSubscriptionQuery(any()) } answers {
+            // Simula linkWithBackoff guardando la sesión nueva antes del borrado.
+            session.value = session.value.copy(sessionToken = "new-session")
+            BillingManager.AiSubscriptionQuery(purchase = null, completed = true)
+        }
+        val ai = mockk<AIService>(relaxed = true)
+        every { ai.setManagedAiEnabled(any()) } just Runs
+
+        coordinator(subscriptions, billing, ai).cleanupOrphanManagedSession()
+
+        coVerify(exactly = 0) { subscriptions.signOutLocal() }
+        verify(exactly = 0) { ai.setManagedAiEnabled(any()) }
+    }
+
+    @Test
+    fun `final link failure disables managed AI and persists the warning`() = runBlocking {
         val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
         every { subscriptions.sessionState } returns MutableStateFlow(AccountSessionState())
         coEvery { subscriptions.verifyAiSubscription(any()) } returns
             ApiResult.Failure(500, "ERROR", "No se pudo verificar")
+        coEvery { subscriptions.disableManaged(any()) } just Runs
         val billing = mockk<BillingManager>(relaxed = true)
         every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
         val ai = mockk<AIService>(relaxed = true)
@@ -88,6 +140,7 @@ class AccountCoordinatorTest {
         )
 
         coVerify(exactly = 1) { subscriptions.verifyAiSubscription(any()) }
+        coVerify(exactly = 1) { subscriptions.disableManaged(any()) }
         verify(exactly = 1) { ai.setManagedAiEnabled(false) }
     }
 }

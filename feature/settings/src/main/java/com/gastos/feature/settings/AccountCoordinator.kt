@@ -19,6 +19,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,6 +41,9 @@ class AccountCoordinator @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
+
+    /** Serializa el vínculo con `/v2` y la limpieza de una sesión huérfana al arrancar. */
+    private val subscriptionLinkMutex = Mutex()
 
     fun ensureStarted() {
         if (started) return
@@ -137,10 +142,18 @@ class AccountCoordinator @Inject constructor(
     /**
      * Si queda un `session_token` persistido pero Play ya no conserva la suscripción,
      * no se mantiene una sesión gestionada huérfana hasta que llegue un 403.
+     *
+     * Espera la consulta real a Play y la serializa con [linkWithBackoff]: un arranque
+     * con Play aún cargando o sin red no debe destruir una sesión de pago válida.
      */
     internal suspend fun cleanupOrphanManagedSession() {
-        val session = subscriptionRepository.sessionState.value
-        if (session.sessionToken != null && !billingManager.isAiSubscriptionActive.value) {
+        subscriptionLinkMutex.withLock {
+            val tokenAtStart = subscriptionRepository.sessionState.value.sessionToken ?: return
+            val query = billingManager.refreshAndAwaitSubscriptionQuery()
+            if (!query.completed) return
+            if (query.purchase != null || billingManager.isAiSubscriptionActive.value) return
+            // Relee justo antes de borrar: si un vínculo guardó otro token, no lo pisamos.
+            if (subscriptionRepository.sessionState.value.sessionToken != tokenAtStart) return
             subscriptionRepository.signOutLocal()
             aiService.setManagedAiEnabled(false)
         }
@@ -151,19 +164,25 @@ class AccountCoordinator @Inject constructor(
         purchase: com.gastos.domain.account.SubscriptionPurchase,
         delays: LongArray = LINK_RETRY_DELAYS
     ) {
-        for ((index, wait) in delays.withIndex()) {
-            if (wait > 0) delay(wait)
-            when (val result = subscriptionRepository.verifyAiSubscription(purchase)) {
-                is ApiResult.Success -> {
-                    aiService.setManagedAiEnabled(true)
-                    return
-                }
-                is ApiResult.Failure -> {
-                    if (result.code == "SIN_CUENTA") return
-                    if (index == delays.lastIndex) {
-                        // Sin vínculo tras agotar reintentos: no mantener la IA gestionada activa.
-                        aiService.setManagedAiEnabled(false)
+        subscriptionLinkMutex.withLock {
+            for ((index, wait) in delays.withIndex()) {
+                if (wait > 0) delay(wait)
+                when (val result = subscriptionRepository.verifyAiSubscription(purchase)) {
+                    is ApiResult.Success -> {
+                        aiService.setManagedAiEnabled(true)
                         return
+                    }
+                    is ApiResult.Failure -> {
+                        if (result.code == "SIN_CUENTA") return
+                        if (index == delays.lastIndex) {
+                            // Sin vínculo tras agotar reintentos: persistir la degradación y avisar.
+                            subscriptionRepository.disableManaged(
+                                "No se pudo verificar tu suscripción de IA con Google Play. " +
+                                    "Vuelve a vincularla o sigue en modo manual."
+                            )
+                            aiService.setManagedAiEnabled(false)
+                            return
+                        }
                     }
                 }
             }

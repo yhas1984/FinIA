@@ -15,7 +15,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -58,6 +60,7 @@ import com.gastos.feature.settings.SettingsViewModel
 import com.gastos.feature.settings.PremiumScreen
 import com.gastos.feature.backup.BackupScreen
 import com.gastos.feature.chatbot.ChatbotScreen
+import com.gastos.common.design.LocalReformEnabled
 import com.gastos.repository.FloatingButtonIds
 import com.gastos.repository.FloatingButtonPosition
 import com.gastos.repository.AiSessionProvider
@@ -447,6 +450,7 @@ fun FinAIApp(
                 icon = Icons.Rounded.AutoAwesome,
                 contentDescription = stringResource(R.string.open_ai_assistant),
                 onClick = {
+                    settingsModel.markAssistantFabOnboardingSeen()
                     if (HomeAiAccess.shouldOpenChat(
                             byokKey = settingsState.settings.geminiApiKey,
                             hasManagedSubscription = hasManagedAiSubscription
@@ -491,6 +495,13 @@ fun FinAIApp(
         )
         else -> null
     }
+
+    val showAssistantFabOnboarding = shouldShowAssistantFabOnboarding(
+        reformEnabled = LocalReformEnabled.current,
+        onDashboard = currentDestination?.route == Screen.Dashboard.route,
+        fontScale = LocalDensity.current.fontScale,
+        seen = settingsState.isLoading || settingsState.settings.assistantFabOnboardingSeen
+    )
 
     LaunchedEffect(
         currentDestination?.route,
@@ -576,10 +587,18 @@ fun FinAIApp(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = {
-            // Base a 160 dp: 80 dp de nav + 80 dp de aire sobre los dos flotantes.
+            // Con bottomBar el Scaffold ya reserva su altura; el inset solo hace falta sin barra.
             SnackbarHost(
                 snackbarHostState,
-                modifier = Modifier.navigationBarsPadding().padding(bottom = 80.dp)
+                modifier = Modifier
+                    .then(
+                        if (snackbarUsesNavigationInset(showBottomBar)) {
+                            Modifier.navigationBarsPadding()
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(bottom = snackbarBottomPadding(floatingButton != null))
             )
         },
         bottomBar = {
@@ -916,12 +935,28 @@ fun FinAIApp(
                     onPositionChanged = { position ->
                         onFloatingButtonPositionChanged(spec.id, position)
                     },
+                    onDragStarted = {
+                        if (spec.id == FloatingButtonIds.DASHBOARD_AI) {
+                            settingsModel.markAssistantFabOnboardingSeen()
+                        }
+                    },
                     shape = spec.shape,
                     border = spec.border,
                     elevation = spec.elevation,
                     containerColor = spec.containerColor,
                     contentColor = spec.contentColor,
                     pressedOverlayColor = spec.pressedOverlayColor
+                )
+            }
+            if (showAssistantFabOnboarding) {
+                AssistantFabCoachMark(
+                    onDismiss = { settingsModel.markAssistantFabOnboardingSeen() },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 16.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 16.dp + 56.dp + 12.dp
+                        )
                 )
             }
         }
@@ -1076,3 +1111,18 @@ fun FinAIApp(
         )
     }
 }
+
+/** El aviso de primera vez solo aplica al tema 2.0 y cuando la fila no está visible. */
+internal fun shouldShowAssistantFabOnboarding(
+    reformEnabled: Boolean,
+    onDashboard: Boolean,
+    fontScale: Float,
+    seen: Boolean
+): Boolean = reformEnabled && onDashboard && !seen && fontScale < 1.3f
+
+/** Con bottomBar, el Scaffold ya deja el snackbar sobre la NavigationBar. */
+internal fun snackbarUsesNavigationInset(showBottomBar: Boolean): Boolean = !showBottomBar
+
+/** 80 dp sobre los flotantes; 16 dp cuando la pantalla no tiene FAB. */
+internal fun snackbarBottomPadding(hasFloatingButton: Boolean): Dp =
+    if (hasFloatingButton) 80.dp else 16.dp

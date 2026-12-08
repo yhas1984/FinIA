@@ -11,10 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.gastos.common.design.EssentialHeader
+import com.gastos.common.design.LocalReformEnabled
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +92,10 @@ fun DashboardScreen(
     var showQuarterPicker by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    // El acceso al asistente en Inicio es el FAB (54 dp, esquina); no hay fila duplicada.
+    val reformEnabled = LocalReformEnabled.current
+    val fontScale = LocalDensity.current.fontScale
+    val showAssistantRow = !customizationOnly && !uiState.isEditMode &&
+        shouldShowAssistantRow(reformEnabled, fontScale)
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
@@ -290,6 +295,16 @@ fun DashboardScreen(
                 }
             }
 
+            if (showAssistantRow) {
+                item(key = "assistant_row") {
+                    AssistantRow(
+                        onClick = onNavigateToChat,
+                        largeFont = fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE,
+                        legacyEndInset = !reformEnabled
+                    )
+                }
+            }
+
             if (!customizationOnly && !isPro && !uiState.isEditMode) {
                 item(key = "pro_card") {
                     HomeProCard(onOpenPro = onOpenPro)
@@ -453,7 +468,62 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
     }
 }
 
-/** Fila secundaria del asistente IA (v4.4), sin FAB flotante. */
+/** La fila se conserva en Legacy y, en 2.0, solo desde 1,3× para baja visión. */
+internal const val ASSISTANT_ROW_LARGE_FONT_SCALE = 1.3f
+
+internal fun shouldShowAssistantRow(reformEnabled: Boolean, fontScale: Float): Boolean =
+    !reformEnabled || fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE
+
+/** Fila secundaria del asistente IA, con etiqueta persistente desde 1,3×. */
+@Composable
+private fun AssistantRow(
+    onClick: () -> Unit,
+    largeFont: Boolean,
+    legacyEndInset: Boolean
+) {
+    val iconSize = if (largeFont) 48.dp else 24.dp
+    val horizontalPadding = if (largeFont) 12.dp else 16.dp
+    val gap = if (largeFont) 8.dp else 12.dp
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = if (legacyEndInset) 80.dp else 0.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (largeFont) 80.dp else 56.dp)
+                .padding(horizontal = horizontalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            Icon(
+                Icons.Rounded.AutoAwesome,
+                contentDescription = stringResource(R.string.assistant_row_description),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(iconSize)
+            )
+            Text(
+                stringResource(R.string.assistant_row_label),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = if (largeFont) 28.sp else 14.sp,
+                    lineHeight = if (largeFont) 40.sp else 20.sp
+                ),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
 
 /** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
 @Composable

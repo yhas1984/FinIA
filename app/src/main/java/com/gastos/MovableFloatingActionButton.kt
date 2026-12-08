@@ -117,6 +117,9 @@ internal fun offsetToPosition(
     return FloatingButtonPosition(edge, fraction).normalized()
 }
 
+internal fun focusHaloColor(isDark: Boolean, surface: Color, onPrimaryContainer: Color): Color =
+    if (isDark) onPrimaryContainer else surface
+
 internal fun calculateFloatingButtonBounds(
     containerSize: IntSize,
     buttonSize: IntSize,
@@ -146,6 +149,7 @@ internal fun MovableFloatingActionButton(
     contentDescription: String,
     onClick: () -> Unit,
     onPositionChanged: (FloatingButtonPosition) -> Unit,
+    onDragStarted: () -> Unit = {},
     modifier: Modifier = Modifier,
     shape: Shape = MaterialTheme.shapes.large,
     containerColor: Color = MaterialTheme.colorScheme.primary,
@@ -180,7 +184,11 @@ internal fun MovableFloatingActionButton(
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val buttonShape = shape
     val focusInnerColor = MaterialTheme.colorScheme.primary
-    val focusOuterColor = MaterialTheme.colorScheme.surface
+    val focusOuterColor = focusHaloColor(
+        isDark = isDark,
+        surface = MaterialTheme.colorScheme.surface,
+        onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    )
     val resolvedElevation = when {
         isDark -> 0.dp
         isDragging -> 10.dp
@@ -434,6 +442,7 @@ internal fun MovableFloatingActionButton(
                 .pointerInput(id, bounds) {
                     detectDragGesturesAfterLongPress(
                         onDragStart = {
+                            onDragStarted()
                             isDragging = true
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         },

@@ -6,6 +6,9 @@
     <string name="dashboard_title">Inicio</string>
     <string name="expenses_title">Gastos</string>
     <string name="income_title">Ingresos</string>
+    <string name="assistant_fab_onboarding_title">Asistente FinAI</string>
+    <string name="assistant_fab_onboarding_copy">Toca para abrir · mantén para mover</string>
+    <string name="assistant_fab_onboarding_dismiss">Entendido</string>
     <string name="open_ai_assistant">Abrir asistente FinAI</string>
     <string name="new_expense">Nuevo gasto</string>
     <string name="new_income">Nuevo ingreso</string>

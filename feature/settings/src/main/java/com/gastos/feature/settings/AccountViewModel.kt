@@ -38,6 +38,14 @@ data class AccountUiState(
     val email: String? get() = (authState as? AccountAuthState.SignedIn)?.user?.email
 }
 
+/** Mensaje de éxito del borrado; nunca afirma un borrado total si la limpieza local falló. */
+internal fun deletionSuccessMessage(localCleanupFailed: Boolean, deletedLocalData: Boolean): String = when {
+    localCleanupFailed ->
+        "Cuenta eliminada, pero no se pudieron borrar todos los datos locales. Revisa Ajustes o reinstala."
+    deletedLocalData -> "Cuenta eliminada y datos de este móvil borrados."
+    else -> "Cuenta eliminada. Tus datos locales se conservan en este móvil."
+}
+
 @HiltViewModel
 class AccountViewModel @Inject constructor(
     private val auth: AccountAuthRepository,
@@ -230,12 +238,10 @@ class AccountViewModel @Inject constructor(
                     it.copy(
                         accountDeleted = true,
                         reauthRequired = false,
-                        message = when {
-                            result.localCleanupFailed ->
-                                "Cuenta eliminada, pero no se pudieron borrar todos los datos locales. Revisa Ajustes o reinstala."
-                            pendingDeleteLocalData -> "Cuenta eliminada y datos de este móvil borrados."
-                            else -> "Cuenta eliminada. Tus datos locales se conservan en este móvil."
-                        }
+                        message = deletionSuccessMessage(
+                            localCleanupFailed = result.localCleanupFailed,
+                            deletedLocalData = pendingDeleteLocalData
+                        )
                     )
                 }
             }

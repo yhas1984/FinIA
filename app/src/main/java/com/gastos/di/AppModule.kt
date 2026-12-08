@@ -16,6 +16,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -339,16 +340,61 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideUserStorageCleaner(
+        @ApplicationContext context: Context
+    ): com.gastos.storage.UserStorageCleaner {
+        val filesDir = context.filesDir
+        val noBackupDir = context.noBackupFilesDir
+        val cacheDir = context.cacheDir
+        return com.gastos.storage.UserStorageCleaner(
+            directories = listOf(
+                // Snapshots completos del libro y archivo pendiente de subir a Drive.
+                File(noBackupDir, "sheets-recovery"),
+                File(noBackupDir, "cloud-upload"),
+                // Imágenes de facturas y staging de restauración.
+                File(filesDir, "invoice_images"),
+                File(filesDir, "invoice_images.restore_new"),
+                File(filesDir, "invoice_images.restore_old"),
+                // Capturas y PDFs de borradores de documentos.
+                File(filesDir, "document_drafts"),
+                // Exportaciones financieras y cámaras temporales.
+                File(filesDir, "exports"),
+                File(cacheDir, "report_exports"),
+                File(cacheDir, "camera")
+            ),
+            files = listOf(
+                File(filesDir, "invoice_images.restore_swap"),
+                File(filesDir, "backup_restore_journal.json")
+            )
+        )
+    }
+
+    @Provides
+    @Singleton
     fun provideLocalDataCleaner(
         database: AppDatabase,
+        outboxDatabase: RemoteSyncOutboxDatabase,
         settingsRepository: com.gastos.feature.settings.SettingsRepository,
-        migrationBackupCleaner: com.gastos.local.database.MigrationBackupCleaner
+        migrationBackupCleaner: com.gastos.local.database.MigrationBackupCleaner,
+        userStorageCleaner: com.gastos.storage.UserStorageCleaner
     ): com.gastos.repository.LocalDataCleaner =
         AppLocalDataCleaner(
-            clearDatabase = { database.clearAllTables() },
+            clearDatabases = {
+                database.clearAllTables()
+                truncateWal(database)
+                // La cola remota es una base aparte: clearAllTables no la toca.
+                outboxDatabase.clearAllTables()
+                truncateWal(outboxDatabase)
+            },
             clearSettings = { settingsRepository.clearSensitiveUserData() },
-            clearMigrationBackups = { migrationBackupCleaner.clear() }
+            clearMigrationBackups = { migrationBackupCleaner.clear() },
+            clearUserFiles = { userStorageCleaner.clear() }
         )
+
+    /** `VACUUM` de Room deja la BD compactada; truncar el WAL evita restos de filas borradas. */
+    private fun truncateWal(database: androidx.room.RoomDatabase) {
+        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
+    }
 
     @Provides
     @Singleton

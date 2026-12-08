@@ -1,5 +1,8 @@
 package com.gastos
 
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -7,10 +10,19 @@ import java.io.File
 class MainActivityInsetsTest {
 
     @Test
-    fun `main snackbar clears the system navigation bar and both floating buttons`() {
+    fun `bottom bar already consumes the navigation inset and a floating button adds 80 dp`() {
+        assertFalse(snackbarUsesNavigationInset(showBottomBar = true))
+        assertTrue(snackbarUsesNavigationInset(showBottomBar = false))
+        assertEquals(80.dp, snackbarBottomPadding(hasFloatingButton = true))
+        assertEquals(16.dp, snackbarBottomPadding(hasFloatingButton = false))
+    }
+
+    @Test
+    fun `main snackbar applies the inset only when there is no bottom bar`() {
         val source = File("src/main/java/com/gastos/MainActivity.kt").readText()
-        assertTrue(source.contains("SnackbarHost("))
-        assertTrue(source.contains("navigationBarsPadding().padding(bottom = 80.dp)"))
+        assertTrue(source.contains("snackbarUsesNavigationInset(showBottomBar)"))
+        assertTrue(source.contains("snackbarBottomPadding(floatingButton != null)"))
+        assertFalse(source.contains("navigationBarsPadding().padding(bottom = 80.dp)"))
     }
 
     @Test

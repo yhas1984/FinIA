@@ -27,6 +27,10 @@ object BillingCatalog {
 
     fun ofKind(kind: BillingProductKind): List<BillingProductSpec> = all.filter { it.kind == kind }
 
+    /** Play Billing exige una petición por tipo; nunca mezclar INAPP y SUBS. */
+    fun productQueryGroups(): Map<BillingProductKind, List<String>> =
+        all.groupBy({ it.kind }, { it.productId })
+
     fun isValidBasePlan(basePlanId: String?): Boolean =
         basePlanId != null && basePlanId in aiSubscription.basePlanIds
 
