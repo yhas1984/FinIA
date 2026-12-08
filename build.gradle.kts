@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.google.devtools.ksp) apply false
     alias(libs.plugins.hilt.android) apply false
+    // Solo se aplica en :app cuando existe app/google-services.json (ver app/build.gradle.kts).
+    alias(libs.plugins.google.services) apply false
 }
 
 subprojects {

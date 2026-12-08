@@ -53,6 +53,7 @@ import com.gastos.feature.backup.BackupScreen
 import com.gastos.feature.chatbot.ChatbotScreen
 import com.gastos.repository.FloatingButtonIds
 import com.gastos.repository.FloatingButtonPosition
+import com.gastos.repository.AiSessionProvider
 import com.gastos.ui.theme.GastosEIngresosTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -66,6 +67,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var installAttributionStore: InstallAttributionStore
     @Inject lateinit var installReferrerGateway: InstallReferrerGateway
     @Inject lateinit var inAppReviewTracker: InAppReviewTracker
+    @Inject lateinit var aiSessionProvider: AiSessionProvider
+    @Inject lateinit var accountCoordinator: com.gastos.feature.settings.AccountCoordinator
 
     private var importedDocument by mutableStateOf<android.net.Uri?>(null)
 
@@ -156,6 +159,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyReformOverride(intent)
+        accountCoordinator.ensureStarted()
         lifecycleScope.launch {
             runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
         }
@@ -233,6 +237,8 @@ class MainActivity : ComponentActivity() {
                 // Mientras se consulta Play, el perfil ya decide para no parpadear.
                 CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
+            val accountSession by aiSessionProvider.state.collectAsStateWithLifecycle()
+            val hasManagedAiSubscription = accountSession.sessionToken != null && accountSession.managedAiEnabled
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled
@@ -246,7 +252,8 @@ class MainActivity : ComponentActivity() {
                         floatingButtonPositions = uiState.floatingButtonPositions,
                         onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
                         settingsModel = settingsViewModel,
-                        installAttributionStore = installAttributionStore
+                        installAttributionStore = installAttributionStore,
+                        hasManagedAiSubscription = hasManagedAiSubscription
                     )
                 }
             }
@@ -309,7 +316,8 @@ fun FinAIApp(
     floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
     onFloatingButtonPositionChanged: (String, FloatingButtonPosition) -> Unit = { _, _ -> },
     settingsModel: SettingsViewModel = hiltViewModel(),
-    installAttributionStore: InstallAttributionStore? = null
+    installAttributionStore: InstallAttributionStore? = null,
+    hasManagedAiSubscription: Boolean = false
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
@@ -400,7 +408,13 @@ fun FinAIApp(
     LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
     val floatingButton = when (currentDestination?.route) {
-        // Inicio usa una fila «Asistente IA» dentro del contenido (v4.4); sin FAB que tape tarjetas.
+        // FAB del asistente en Inicio (restaurado tras la regresión 6850ed7b).
+        Screen.Dashboard.route -> FloatingButtonSpec(
+            id = FloatingButtonIds.DASHBOARD_AI,
+            icon = Icons.Filled.SmartToy,
+            contentDescription = stringResource(R.string.open_ai_assistant),
+            onClick = { navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
+        )
         Screen.Invoices.route -> FloatingButtonSpec(
             id = FloatingButtonIds.EXPENSES_ADD,
             icon = Icons.Filled.Add,
@@ -779,10 +793,14 @@ fun FinAIApp(
                         }
                     },
                     onScanWithAi = {
-                        if (settingsState.settings.geminiApiKey.isBlank()) {
-                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
-                        } else {
+                        if (HomeAiAccess.shouldOpenChat(
+                                byokKey = settingsState.settings.geminiApiKey,
+                                hasManagedSubscription = hasManagedAiSubscription
+                            )
+                        ) {
                             navController.navigate(Routes.CHATBOT)
+                        } else {
+                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
                         }
                     }
                 )
@@ -971,6 +989,10 @@ fun FinAIApp(
             isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
             onUseOwnGeminiKey = {
                 navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.GEMINI.name}") { launchSingleTop = true }
+            },
+            onActivateAiIncluded = {
+                jitTrigger = null
+                navController.navigate(Routes.PREMIUM) { launchSingleTop = true }
             },
             onContinueManual = {},
             onOpenPrivacyInfo = {

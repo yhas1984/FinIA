@@ -25,13 +25,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun PremiumScreen(
     onNavigateBack: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
+    accountViewModel: AccountViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
     var forcedAccountMode by remember { mutableStateOf<ProAccountMode?>(null) }
+    var pendingAiPlan by remember { mutableStateOf<String?>(null) }
     var showLegacyPreview by remember { mutableStateOf(false) }
     var showWaitlist by remember { mutableStateOf(false) }
     var previewState by remember { mutableStateOf<ProPurchaseState?>(null) }
@@ -50,7 +53,7 @@ fun PremiumScreen(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (uiState.isDebug && (uiState.isPremium || showLegacyPreview) && showLegacyProBanner) {
+            if (uiState.isPremium && !accountState.isSignedIn && showLegacyProBanner) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -164,7 +167,7 @@ fun PremiumScreen(
                     onClick = {
                         if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
                             previewState = ProPurchaseState.RESTORE_SUCCESS
-                        } else if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
+                        } else if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.RESTORE) != null) {
                             showAccountFor = ProFlowAction.RESTORE
                         } else {
                             viewModel.refreshBilling()
@@ -274,7 +277,7 @@ fun PremiumScreen(
                 Button(
                         onClick = {
                             // Con STATIC_PRO_FLOW activo (Fase A) no hay ningún camino a Play Billing.
-                            val accountMode = proAccountModeFor(ProFlowAction.PURCHASE)
+                            val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
                             when (proPurchaseDecision(
                                 accountRequired = accountMode != null,
                                 hasProduct = uiState.productDetails != null
@@ -309,7 +312,7 @@ fun PremiumScreen(
                         onClick = {
                             if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
                                 previewState = ProPurchaseState.RESTORE_NOT_FOUND
-                            } else if (proAccountModeFor(ProFlowAction.RESTORE) != null) {
+                            } else if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.RESTORE) != null) {
                                 showAccountFor = ProFlowAction.RESTORE
                             } else {
                                 viewModel.refreshBilling()
@@ -348,9 +351,23 @@ fun PremiumScreen(
             if (uiState.isAiIncludedEnabled) {
                 Spacer(modifier = Modifier.height(24.dp))
                 AiIncludedSection(
-                    monthlyPrice = uiState.productDetails?.subscriptionOfferDetails?.firstOrNull()?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice,
-                    annualPrice = null,
-                    onActivate = { /* Detrás de flag; sin productos en Play todavía */ }
+                    monthlyPrice = uiState.aiPlanOffers
+                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_MONTHLY }?.formattedPrice,
+                    annualPrice = uiState.aiPlanOffers
+                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.formattedPrice,
+                    isLaunchOffer = uiState.aiPlanOffers.any { it.isLaunchOffer },
+                    isActive = uiState.isAiSubscriptionActive,
+                    warning = accountState.session.warning,
+                    onActivate = { basePlanId ->
+                        val activity = context as? android.app.Activity
+                        if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.SUBSCRIBE) != null) {
+                            pendingAiPlan = basePlanId
+                            forcedAccountMode = ProAccountMode.REGISTER
+                            showAccountFor = ProFlowAction.SUBSCRIBE
+                        } else if (activity != null) {
+                            viewModel.purchaseAiSubscription(activity, basePlanId)
+                        }
+                    }
                 )
             }
 
@@ -406,7 +423,21 @@ fun PremiumScreen(
             mode = mode,
             action = accountAction,
             onDismiss = { showAccountFor = null; forcedAccountMode = null },
-            onBackToPro = { showAccountFor = null; forcedAccountMode = null }
+            onBackToPro = { showAccountFor = null; forcedAccountMode = null },
+            onAuthenticated = {
+                showAccountFor = null
+                forcedAccountMode = null
+                when (accountAction) {
+                    ProFlowAction.PURCHASE ->
+                        (context as? android.app.Activity)?.let { viewModel.purchasePremium(it) }
+                    ProFlowAction.RESTORE -> viewModel.refreshBilling()
+                    ProFlowAction.LINK -> accountViewModel.linkLegacyPro()
+                    ProFlowAction.SUBSCRIBE -> pendingAiPlan?.let { plan ->
+                        (context as? android.app.Activity)?.let { viewModel.purchaseAiSubscription(it, plan) }
+                    }
+                }
+            },
+            viewModel = accountViewModel
         )
     }
 
@@ -499,7 +530,10 @@ private fun ProIncludedFeatureRow(text: String) {
 internal fun AiIncludedSection(
     monthlyPrice: String?,
     annualPrice: String?,
-    onActivate: () -> Unit
+    isLaunchOffer: Boolean = false,
+    isActive: Boolean = false,
+    warning: String? = null,
+    onActivate: (basePlanId: String) -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -513,24 +547,44 @@ internal fun AiIncludedSection(
                 text = "IA Incluida · opcional",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
-            val priceText = listOfNotNull(
-                monthlyPrice?.let { "$it/mes" },
-                annualPrice?.let { "$it/año" }
-            ).joinToString(" · ").ifBlank { "Consultando precio…" }
-            Text(text = priceText, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text("150 escaneos/mes · 150 consultas/mes · Sin configurar clave", style = MaterialTheme.typography.bodySmall)
+            if (isActive) {
+                Text(
+                    "Suscripción activa. La IA usa la cuota gestionada sin configurar clave.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (isLaunchOffer) {
+                Text(
+                    "Oferta de lanzamiento para nuevos suscriptores",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = "150 escaneos/mes · 150 consultas/mes · Sin configurar clave",
+                style = MaterialTheme.typography.bodySmall
+            )
             Text(
                 text = "Se renueva cada mes o año. Cancela cuando quieras. Sin permanencia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedButton(
-                onClick = onActivate,
-                enabled = monthlyPrice != null || annualPrice != null,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) {
-                Text("Activar IA Incluida")
+            warning?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
+            val monthlyText = monthlyPrice?.let { "$it/mes" } ?: "Consultando precio…"
+            val annualText = annualPrice?.let { "$it/año" } ?: "Consultando precio…"
+            OutlinedButton(
+                onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_MONTHLY) },
+                enabled = monthlyPrice != null && !isActive,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) { Text("Activar mensual · $monthlyText") }
+            OutlinedButton(
+                onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_ANNUAL) },
+                enabled = annualPrice != null && !isActive,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) { Text("Activar anual · $annualText") }
         }
     }
 }

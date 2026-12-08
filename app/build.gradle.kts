@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+// Firebase solo se activa si el proyecto trae su google-services.json. Sin el archivo, CI y
+// builds locales compilan igual y Firebase Auth degrada a "no disponible" en runtime.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     sourceSets.getByName("androidTest").assets.srcDir("../core/data/schemas")
     namespace = "com.gastos"

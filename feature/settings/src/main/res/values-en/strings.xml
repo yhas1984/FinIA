@@ -1,4 +1,5 @@
 <resources>
+    <string name="account_title">Account</string>
     <string name="settings_title">Settings</string>
     <string name="back">Back</string>
     <string name="settings_ai_section">AI Assistant · Gemini</string>

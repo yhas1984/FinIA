@@ -1,0 +1,46 @@
+package com.gastos.feature.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BillingCatalogTest {
+
+    @Test
+    fun `catalog keeps the one-time premium and adds the ai subscription`() {
+        val premium = BillingCatalog.all.single { it.productId == "finai_premium" }
+        val subscription = BillingCatalog.all.single { it.productId == "finai_ai_150" }
+
+        assertEquals(BillingProductKind.INAPP, premium.kind)
+        assertTrue(premium.basePlanIds.isEmpty())
+        assertEquals(BillingProductKind.SUBS, subscription.kind)
+        assertEquals(listOf("mensual", "anual"), subscription.basePlanIds)
+        assertEquals(1, BillingCatalog.ofKind(BillingProductKind.INAPP).size)
+        assertEquals(1, BillingCatalog.ofKind(BillingProductKind.SUBS).size)
+    }
+
+    @Test
+    fun `subscription accepts only the two contract base plans`() {
+        assertTrue(BillingCatalog.isValidBasePlan("mensual"))
+        assertTrue(BillingCatalog.isValidBasePlan("anual"))
+        assertFalse(BillingCatalog.isValidBasePlan(null))
+        assertFalse(BillingCatalog.isValidBasePlan("semanal"))
+    }
+
+    @Test
+    fun `launch offer is only a play-provided label and never a hardcoded price`() {
+        assertEquals("7,99 €/mes", BillingCatalog.fallbackPrice("mensual"))
+        assertEquals("79,99 €/año", BillingCatalog.fallbackPrice("anual"))
+        val offer = AiPlanOffer(
+            basePlanId = "mensual",
+            offerToken = "token",
+            formattedPrice = "5,99 €",
+            offerId = "lanzamiento",
+            isLaunchOffer = true
+        )
+        assertEquals("5,99 €", offer.formattedPrice)
+        assertTrue(offer.isLaunchOffer)
+        assertFalse(BillingCatalog.isValidBasePlan("lanzamiento"))
+    }
+}

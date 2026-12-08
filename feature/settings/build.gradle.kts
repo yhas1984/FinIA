@@ -37,6 +37,16 @@ android {
             "BILLING_ENTITLEMENT_KEY_ID",
             buildConfigString(providers.environmentVariable("FINAI_BILLING_ENTITLEMENT_KEY_ID").orElse("").get())
         )
+        buildConfigField(
+            "String",
+            "GOOGLE_WEB_CLIENT_ID",
+            buildConfigString(
+                providers.environmentVariable("FINAI_GOOGLE_WEB_CLIENT_ID")
+                    // Web OAuth Client ID público del proyecto finai-501616 (no es un secreto).
+                    .orElse("588554965967-bs01cv1853gvjesbdhqtfnp1gbi0bbso.apps.googleusercontent.com")
+                    .get()
+            )
+        )
     }
 
     buildTypes {
@@ -119,6 +129,11 @@ dependencies {
 
     // DataStore
     implementation(libs.datastore.preferences)
+
+    // Google Sign-In con Credential Manager
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 
     // Security (EncryptedSharedPreferences)
     implementation(libs.androidx.security.crypto)

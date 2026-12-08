@@ -39,6 +39,10 @@ object PremiumStatusModule {
     fun provideAiConsentProvider(repo: SettingsRepository): com.gastos.repository.AiConsentProvider = repo
 
     @Provides
+    fun provideAccountPurchaseProvider(billingManager: BillingManager): com.gastos.repository.AccountPurchaseProvider =
+        billingManager
+
+    @Provides
     fun provideAiIncludedFeatureFlag(): com.gastos.domain.onboarding.AiIncludedFeatureFlag =
         com.gastos.domain.onboarding.DefaultAiIncludedFeatureFlag
 }

@@ -9,11 +9,16 @@ import org.junit.Test
 class ProFlowTest {
 
     @Test
-    fun `phase A account gate is inactive and pro actions keep working`() {
-        assertFalse(proAccountGateActive())
+    fun `phase B account gate is active for pro actions`() {
+        assertTrue(proAccountGateActive())
         ProFlowAction.entries.forEach { action ->
-            assertNull(proAccountModeFor(action))
+            val mode = proAccountModeFor(action)
+            assertTrue(mode != null)
         }
+        assertEquals(ProAccountMode.LOGIN, proAccountModeFor(ProFlowAction.RESTORE))
+        assertEquals(ProAccountMode.LINK, proAccountModeFor(ProFlowAction.LINK))
+        assertEquals(ProAccountMode.REGISTER, proAccountModeFor(ProFlowAction.PURCHASE))
+        assertEquals(ProAccountMode.REGISTER, proAccountModeFor(ProFlowAction.SUBSCRIBE))
     }
 
     @Test

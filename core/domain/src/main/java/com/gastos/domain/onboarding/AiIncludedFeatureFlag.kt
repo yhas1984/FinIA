@@ -2,12 +2,12 @@ package com.gastos.domain.onboarding
 
 /**
  * Feature flag para el plan opcional "IA Incluida" (suscripción mensual/anual con cuota).
- * Desactivado por defecto en producción hasta que existan el proxy y los productos en Play Console.
+ * Fase B: activo; los productos/planes se consultan en Play y si faltan, el botón queda deshabilitado.
  */
 interface AiIncludedFeatureFlag {
     val isEnabled: Boolean
 }
 
 object DefaultAiIncludedFeatureFlag : AiIncludedFeatureFlag {
-    override val isEnabled: Boolean = false
+    override val isEnabled: Boolean = true
 }

@@ -44,6 +44,8 @@ class SettingsFiscalSetupViewModelTest {
                 every { purchaseError } returns MutableStateFlow(null)
                 every { hasPendingPurchase } returns MutableStateFlow(false)
                 every { billingNotice } returns MutableStateFlow(null)
+                every { aiPlanOffers } returns MutableStateFlow(emptyList())
+                every { isAiSubscriptionActive } returns MutableStateFlow(false)
             }
             val rates = mockk<ExchangeRateProvider>(relaxed = true) {
                 every { this@mockk.rates } returns MutableStateFlow(emptyMap())

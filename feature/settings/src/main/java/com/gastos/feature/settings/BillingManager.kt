@@ -15,6 +15,8 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.gastos.extension.SafeLog
+import com.gastos.domain.account.SubscriptionPurchase
+import com.gastos.repository.AccountPurchaseProvider
 import com.gastos.repository.PremiumStatusProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +39,7 @@ class BillingManager internal constructor(
     private val acknowledgeScheduler: BillingAcknowledgeScheduler,
     private val entitlementClient: BillingEntitlementClient,
     private val prefs: BillingPreferences
-) : PurchasesUpdatedListener, BillingClientStateListener, PremiumStatusProvider {
+) : PurchasesUpdatedListener, BillingClientStateListener, PremiumStatusProvider, AccountPurchaseProvider {
 
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -69,9 +71,12 @@ class BillingManager internal constructor(
         private const val KEY_ACK_TOKEN = "ack_token"
         private const val KEY_ACK_ATTEMPT = "ack_attempt"
         private const val KEY_ACK_NEXT_AT = "ack_next_at"
+        private const val KEY_AI_ACTIVE = "ai_subscription_active"
+        private const val KEY_AI_BASE_PLAN = "ai_subscription_base_plan"
         private const val AUTO_REFRESH_DEBOUNCE_MS = 5_000L
         private const val STALE_VERIFICATION_MS = 24L * 60L * 60L * 1000L
-        const val PREMIUM_SKU = "finai_premium"
+        const val PREMIUM_SKU = BillingCatalog.PREMIUM_PRODUCT_ID
+        const val AI_SUBSCRIPTION_SKU = BillingCatalog.AI_SUBSCRIPTION_PRODUCT_ID
 
         internal fun resolvePremium(isDebugBuild: Boolean, playEntitled: Boolean, debugOverride: Boolean): Boolean {
             return playEntitled || (isDebugBuild && debugOverride)
@@ -108,6 +113,15 @@ class BillingManager internal constructor(
     override val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
     private val _productDetails = MutableStateFlow<ProductDetails?>(null)
     val productDetails: StateFlow<ProductDetails?> = _productDetails.asStateFlow()
+    private val _aiProductDetails = MutableStateFlow<ProductDetails?>(null)
+    private val _aiPlanOffers = MutableStateFlow<List<AiPlanOffer>>(emptyList())
+    val aiPlanOffers: StateFlow<List<AiPlanOffer>> = _aiPlanOffers.asStateFlow()
+    private val _isAiSubscriptionActive = MutableStateFlow(prefs.getBoolean(KEY_AI_ACTIVE, false))
+    val isAiSubscriptionActive: StateFlow<Boolean> = _isAiSubscriptionActive.asStateFlow()
+    private val _aiSubscriptionPurchase = MutableStateFlow<SubscriptionPurchase?>(null)
+    override val aiSubscriptionPurchase: StateFlow<SubscriptionPurchase?> = _aiSubscriptionPurchase.asStateFlow()
+    private val _premiumPurchaseToken = MutableStateFlow<String?>(null)
+    override val premiumPurchaseToken: StateFlow<String?> = _premiumPurchaseToken.asStateFlow()
     private val _isConnecting = MutableStateFlow(false)
     val isConnecting: StateFlow<Boolean> = _isConnecting.asStateFlow()
     private val _purchaseError = MutableStateFlow<String?>(null)
@@ -192,25 +206,92 @@ class BillingManager internal constructor(
         val client = billingClient ?: return
         val params = QueryProductDetailsParams.newBuilder()
             .setProductList(
-                listOf(
+                BillingCatalog.all.map { spec ->
                     QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(PREMIUM_SKU)
-                        .setProductType(BillingClient.ProductType.INAPP)
+                        .setProductId(spec.productId)
+                        .setProductType(
+                            when (spec.kind) {
+                                BillingProductKind.INAPP -> BillingClient.ProductType.INAPP
+                                BillingProductKind.SUBS -> BillingClient.ProductType.SUBS
+                            }
+                        )
                         .build()
-                )
+                }
             )
             .build()
         client.queryProductDetailsAsync(params) { result, queryResult ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                _productDetails.value = queryResult.productDetailsList.firstOrNull { it.productId == PREMIUM_SKU }
+                val details = queryResult.productDetailsList
+                _productDetails.value = details.firstOrNull { it.productId == PREMIUM_SKU }
+                _aiProductDetails.value = details.firstOrNull { it.productId == AI_SUBSCRIPTION_SKU }
+                _aiPlanOffers.value = _aiProductDetails.value?.let(::planOffersFrom).orEmpty()
                 if (_productDetails.value == null) {
                     SafeLog.w(TAG, "Producto $PREMIUM_SKU no encontrado en Play Console")
                 }
+                if (_aiPlanOffers.value.isEmpty()) {
+                    SafeLog.w(TAG, "Suscripción $AI_SUBSCRIPTION_SKU sin planes base en Play Console")
+                }
             } else {
-                SafeLog.e(TAG, "Error consultando producto: ${result.responseCode}")
+                SafeLog.e(TAG, "Error consultando productos: ${result.responseCode}")
             }
         }
     }
+
+    /** Convierte las ofertas de Play en planes base con su `offerToken` para el checkout. */
+    private fun planOffersFrom(details: ProductDetails): List<AiPlanOffer> =
+        details.subscriptionOfferDetails.orEmpty()
+            .filter { BillingCatalog.isValidBasePlan(it.basePlanId) }
+            .groupBy { it.basePlanId }
+            .mapNotNull { (basePlanId, offers) ->
+                // Preferimos la oferta de lanzamiento si Play la devuelve; nunca inventamos precio.
+                val offer = offers.firstOrNull { offer ->
+                    offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
+                        offer.offerId?.equals("lanzamiento", ignoreCase = true) == true
+                } ?: offers.firstOrNull() ?: return@mapNotNull null
+                AiPlanOffer(
+                    basePlanId = basePlanId,
+                    offerToken = offer.offerToken,
+                    // Primer tramo = lo que se cobra al suscribirse (5,99 € en la oferta de lanzamiento).
+                    formattedPrice = offer.pricingPhases.pricingPhaseList.firstOrNull()?.formattedPrice,
+                    offerId = offer.offerId,
+                    isLaunchOffer = offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
+                        offer.offerId?.equals("lanzamiento", ignoreCase = true) == true
+                )
+            }
+
+    fun launchSubscriptionFlow(activity: Activity, basePlanId: String) {
+        val client = billingClient
+        if (client == null || !client.isReady) {
+            _purchaseError.value = "Play Billing no está listo. Inténtalo de nuevo."
+            startConnection()
+            return
+        }
+        val offer = _aiPlanOffers.value.firstOrNull { it.basePlanId == basePlanId }
+        if (offer == null) {
+            _purchaseError.value = "No se pudo cargar el plan de IA. Verifica tu conexión."
+            queryProductDetails()
+            return
+        }
+        val details = queryAiProductDetails() ?: run {
+            _purchaseError.value = "No se pudo cargar la suscripción de IA."
+            queryProductDetails()
+            return
+        }
+        prefs.putAll(mapOf(KEY_AI_BASE_PLAN to basePlanId))
+        val params = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(details)
+            .setOfferToken(offer.offerToken)
+            .build()
+        val flowParams = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(params))
+            .build()
+        val result = client.launchBillingFlow(activity, flowParams)
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+            _purchaseError.value = "No se pudo iniciar la suscripción (código ${result.responseCode})."
+        }
+    }
+
+    private fun queryAiProductDetails(): ProductDetails? = _aiProductDetails.value
 
     fun launchBillingFlow(activity: Activity) {
         val client = billingClient
@@ -247,7 +328,13 @@ class BillingManager internal constructor(
                 if (purchases.isNullOrEmpty()) {
                     queryPurchases()
                 } else {
-                    purchases.forEach(::handlePurchase)
+                    purchases.forEach { purchase ->
+                        if (purchase.products.contains(AI_SUBSCRIPTION_SKU)) {
+                            handleAiSubscription(purchase)
+                        } else {
+                            handlePurchase(purchase)
+                        }
+                    }
                 }
             }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> queryPurchases()
@@ -266,6 +353,7 @@ class BillingManager internal constructor(
                 _purchaseError.value = null
                 updateLastSyncAt()
                 refreshBillingNotice(hasFailure = true)
+                querySubscriptionPurchases()
                 return@queryPurchasesAsync
             }
             _purchaseError.value = null
@@ -278,7 +366,53 @@ class BillingManager internal constructor(
                 pending != null -> setPendingPurchase(true)
                 else -> revokePremium()
             }
+            querySubscriptionPurchases()
         }
+    }
+
+    /** Consulta las suscripciones activas; el vínculo con la cuenta lo hace `/v2`. */
+    private fun querySubscriptionPurchases() {
+        val client = billingClient ?: return
+        if (!client.isReady) return
+        val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
+        client.queryPurchasesAsync(params) { result, purchasesList ->
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
+                return@queryPurchasesAsync
+            }
+            val subscription = purchasesList.firstOrNull {
+                it.products.contains(AI_SUBSCRIPTION_SKU) &&
+                    it.purchaseState == Purchase.PurchaseState.PURCHASED
+            }
+            if (subscription == null) {
+                _aiSubscriptionPurchase.value = null
+                setAiSubscriptionActive(false)
+            } else {
+                handleAiSubscription(subscription)
+            }
+        }
+    }
+
+    private fun handleAiSubscription(purchase: Purchase) {
+        when (purchase.purchaseState) {
+            Purchase.PurchaseState.PENDING -> setPendingPurchase(true)
+            Purchase.PurchaseState.PURCHASED -> {
+                setPendingPurchase(false)
+                val basePlanId = prefs.getString(KEY_AI_BASE_PLAN, null)
+                    ?.takeIf(BillingCatalog::isValidBasePlan)
+                setAiSubscriptionActive(true)
+                _aiSubscriptionPurchase.value = SubscriptionPurchase(
+                    purchaseToken = purchase.purchaseToken,
+                    productId = AI_SUBSCRIPTION_SKU,
+                    basePlanId = basePlanId
+                )
+            }
+        }
+    }
+
+    private fun setAiSubscriptionActive(active: Boolean) {
+        prefs.putAll(mapOf(KEY_AI_ACTIVE to active))
+        _isAiSubscriptionActive.value = active
     }
 
     private fun handlePurchase(purchase: Purchase) {
@@ -290,6 +424,7 @@ class BillingManager internal constructor(
             }
             Purchase.PurchaseState.PURCHASED -> {
                 setPendingPurchase(false)
+                _premiumPurchaseToken.value = purchase.purchaseToken
                 val generation = ++verificationGeneration
                 verificationToken = purchase.purchaseToken
                 if (entitlementClient.isEnabled) {
@@ -368,6 +503,7 @@ class BillingManager internal constructor(
     }
 
     private fun revokePremium() {
+        _premiumPurchaseToken.value = null
         prefs.removeAll(setOf(KEY_SIGNED_GRANT, KEY_GRANT_SUBJECT, KEY_LAST_VERIFIED_AT))
         invalidateVerification()
         clearAckRetryState()

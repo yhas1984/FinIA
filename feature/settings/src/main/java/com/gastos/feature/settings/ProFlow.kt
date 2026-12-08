@@ -17,7 +17,7 @@ const val PRO_WAITLIST_DIALOG_HELP =
     "Déjanos un correo para la Fase B. Se guarda solo en este móvil; no se envía a ningún servidor."
 const val PRO_WAITLIST_SAVED = "Guardado en este móvil hasta la Fase B."
 
-enum class ProFlowAction { PURCHASE, RESTORE, LINK }
+enum class ProFlowAction { PURCHASE, RESTORE, LINK, SUBSCRIBE }
 
 enum class ProPurchaseState {
     PENDING,
@@ -79,15 +79,17 @@ fun proAccountCopy(
         title = when (action) {
             ProFlowAction.RESTORE -> "Entra para restaurar Pro"
             ProFlowAction.LINK -> "Vincula tu cuenta para no perder Pro"
+            ProFlowAction.SUBSCRIBE -> "Entra para activar IA Gestionada"
             ProFlowAction.PURCHASE -> "Entra para guardar Pro"
         },
         subtitle = "Tu perfil y tu compra Pro, disponibles en otro móvil. Tus movimientos siguen aquí.",
         cta = when (action) {
             ProFlowAction.RESTORE -> "Entrar y restaurar"
             ProFlowAction.LINK -> "Entrar y vincular"
+            ProFlowAction.SUBSCRIBE -> "Entrar y activar IA"
             ProFlowAction.PURCHASE -> "Entrar y continuar"
         },
-        helper = "La cuenta aún no es operativa en Fase A; el formulario es una vista previa."
+        helper = "La cuenta guarda tu perfil y tu compra; el uso gratuito sigue sin cuenta."
     )
     ProAccountMode.LINK -> ProAccountCopy(
         title = "Vincula tu cuenta para no perder Pro",
