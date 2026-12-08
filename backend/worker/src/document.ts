@@ -90,14 +90,18 @@ async function countCompressedPages(bytes: Uint8Array, text: string): Promise<nu
     if (endMarker < 0) continue;
     const lengthMatch = /\/Length\s+(\d+)\b/.exec(dictionary);
     let dataEnd = endMarker;
+    let usedDeclaredLength = false;
     if (lengthMatch) {
       const declared = Number(lengthMatch[1]);
       if (Number.isFinite(declared) && declared > 0 && dataStart + declared <= bytes.length) {
         dataEnd = dataStart + declared;
+        usedDeclaredLength = true;
       }
     }
-    while (dataEnd > dataStart && (bytes[dataEnd - 1] === 0x0a || bytes[dataEnd - 1] === 0x0d)) {
-      dataEnd--;
+    if (!usedDeclaredLength) {
+      while (dataEnd > dataStart && (bytes[dataEnd - 1] === 0x0a || bytes[dataEnd - 1] === 0x0d)) {
+        dataEnd--;
+      }
     }
     const compressed = bytes.subarray(dataStart, dataEnd);
     if (compressed.length === 0) continue;
