@@ -18,7 +18,7 @@ interface AiSessionProvider {
     suspend fun recordQuota(quota: QuotaSnapshot?)
 
     /** 429 CUOTA_AGOTADA o 403 SIN_SUSCRIPCION: degrada a manual/BYOK sin borrar datos. */
-    suspend fun disableManaged(reason: String)
+    suspend fun disableManaged(reason: String, needsRelink: Boolean)
 
     suspend fun enableManaged()
 }

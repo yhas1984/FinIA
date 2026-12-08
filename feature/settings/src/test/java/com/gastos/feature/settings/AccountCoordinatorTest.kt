@@ -128,7 +128,7 @@ class AccountCoordinatorTest {
         every { subscriptions.sessionState } returns MutableStateFlow(AccountSessionState())
         coEvery { subscriptions.verifyAiSubscription(any()) } returns
             ApiResult.Failure(500, "ERROR", "No se pudo verificar")
-        coEvery { subscriptions.disableManaged(any()) } just Runs
+        coEvery { subscriptions.disableManaged(any(), any()) } just Runs
         val billing = mockk<BillingManager>(relaxed = true)
         every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
         val ai = mockk<AIService>(relaxed = true)
@@ -140,7 +140,7 @@ class AccountCoordinatorTest {
         )
 
         coVerify(exactly = 1) { subscriptions.verifyAiSubscription(any()) }
-        coVerify(exactly = 1) { subscriptions.disableManaged(any()) }
+        coVerify(exactly = 1) { subscriptions.disableManaged(any(), true) }
         verify(exactly = 1) { ai.setManagedAiEnabled(false) }
     }
     @Test
@@ -172,6 +172,34 @@ class AccountCoordinatorTest {
         val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
         every { subscriptions.sessionState } returns MutableStateFlow(
             AccountSessionState(sessionToken = "session-1", managedAiEnabled = true)
+        )
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+        coEvery { billing.refreshAndAwaitSubscriptionQuery(any()) } returns
+            BillingManager.AiSubscriptionQuery(purchase = null, completed = true)
+        val ai = mockk<AIService>(relaxed = true)
+        coEvery { subscriptions.signOutLocal() } just Runs
+        every { ai.setManagedAiEnabled(any()) } just Runs
+
+        coordinator(subscriptions, billing, ai).cleanupOrphanManagedSession()
+
+        coVerify(exactly = 0) { subscriptions.signOutLocal() }
+        verify(exactly = 0) { ai.setManagedAiEnabled(any()) }
+    }
+
+    @Test
+    fun `startup keeps an active subscription with exhausted quota when Play is empty`() = runBlocking {
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "session-1",
+                managedAiEnabled = false,
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                )
+            )
         )
         val billing = mockk<BillingManager>(relaxed = true)
         every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)

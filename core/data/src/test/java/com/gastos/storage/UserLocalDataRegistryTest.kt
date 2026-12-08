@@ -13,7 +13,10 @@ class UserLocalDataRegistryTest {
                 "finai_drive_sync",
                 "finai_cloud_backup",
                 "finai_fiscal_manual_inputs",
-                "finai_device_instance"
+                "finai_device_instance",
+                "finai_wallet_capture",
+                "finai_billing",
+                "finai_billing_secure"
             ),
             UserLocalDataRegistry.sharedPreferencesNames.toSet()
         )

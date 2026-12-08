@@ -55,6 +55,7 @@ class DataStoreAccountSessionStore @Inject constructor(
             prefs.writeSubscription(subscription)
             prefs.writeQuota(quota)
             prefs.putBoolean(Keys.MANAGED_ENABLED, true)
+            prefs.putBoolean(Keys.NEEDS_RELINK, false)
             prefs.remove(Keys.WARNING)
             // Solo se guarda el plan ya resuelto; el purchase_token no se persiste.
             if (resolvedPlan != null) prefs.putString(Keys.BASE_PLAN_ID, resolvedPlan) else prefs.remove(Keys.BASE_PLAN_ID)
@@ -65,6 +66,7 @@ class DataStoreAccountSessionStore @Inject constructor(
             subscription = subscription,
             quota = mergeQuota(_state.value.quota, quota),
             managedAiEnabled = true,
+            needsRelink = false,
             warning = null
         )
     }
@@ -89,6 +91,11 @@ class DataStoreAccountSessionStore @Inject constructor(
     override suspend fun setManagedEnabled(enabled: Boolean) {
         edit { it.putBoolean(Keys.MANAGED_ENABLED, enabled) }
         _state.value = _state.value.copy(managedAiEnabled = enabled)
+    }
+
+    override suspend fun setNeedsRelink(enabled: Boolean) {
+        edit { it.putBoolean(Keys.NEEDS_RELINK, enabled) }
+        _state.value = _state.value.copy(needsRelink = enabled)
     }
 
     override suspend fun setWarning(message: String?) {
@@ -116,6 +123,7 @@ class DataStoreAccountSessionStore @Inject constructor(
         subscription = toSubscription(),
         quota = toQuota(),
         managedAiEnabled = getBoolean(Keys.MANAGED_ENABLED, false),
+        needsRelink = getBoolean(Keys.NEEDS_RELINK, false),
         warning = getString(Keys.WARNING, null)
     )
 
@@ -201,6 +209,7 @@ class DataStoreAccountSessionStore @Inject constructor(
         const val SESSION_EXPIRES_AT = "session_expires_at"
         const val BASE_PLAN_ID = "base_plan_id"
         const val MANAGED_ENABLED = "managed_enabled"
+        const val NEEDS_RELINK = "needs_relink"
         const val WARNING = "warning"
         const val SUB_PRODUCT_ID = "sub_product_id"
         const val SUB_BASE_PLAN_ID = "sub_base_plan_id"

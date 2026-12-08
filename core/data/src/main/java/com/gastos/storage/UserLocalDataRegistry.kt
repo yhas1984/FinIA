@@ -14,13 +14,19 @@ object UserLocalDataRegistry {
     const val CLOUD_BACKUP_PREFERENCES = "finai_cloud_backup"
     const val FISCAL_MANUAL_INPUTS_PREFERENCES = "finai_fiscal_manual_inputs"
     const val DEVICE_INSTANCE_PREFERENCES = "finai_device_instance"
+    const val WALLET_CAPTURE_PREFERENCES = "finai_wallet_capture"
+    const val BILLING_PREFERENCES = "finai_billing"
+    const val ENCRYPTED_BILLING_PREFERENCES = "finai_billing_secure"
 
     val sharedPreferencesNames: List<String> = listOf(
         SHEETS_SYNC_PREFERENCES,
         DRIVE_SYNC_PREFERENCES,
         CLOUD_BACKUP_PREFERENCES,
         FISCAL_MANUAL_INPUTS_PREFERENCES,
-        DEVICE_INSTANCE_PREFERENCES
+        DEVICE_INSTANCE_PREFERENCES,
+        WALLET_CAPTURE_PREFERENCES,
+        BILLING_PREFERENCES,
+        ENCRYPTED_BILLING_PREFERENCES
     )
 
     const val CACHE_DRIVE_IMAGES = "drive_images"

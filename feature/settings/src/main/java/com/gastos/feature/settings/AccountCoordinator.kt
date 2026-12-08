@@ -156,7 +156,9 @@ class AccountCoordinator @Inject constructor(
             if (!query.completed || query.pending) return
             // Una lista vacía de Play puede ser otra cuenta: no destruir una sesión que ya
             // estaba activa; el backend/verify decidirá y la UI ofrecerá vincular.
-            if (query.purchase != null || billingManager.isAiSubscriptionActive.value || wasManagedActive) return
+            if (query.purchase != null || billingManager.isAiSubscriptionActive.value ||
+                wasManagedActive || session.hasActiveSubscription
+            ) return
             // Relee justo antes de borrar: si un vínculo guardó otro token, no lo pisamos.
             if (subscriptionRepository.sessionState.value.sessionToken != tokenAtStart) return
             subscriptionRepository.signOutLocal()
@@ -186,7 +188,8 @@ class AccountCoordinator @Inject constructor(
                         runCatching {
                             subscriptionRepository.disableManaged(
                                 "No se pudo verificar tu suscripción de IA con Google Play. " +
-                                    "Vuelve a vincularla o sigue en modo manual."
+                                    "Vuelve a vincularla o sigue en modo manual.",
+                                needsRelink = true
                             )
                         }
                         aiService.setManagedAiEnabled(false)

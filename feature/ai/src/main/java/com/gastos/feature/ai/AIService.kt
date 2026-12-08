@@ -646,13 +646,16 @@ class AIService @Inject constructor(
                 result.quota?.let { aiSessionProvider.recordQuota(it) }
                 when (result.code) {
                     "CUOTA_AGOTADA" -> aiSessionProvider.disableManaged(
-                        "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini."
+                        "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini.",
+                        needsRelink = false
                     )
                     "SIN_SUSCRIPCION" -> aiSessionProvider.disableManaged(
-                        "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini."
+                        "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini.",
+                        needsRelink = true
                     )
                     "TOKEN_INVALIDO" -> aiSessionProvider.disableManaged(
-                        "Tu sesión de IA ha caducado. Vuelve a iniciar sesión para usar la IA Gestionada."
+                        "Tu sesión de IA ha caducado. Vuelve a iniciar sesión para usar la IA Gestionada.",
+                        needsRelink = true
                     )
                 }
             }
@@ -1354,7 +1357,7 @@ private object InactiveAiSessionProvider : AiSessionProvider {
         kotlinx.coroutines.flow.MutableStateFlow(com.gastos.domain.account.AccountSessionState())
     override suspend fun sessionToken(forceRefresh: Boolean): String? = null
     override suspend fun recordQuota(quota: com.gastos.domain.account.QuotaSnapshot?) = Unit
-    override suspend fun disableManaged(reason: String) = Unit
+    override suspend fun disableManaged(reason: String, needsRelink: Boolean) = Unit
     override suspend fun enableManaged() = Unit
 }
 

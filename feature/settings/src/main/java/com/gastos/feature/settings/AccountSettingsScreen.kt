@@ -320,7 +320,9 @@ private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
             state.session.warning?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-            if (state.playSubscriptionActive && state.session.sessionToken == null) {
+            if (state.playSubscriptionActive &&
+                (state.session.sessionToken == null || state.session.needsRelink)
+            ) {
                 Text(
                     "Google Play tiene una suscripción activa. Inicia sesión o vincúlala para usar la cuota.",
                     style = MaterialTheme.typography.bodySmall,

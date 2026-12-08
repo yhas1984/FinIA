@@ -100,4 +100,20 @@ class PremiumScreenStateTest {
         assertFalse(state.monthlyEnabled)
         assertFalse(state.annualEnabled)
     }
+    @Test
+    fun `needsRelink hides the link until the subscription is verified again`() {
+        val session = com.gastos.domain.account.AccountSessionState(
+            sessionToken = "session-1",
+            subscription = com.gastos.domain.account.SubscriptionInfo(
+                productId = "finai_ai_150",
+                basePlanId = "mensual",
+                estado = "ACTIVA"
+            ),
+            managedAiEnabled = false,
+            needsRelink = true
+        )
+
+        assertFalse(aiSubscriptionLinked(session))
+    }
+
 }

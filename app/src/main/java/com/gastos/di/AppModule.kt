@@ -340,6 +340,17 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideAccountLocalStateCleaner(
+        walletPaymentStore: com.gastos.storage.WalletPaymentStore,
+        billingManager: com.gastos.feature.settings.BillingManager
+    ): com.gastos.feature.settings.AccountLocalStateCleaner =
+        object : com.gastos.feature.settings.AccountLocalStateCleaner {
+            override fun clearWalletCapture() = walletPaymentStore.clearForAccountDeletion()
+            override fun clearBillingState() = billingManager.clearForAccountDeletion()
+        }
+
+    @Provides
+    @Singleton
     fun provideGoogleSessionSignOut(
         service: com.gastos.feature.backup.SheetsExportService
     ): com.gastos.repository.GoogleSessionSignOut = service
@@ -377,31 +388,42 @@ object AppModule {
             cachePrefixes = registry.cachePrefixes,
             sharedPreferencesNames = registry.sharedPreferencesNames,
             clearSharedPreferences = { name ->
-                context.getSharedPreferences(name, Context.MODE_PRIVATE)
-                    .edit()
-                    .clear()
-                    .commit()
+                if (name == registry.ENCRYPTED_BILLING_PREFERENCES) {
+                    // Lo borra BillingManager con EncryptedSharedPreferences; abrirlo aquí como
+                    // SharedPreferences normal corrompería el archivo cifrado.
+                    true
+                } else {
+                    context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                        .edit()
+                        .clear()
+                        .commit()
+                }
             }
         )
     }
 
     @Provides
     @Singleton
-    fun provideLocalDataCleaner(
+    fun provideLocalDatabaseCleaner(
         database: AppDatabase,
-        outboxDatabase: RemoteSyncOutboxDatabase,
+        outboxDatabase: RemoteSyncOutboxDatabase
+    ): LocalDatabaseCleaner = LocalDatabaseCleaner(
+        clearMain = { database.clearAllTables() },
+        clearOutbox = { outboxDatabase.clearAllTables() },
+        compactMain = { truncateWal(database) },
+        compactOutbox = { truncateWal(outboxDatabase) }
+    )
+
+    @Provides
+    @Singleton
+    fun provideLocalDataCleaner(
         settingsRepository: com.gastos.feature.settings.SettingsRepository,
         migrationBackupCleaner: com.gastos.local.database.MigrationBackupCleaner,
-        userStorageCleaner: com.gastos.storage.UserStorageCleaner
+        userStorageCleaner: com.gastos.storage.UserStorageCleaner,
+        localDatabaseCleaner: LocalDatabaseCleaner
     ): com.gastos.repository.LocalDataCleaner =
         AppLocalDataCleaner(
-            clearDatabases = {
-                database.clearAllTables()
-                truncateWal(database)
-                // La cola remota es una base aparte: clearAllTables no la toca.
-                outboxDatabase.clearAllTables()
-                truncateWal(outboxDatabase)
-            },
+            clearDatabases = { localDatabaseCleaner.clear() },
             clearSettings = { settingsRepository.clearSensitiveUserData() },
             clearMigrationBackups = { migrationBackupCleaner.clear() },
             clearUserFiles = { userStorageCleaner.clear() }

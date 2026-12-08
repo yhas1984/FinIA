@@ -25,7 +25,7 @@ interface AccountSubscriptionRepository {
     suspend fun refreshStatus(): ApiResult<SubscriptionStatus>
 
     /** Desactiva la IA gestionada y deja el motivo visible sin borrar el resto de la cuenta. */
-    suspend fun disableManaged(reason: String)
+    suspend fun disableManaged(reason: String, needsRelink: Boolean)
 
     suspend fun signOutLocal()
 }

@@ -61,6 +61,8 @@ data class AccountSessionState(
     val subscription: SubscriptionInfo? = null,
     val quota: QuotaSnapshot = QuotaSnapshot(),
     val managedAiEnabled: Boolean = false,
+    /** Token/compra presente pero hay que volver a vincular (no es cuota agotada). */
+    val needsRelink: Boolean = false,
     val warning: String? = null
 ) {
     val hasActiveSubscription: Boolean

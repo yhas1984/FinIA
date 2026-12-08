@@ -2,6 +2,7 @@ package com.gastos.storage
 
 import android.content.Context
 import androidx.room.withTransaction
+import androidx.work.WorkManager
 import com.gastos.data.local.entity.*
 import com.gastos.domain.model.*
 import com.gastos.local.database.AppDatabase
@@ -17,6 +18,13 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
     // Aviso al usuario cuando el gasto queda registrado (best-effort, no rompe la captura).
     private val captureNotifier = WalletCaptureNotifier(context)
     val enabled: Boolean get() = settings.getBoolean("enabled", false)
+    /** Desactiva capturas y cancela workers pendientes antes del borrado de cuenta. */
+    @Synchronized
+    fun clearForAccountDeletion() {
+        settings.edit().clear().commit()
+        runCatching { WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG) }
+    }
+
     @Synchronized
     fun setEnabled(enabled: Boolean) {
         val editor = settings.edit().putBoolean("enabled", enabled)
@@ -33,9 +41,9 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
 
     suspend fun receive(payment: WalletPayment, session: String): Boolean = database.withTransaction {
         WalletPaymentPolicy.validate(payment)
-        // This entry point receives an already accepted WorkManager event. A later
-        // opt-out pauses registration, but must not erase that normalized evidence.
-        if (session.isBlank()) return@withTransaction false
+        // Un worker encolado con una sesión anterior no puede volver a escribir el gasto
+        // después de desactivar Wallet o de borrar la cuenta.
+        if (!mayCapture(enabled, session, captureSession())) return@withTransaction false
         val dao = database.automationDao()
         if (dao.record("wallet:${payment.eventId}") != null || dao.record(pendingId(payment.eventId)) != null) return@withTransaction false
         putCapture(WalletCaptureRecord(payment, session))
@@ -149,5 +157,11 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
     private suspend fun putCapture(record: WalletCaptureRecord) = database.automationDao().putRecord(
         AutomationRecordEntity(pendingId(record.payment.eventId), WalletPaymentPolicy.CAPTURE_TYPE, AutomationCodec.json.encodeToString(record)))
     private fun pendingId(eventId: String): String = "wallet:pending:$eventId"
-    companion object { const val PREFERENCES = "finai_wallet_capture" }
+    companion object {
+        const val PREFERENCES = "finai_wallet_capture"
+        const val WORK_TAG = "finai-wallet-capture"
+
+        internal fun mayCapture(enabled: Boolean, session: String, currentSession: String): Boolean =
+            enabled && session.isNotBlank() && session == currentSession
+    }
 }

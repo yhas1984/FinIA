@@ -36,6 +36,7 @@ class AIServiceManagedTest {
         var refreshes = 0
         var lastQuota: QuotaSnapshot? = null
         var disabledReason: String? = null
+        var lastNeedsRelink: Boolean? = null
 
         override suspend fun sessionToken(forceRefresh: Boolean): String? {
             if (forceRefresh) {
@@ -46,9 +47,10 @@ class AIServiceManagedTest {
         }
 
         override suspend fun recordQuota(quota: QuotaSnapshot?) { lastQuota = quota }
-        override suspend fun disableManaged(reason: String) {
+        override suspend fun disableManaged(reason: String, needsRelink: Boolean) {
             disabledReason = reason
-            state.value = state.value.copy(managedAiEnabled = false)
+            lastNeedsRelink = needsRelink
+            state.value = state.value.copy(managedAiEnabled = false, needsRelink = needsRelink)
         }
         override suspend fun enableManaged() { state.value = state.value.copy(managedAiEnabled = true) }
     }
@@ -217,6 +219,37 @@ class AIServiceManagedTest {
     fun `managed session makes the service configured without a personal key`() = runBlocking {
         val (ai, _) = service(FakeApi(mutableListOf()), FakeSession())
         assertTrue(ai.isConfigured())
+    }
+
+    @Test
+    fun `token invalid after refresh marks the link as needing relink`() = runBlocking {
+        val session = FakeSession()
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Failure(401, "TOKEN_INVALIDO", "caducado"),
+                ApiResult.Failure(401, "TOKEN_INVALIDO", "caducado")
+            )
+        )
+        val (ai, _) = service(api, session)
+
+        ai.processCommand("hola")
+
+        assertEquals(true, session.lastNeedsRelink)
+    }
+
+    @Test
+    fun `quota exhausted does not mark the link as needing relink`() = runBlocking {
+        val session = FakeSession()
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Failure(429, "CUOTA_AGOTADA", "sin cuota")
+            )
+        )
+        val (ai, _) = service(api, session)
+
+        ai.processCommand("hola")
+
+        assertEquals(false, session.lastNeedsRelink)
     }
 
 }

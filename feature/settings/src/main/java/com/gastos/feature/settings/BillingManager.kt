@@ -806,6 +806,22 @@ class BillingManager internal constructor(
         setDebugOverride(value)
     }
 
+    /** Borra todo el estado de compra al eliminar la cuenta; no toca la UI de precios. */
+    fun clearForAccountDeletion() {
+        val legacy = SharedPreferencesBillingPreferences(
+            context.getSharedPreferences(LEGACY_BILLING_PREFS, Context.MODE_PRIVATE)
+        )
+        clearBillingState(prefs, legacy)
+        playEntitled = false
+        debugOverride = false
+        _isPremium.value = false
+        _isAiSubscriptionActive.value = false
+        _aiSubscriptionPurchase.value = null
+        _premiumPurchaseToken.value = null
+        _hasPendingPurchase.value = false
+        _billingNotice.value = null
+    }
+
     fun clearError() {
         _purchaseError.value = null
     }

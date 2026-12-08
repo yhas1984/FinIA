@@ -568,6 +568,7 @@ internal data class AiIncludedPurchaseState(
  */
 internal fun aiSubscriptionLinked(session: com.gastos.domain.account.AccountSessionState): Boolean =
     session.sessionToken != null &&
+        !session.needsRelink &&
         (session.hasActiveSubscription || (session.subscription == null && session.managedAiEnabled))
 
 /**

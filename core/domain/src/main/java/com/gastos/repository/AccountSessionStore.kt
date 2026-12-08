@@ -25,6 +25,8 @@ interface AccountSessionStore {
 
     suspend fun setManagedEnabled(enabled: Boolean)
 
+    suspend fun setNeedsRelink(enabled: Boolean)
+
     suspend fun setWarning(message: String?)
 
     suspend fun clearSession()

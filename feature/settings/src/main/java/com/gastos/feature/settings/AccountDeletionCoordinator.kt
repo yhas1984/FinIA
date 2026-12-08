@@ -27,7 +27,8 @@ class AccountDeletionCoordinator @Inject constructor(
     private val api: FinAiApiClient,
     private val subscriptionRepository: AccountSubscriptionRepository,
     private val localDataCleaner: LocalDataCleaner,
-    private val googleSessionSignOut: GoogleSessionSignOut
+    private val googleSessionSignOut: GoogleSessionSignOut,
+    private val localStateCleaner: AccountLocalStateCleaner
 ) {
 
     suspend fun delete(deleteLocalData: Boolean): DeleteAccountResult {
@@ -39,7 +40,11 @@ class AccountDeletionCoordinator @Inject constructor(
                 runCatching { googleSessionSignOut.signOut() }
                 runCatching { subscriptionRepository.signOutLocal() }
                 var cleanupFailed = false
+                runCatching { localStateCleaner.clearWalletCapture() }
+                    .onFailure { cleanupFailed = true }
                 if (deleteLocalData) {
+                    runCatching { localStateCleaner.clearBillingState() }
+                        .onFailure { cleanupFailed = true }
                     runCatching { localDataCleaner.clearLocalData() }
                         .onFailure { cleanupFailed = true }
                 }

@@ -71,13 +71,15 @@ class AccountSubscriptionManager @Inject constructor(
         }
     }
 
-    override suspend fun disableManaged(reason: String) {
+    override suspend fun disableManaged(reason: String, needsRelink: Boolean) {
         store.setManagedEnabled(false)
+        store.setNeedsRelink(needsRelink)
         store.setWarning(reason)
     }
 
     override suspend fun enableManaged() {
         store.setManagedEnabled(true)
+        store.setNeedsRelink(false)
         store.setWarning(null)
     }
 

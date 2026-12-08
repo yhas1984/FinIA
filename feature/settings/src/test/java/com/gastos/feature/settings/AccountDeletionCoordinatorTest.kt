@@ -70,7 +70,7 @@ class AccountDeletionCoordinatorTest {
         override suspend fun retryLink(): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun linkLegacyPremium(purchaseToken: String): ApiResult<Unit> = error("not used")
         override suspend fun refreshStatus(): ApiResult<SubscriptionStatus> = error("not used")
-        override suspend fun disableManaged(reason: String) { error("not used") }
+        override suspend fun disableManaged(reason: String, needsRelink: Boolean) { error("not used") }
         override suspend fun signOutLocal() { signedOut++ }
     }
 
@@ -87,12 +87,19 @@ class AccountDeletionCoordinatorTest {
         override fun signOut() { signedOut++ }
     }
 
+    private class FakeLocalStateCleaner : AccountLocalStateCleaner {
+        var walletCleared = 0
+        var billingCleared = 0
+        override fun clearWalletCapture() { walletCleared++ }
+        override fun clearBillingState() { billingCleared++ }
+    }
+
     @Test
     fun `reauth required keeps account and local data untouched`() = runBlocking {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val api = FakeApi(ApiResult.Failure(401, "REAUTH_REQUIRED", "Vuelve a iniciar sesión"))
-        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner, FakeGoogleSignOut())
+        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner, FakeGoogleSignOut(), FakeLocalStateCleaner())
 
         val result = coordinator.delete(deleteLocalData = true)
 
@@ -107,7 +114,8 @@ class AccountDeletionCoordinatorTest {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val coordinator = AccountDeletionCoordinator(
-            auth, FakeApi(ApiResult.Success(Unit)), FakeSubscriptions(), cleaner, FakeGoogleSignOut()
+            auth, FakeApi(ApiResult.Success(Unit)), FakeSubscriptions(), cleaner, FakeGoogleSignOut(),
+            FakeLocalStateCleaner()
         )
 
         val result = coordinator.delete(deleteLocalData = false)
@@ -124,7 +132,8 @@ class AccountDeletionCoordinatorTest {
 
         val subscriptions = FakeSubscriptions()
         val coordinator = AccountDeletionCoordinator(
-            auth, FakeApi(ApiResult.Success(Unit)), subscriptions, cleaner, FakeGoogleSignOut()
+            auth, FakeApi(ApiResult.Success(Unit)), subscriptions, cleaner, FakeGoogleSignOut(),
+            FakeLocalStateCleaner()
         )
 
         val result = coordinator.delete(deleteLocalData = true)
@@ -143,7 +152,8 @@ class AccountDeletionCoordinatorTest {
             FakeApi(ApiResult.Success(Unit)),
             FakeSubscriptions(),
             FakeCleaner(fail = true),
-            FakeGoogleSignOut()
+            FakeGoogleSignOut(),
+            FakeLocalStateCleaner()
         )
 
         val result = coordinator.delete(deleteLocalData = true)
@@ -161,7 +171,8 @@ class AccountDeletionCoordinatorTest {
             FakeApi(ApiResult.Failure(500, "ERROR_INTERNO", "Fallo temporal")),
             FakeSubscriptions(),
             cleaner,
-            FakeGoogleSignOut()
+            FakeGoogleSignOut(),
+            FakeLocalStateCleaner()
         )
 
         val result = coordinator.delete(deleteLocalData = false)
@@ -176,7 +187,7 @@ class AccountDeletionCoordinatorTest {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val api = FakeApi(ApiResult.Failure(401, "REAUTH_REQUIRED", "reauth"))
-        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner, FakeGoogleSignOut())
+        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner, FakeGoogleSignOut(), FakeLocalStateCleaner())
 
         assertEquals(DeleteAccountResult.ReauthRequired, coordinator.delete(deleteLocalData = false))
         api.deleteResult = ApiResult.Success(Unit)
@@ -195,12 +206,34 @@ class AccountDeletionCoordinatorTest {
             FakeApi(ApiResult.Success(Unit)),
             FakeSubscriptions(),
             FakeCleaner(),
-            google
+            google,
+            FakeLocalStateCleaner()
         )
 
         coordinator.delete(deleteLocalData = false)
 
         assertEquals(1, google.signedOut)
+    }
+
+    @Test
+    fun `local delete clears wallet always and billing only with the checkbox`() = runBlocking {
+        val local = FakeLocalStateCleaner()
+        val coordinator = AccountDeletionCoordinator(
+            FakeAuth(),
+            FakeApi(ApiResult.Success(Unit)),
+            FakeSubscriptions(),
+            FakeCleaner(),
+            FakeGoogleSignOut(),
+            local
+        )
+
+        coordinator.delete(deleteLocalData = false)
+        assertEquals(1, local.walletCleared)
+        assertEquals(0, local.billingCleared)
+
+        coordinator.delete(deleteLocalData = true)
+        assertEquals(2, local.walletCleared)
+        assertEquals(1, local.billingCleared)
     }
 
 }
