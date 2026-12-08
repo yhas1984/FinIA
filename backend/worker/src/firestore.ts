@@ -107,15 +107,20 @@ export class RestFirestore implements Firestore {
 
   async getMany(paths: string[]): Promise<Array<DocData | null>> {
     if (paths.length === 0) return [];
-    const response = await this.request(`${this.base}:batchGet`, {
-      method: "POST",
-      body: JSON.stringify({ documents: paths.map((path) => this.name(path)) }),
-    });
-    const rows = (await response.json()) as Array<{
-      found?: { fields?: Record<string, unknown> };
-      missing?: string;
-    }>;
-    return rows.map((row) => (row.found ? fromFsFields(row.found.fields) : null));
+    const results: Array<DocData | null> = [];
+    for (let offset = 0; offset < paths.length; offset += 500) {
+      const chunk = paths.slice(offset, offset + 500);
+      const response = await this.request(`${this.base}:batchGet`, {
+        method: "POST",
+        body: JSON.stringify({ documents: chunk.map((path) => this.name(path)) }),
+      });
+      const rows = (await response.json()) as Array<{
+        found?: { fields?: Record<string, unknown> };
+        missing?: string;
+      }>;
+      results.push(...rows.map((row) => (row.found ? fromFsFields(row.found.fields) : null)));
+    }
+    return results;
   }
 
   async query(
@@ -206,12 +211,24 @@ export class RestFirestore implements Firestore {
 
   async batchDelete(paths: string[]): Promise<void> {
     if (paths.length === 0) return;
-    await this.commitWrites(paths.map((path) => ({ kind: "delete", path })));
+    for (let offset = 0; offset < paths.length; offset += 500) {
+      await this.commitWrites(
+        paths.slice(offset, offset + 500).map((path) => ({ kind: "delete", path })),
+      );
+    }
   }
 
   async batchSet(items: Array<{ path: string; data: DocData }>): Promise<void> {
     if (items.length === 0) return;
-    await this.commitWrites(items.map((item) => ({ kind: "set", path: item.path, data: item.data })));
+    for (let offset = 0; offset < items.length; offset += 500) {
+      await this.commitWrites(
+        items.slice(offset, offset + 500).map((item) => ({
+          kind: "set",
+          path: item.path,
+          data: item.data,
+        })),
+      );
+    }
   }
 
   private async commitWrites(writes: Write[]): Promise<void> {
