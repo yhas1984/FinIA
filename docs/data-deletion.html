@@ -88,9 +88,10 @@
   <p>Cuando el acceso web esté activado, si creaste tu cuenta con Google o con correo y contraseña podrás eliminarla aquí mismo, sin instalar la app. El proceso pide una confirmación explícita y, por seguridad, una reautenticación reciente (menos de 5 minutos) antes de borrar.</p>
 
   <div class="aviso" id="borrado-no-disponible">
-    <strong>El borrado directo con inicio de sesión todavía no está activado en esta página.</strong>
-    Estamos terminando de vincular el acceso web con Firebase. Mientras tanto, usa la <a href="#correo">solicitud por correo verificado</a>: la atendemos en un plazo máximo de 15 días.
-    <p id="aviso-error" hidden><strong>No se pudo cargar el inicio de sesión.</strong> Comprueba tu conexión y recarga la página, o usa la solicitud por correo.</p>
+    <strong>El borrado directo con inicio de sesión no está disponible en este momento.</strong>
+    Estamos terminando de desplegar el servicio de borrado. Mientras tanto, usa la <a href="#correo">solicitud por correo verificado</a>: la atendemos en un plazo máximo de 15 días.
+    <p id="aviso-error" hidden><strong>No se pudo iniciar el borrado directo.</strong> Comprueba tu conexión y vuelve a intentarlo, o usa la solicitud por correo.</p>
+    <p><button type="button" class="btn btn--secondary" id="btn-reintentar">Reintentar</button></p>
   </div>
 
   <noscript>
@@ -211,15 +212,20 @@
 
   <script type="module">
     /*
-      Configuración pública de Firebase Web. NO es un secreto, pero se deja vacía en el repositorio.
-      Rellenar tras vincular la app web en el proyecto finai-501616 y antes de publicar la versión con cuentas.
-      Mientras apiKey esté vacío, el bloque interactivo permanece oculto y solo funciona la vía por correo.
+      Configuración pública de la app web "FinAI Web" (Firebase, proyecto finai-501616).
+      Estos valores son públicos de cliente y no incluyen secretos de servidor.
+      Ya están activados Google + Correo/contraseña y el dominio finai.leadpilot.es.
+      El bloque interactivo solo se muestra si GET ${apiBaseUrl}/healthz responde
+      200 {"status":"ok"} con CORS. Si el Worker no está desplegado, la página
+      mantiene el aviso y la vía por correo sin cargar ningún SDK.
     */
     const FINAI_WEB_CONFIG = {
-      apiKey: "",
-      authDomain: "",
-      projectId: "",
-      appId: "",
+      apiKey: "AIzaSyA2aD3s1-qjOu7Ssv9dF5UmCB4XFaFWxFc",
+      authDomain: "finai-501616.firebaseapp.com",
+      projectId: "finai-501616",
+      storageBucket: "finai-501616.firebasestorage.app",
+      messagingSenderId: "588554965967",
+      appId: "1:588554965967:web:f8f4e781764fdeaee978ba",
       apiBaseUrl: "https://finai-ai-proxy.ymiydev.workers.dev"
     };
 
@@ -362,8 +368,36 @@
       $("cuenta-email").textContent = user.email || "tu cuenta";
     }
 
+    async function servicioListo(base) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(base + "/healthz", {
+          method: "GET",
+          mode: "cors",
+          credentials: "omit",
+          cache: "no-store",
+          signal: controller.signal
+        });
+        if (!res.ok) return false;
+        const data = await res.json().catch(() => null);
+        return !!(data && data.status === "ok");
+      } catch (e) {
+        return false;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+
     async function arrancar() {
+      const reintentar = $("btn-reintentar");
+      if (reintentar) reintentar.addEventListener("click", () => window.location.reload());
       if (!cfgOk) return;
+      const base = FINAI_WEB_CONFIG.apiBaseUrl.replace(/\/+$/, "");
+      if (!(await servicioListo(base))) {
+        $("aviso-error").hidden = false;
+        return;
+      }
       hide(aviso);
       show(panel);
       try {
@@ -376,6 +410,8 @@
           apiKey: FINAI_WEB_CONFIG.apiKey,
           authDomain: FINAI_WEB_CONFIG.authDomain,
           projectId: FINAI_WEB_CONFIG.projectId,
+          storageBucket: FINAI_WEB_CONFIG.storageBucket,
+          messagingSenderId: FINAI_WEB_CONFIG.messagingSenderId,
           appId: FINAI_WEB_CONFIG.appId
         });
         auth = authMod.getAuth(app);
