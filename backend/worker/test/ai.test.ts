@@ -689,6 +689,13 @@ describe("managed AI proxy", () => {
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
   });
 
+  it("rejects a session if the account profile was removed", async () => {
+    db.docs.delete(`users/${UID}`);
+    const response = await ocr(uuid());
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+  });
+
   it("rejects a package mismatch", async () => {
     const response = await handleRequest(
       request("/v2/ai/chat", {

@@ -346,6 +346,17 @@ describe("health, account profile and account deletion", () => {
     expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
   });
 
+  it("rate limits account endpoints per user", async () => {
+    env = { ...env, RATE_LIMIT_PER_MINUTE: "1" };
+    deps = makeDeps(env, db, mock);
+    const token = await signFirebaseToken(env, keys, { uid: "uid-rate" });
+    const first = await handleRequest(request("/v2/account/profile", { token }), env, deps);
+    expect(first.status).toBe(200);
+    const second = await handleRequest(request("/v2/account/profile", { token }), env, deps);
+    expect(second.status).toBe(429);
+    expect(((await second.json()) as Record<string, unknown>).codigo).toBe("RATE_LIMITED");
+  });
+
   it("handles CORS preflight only for allowed origins", async () => {
     const allowed = await handleRequest(
       request("/v2/account", {
