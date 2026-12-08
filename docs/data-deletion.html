@@ -491,7 +491,7 @@
             setStatus("Si existe una cuenta con ese correo, te hemos enviado un enlace para restablecer la contraseña. Revisa también la carpeta de spam.", "ok");
           } catch (err) {
             const code = err && err.code ? err.code : "";
-            if (code === "auth/network-request-failed" || code === "auth/too-many-requests") {
+            if (code === "auth/network-request-failed" || code === "auth/too-many-requests" || code === "auth/invalid-email") {
               setStatus(mensajeError(err), "error");
             } else {
               setStatus("Si existe una cuenta con ese correo, te hemos enviado un enlace para restablecer la contraseña. Revisa también la carpeta de spam.", "ok");
