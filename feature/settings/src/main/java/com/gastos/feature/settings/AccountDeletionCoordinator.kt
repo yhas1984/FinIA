@@ -41,9 +41,11 @@ class AccountDeletionCoordinator @Inject constructor(
                 runCatching { subscriptionRepository.signOutLocal() }
                 var cleanupFailed = false
                 runCatching { localStateCleaner.clearWalletCapture() }
+                    .onSuccess { if (!it) cleanupFailed = true }
                     .onFailure { cleanupFailed = true }
                 if (deleteLocalData) {
                     runCatching { localStateCleaner.clearBillingState() }
+                        .onSuccess { if (!it) cleanupFailed = true }
                         .onFailure { cleanupFailed = true }
                     runCatching { localDataCleaner.clearLocalData() }
                         .onFailure { cleanupFailed = true }

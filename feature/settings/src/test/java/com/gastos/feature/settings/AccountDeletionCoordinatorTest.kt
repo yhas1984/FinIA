@@ -87,11 +87,20 @@ class AccountDeletionCoordinatorTest {
         override fun signOut() { signedOut++ }
     }
 
-    private class FakeLocalStateCleaner : AccountLocalStateCleaner {
+    private class FakeLocalStateCleaner(
+        var walletOk: Boolean = true,
+        var billingOk: Boolean = true
+    ) : AccountLocalStateCleaner {
         var walletCleared = 0
         var billingCleared = 0
-        override fun clearWalletCapture() { walletCleared++ }
-        override fun clearBillingState() { billingCleared++ }
+        override fun clearWalletCapture(): Boolean {
+            walletCleared++
+            return walletOk
+        }
+        override fun clearBillingState(): Boolean {
+            billingCleared++
+            return billingOk
+        }
     }
 
     @Test
@@ -234,6 +243,42 @@ class AccountDeletionCoordinatorTest {
         coordinator.delete(deleteLocalData = true)
         assertEquals(2, local.walletCleared)
         assertEquals(1, local.billingCleared)
+    }
+
+    @Test
+    fun `a failed wallet clear marks partial cleanup and keeps the total message away`() = runBlocking {
+        val coordinator = AccountDeletionCoordinator(
+            FakeAuth(),
+            FakeApi(ApiResult.Success(Unit)),
+            FakeSubscriptions(),
+            FakeCleaner(),
+            FakeGoogleSignOut(),
+            FakeLocalStateCleaner(walletOk = false)
+        )
+
+        val result = coordinator.delete(deleteLocalData = true)
+
+        assertEquals(DeleteAccountResult.Deleted(localCleanupFailed = true), result)
+        val message = deletionSuccessMessage(localCleanupFailed = true, deletedLocalData = true)
+        assertTrue(message.contains("no se pudieron borrar todos los datos locales"))
+        assertFalse(message.contains("datos de este móvil borrados"))
+    }
+
+    @Test
+    fun `a failed billing clear marks partial cleanup`() = runBlocking {
+        val coordinator = AccountDeletionCoordinator(
+            FakeAuth(),
+            FakeApi(ApiResult.Success(Unit)),
+            FakeSubscriptions(),
+            FakeCleaner(),
+            FakeGoogleSignOut(),
+            FakeLocalStateCleaner(billingOk = false)
+        )
+
+        assertEquals(
+            DeleteAccountResult.Deleted(localCleanupFailed = true),
+            coordinator.delete(deleteLocalData = true)
+        )
     }
 
 }

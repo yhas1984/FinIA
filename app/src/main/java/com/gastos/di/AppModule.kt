@@ -345,8 +345,8 @@ object AppModule {
         billingManager: com.gastos.feature.settings.BillingManager
     ): com.gastos.feature.settings.AccountLocalStateCleaner =
         object : com.gastos.feature.settings.AccountLocalStateCleaner {
-            override fun clearWalletCapture() = walletPaymentStore.clearForAccountDeletion()
-            override fun clearBillingState() = billingManager.clearForAccountDeletion()
+            override fun clearWalletCapture(): Boolean = walletPaymentStore.clearForAccountDeletion()
+            override fun clearBillingState(): Boolean = billingManager.clearForAccountDeletion()
         }
 
     @Provides

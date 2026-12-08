@@ -20,9 +20,13 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
     val enabled: Boolean get() = settings.getBoolean("enabled", false)
     /** Desactiva capturas y cancela workers pendientes antes del borrado de cuenta. */
     @Synchronized
-    fun clearForAccountDeletion() {
-        settings.edit().clear().commit()
-        runCatching { WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG) }
+    fun clearForAccountDeletion(): Boolean {
+        val prefsCleared = settings.edit().clear().commit()
+        val workCancelled = runCatching {
+            WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG)
+            true
+        }.getOrDefault(false)
+        return prefsCleared && workCancelled
     }
 
     @Synchronized
