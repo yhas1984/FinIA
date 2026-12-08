@@ -74,7 +74,7 @@
   <li><strong>Tipo de perfil</strong> (<code>particular</code> o <code>autonomo</code>), si lo eliges.</li>
   <li><strong>Fechas de creación y actualización</strong> del perfil, y estado resumido de tus compras vinculadas.</li>
 </ul>
-<p>En el perfil no guardamos teléfono, dirección postal, NIF ni datos bancarios. El nombre es opcional y puedes cambiarlo o borrarlo desde tu cuenta. El perfil se guarda en el documento <code>users/{uid}</code> de Cloud Firestore, con la autenticación en Firebase Authentication. Ambos servicios los presta <strong>Google Ireland Limited</strong> para usuarios del Espacio Económico Europeo y <strong>Google LLC</strong> en el resto de casos, como encargados del tratamiento. La base de datos de Firestore está configurada en la ubicación multirregión europea <code>eur3</code>.</p>
+<p>En el perfil no guardamos teléfono, dirección postal, NIF ni datos bancarios. El nombre es opcional en el alta o puede proceder de Google Sign-In; se elimina junto con la cuenta al borrarla. También puedes gestionarlo desde tu cuenta de Google. El perfil se guarda en el documento <code>users/{uid}</code> de Cloud Firestore, con la autenticación en Firebase Authentication. Ambos servicios los presta <strong>Google Ireland Limited</strong> para usuarios del Espacio Económico Europeo y <strong>Google LLC</strong> en el resto de casos, como encargados del tratamiento. La base de datos de Firestore está configurada en la ubicación multirregión europea <code>eur3</code>.</p>
 <p>La sesión de la app se mantiene con tokens de Firebase. En la web de eliminación, el inicio de sesión usa el SDK Web de Firebase y guarda la sesión solo en la pestaña del navegador (<code>sessionStorage</code>), de modo que se pierde al cerrarla.</p>
 
 <h2>5. Suscripción IA (<code>finai_ai_150</code>)</h2>
@@ -89,7 +89,7 @@
 <p>Para que la cuota funcione, en la nube se guardan registros mínimos sin contenido financiero:</p>
 <ul>
   <li><code>entitlements/{token_hash}</code>: el <strong>hash</strong> del token de compra de Google Play (nunca el token completo), el tipo de producto, su estado y el <code>uid</code> vinculado mientras exista la cuenta. Incluye hasta 3 dispositivos activos en los últimos 30 días, identificados con un hash SHA-256 sin datos personales.</li>
-  <li><code>ai_quotas/{token_hash}_{periodo}</code>: contadores atómicos de escaneos y consultas del periodo.</li>
+  <li><code>ai_quotas/{token_hash}_{periodo}</code>: contadores anónimos de escaneos y consultas del periodo, sin <code>uid</code>; se purgan automáticamente a los 60 días.</li>
   <li><code>ai_idempotency/{clave}</code>: clave UUID y estado de la operación para no cobrar dos veces un reintento; se borra automáticamente en un máximo de 48 horas (24 h de vigencia + limpieza diaria programada).</li>
 </ul>
 <p>El proxy se aloja en Cloudflare, Inc. como encargado del tratamiento y no conserva de forma persistente el contenido que reenvía; puede registrar metadatos técnicos de acceso (IP, ruta y estado). El acceso a <code>/v2/ai/*</code> exige un token de sesión de 24 horas, la cabecera de idempotencia y el paquete de la app; la API rechaza peticiones sin esos elementos.</p>
@@ -144,8 +144,9 @@
     <tr><td>Movimientos, facturas, fotos y ajustes</td><td>Room, en tu móvil</td><td>Hasta que los borres, borres los datos de la app o la desinstales.</td></tr>
     <tr><td>Cuenta: <code>uid</code>, correo, proveedor, tipo de perfil y nombre opcional</td><td>Firebase Authentication y <code>users/{uid}</code> en Firestore</td><td>Mientras mantengas la cuenta. Al eliminarla, se borra de inmediato.</td></tr>
     <tr><td>Registro técnico de compra (<code>entitlements</code>)</td><td>Firestore</td><td>Mientras exista la cuenta: <code>token_hash</code>, <code>product_id</code>, estado, <code>uid</code>, <code>orderId</code> y dispositivos recientes. Al borrar la cuenta se eliminan <code>uid</code>, correo, <code>orderId</code> y dispositivos; solo quedan <code>token_hash</code>, <code>product_id</code> y estado durante 5 años por interés legítimo (reclamaciones y antifraude, art. 1964 CC), con purga programada.</td></tr>
-    <tr><td>Contadores de cuota</td><td>Firestore</td><td>Mientras exista la suscripción. Pueden estar vinculados a tu <code>uid</code> mientras la cuenta exista; el borrado los desvincula. No contienen contenido financiero.</td></tr>
+    <tr><td>Contadores de cuota</td><td>Firestore</td><td>Mientras exista la suscripción. Son anónimos, sin <code>uid</code>, no contienen contenido financiero y se purgan automáticamente a los 60 días.</td></tr>
     <tr><td>Idempotencia</td><td>Firestore</td><td>Máximo 48 horas (24 h de vigencia + limpieza diaria programada).</td></tr>
+    <tr><td>Marcador técnico de sesión tras el borrado</td><td>Firestore</td><td>48 horas. Hash SHA-256 irreversible, sin <code>uid</code> ni correo, solo para invalidar sesiones activas; se purga automáticamente.</td></tr>
     <tr><td>Registros técnicos de acceso: IP, user-agent, ruta y estado</td><td>Cloudflare Workers y Google Cloud</td><td>Hasta 7 días en Cloudflare Workers Logs y 30 días por defecto en Google Cloud Logging, según la configuración de cada proveedor. No incluyen contenido de documentos ni chats.</td></tr>
     <tr><td>Solicitudes de borrado por correo</td><td>Gmail del responsable</td><td>Hasta resolver la solicitud (máximo 15 días) y después se elimina, salvo obligación legal.</td></tr>
     <tr><td>Copias cifradas en Drive</td><td>Tu cuenta de Google</td><td>Hasta 5 versiones; las borras desde FinAI o desde tu cuenta de Google.</td></tr>

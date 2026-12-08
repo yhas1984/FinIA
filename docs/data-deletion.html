@@ -76,7 +76,8 @@
       <tr><td>Perfil <code>users/{uid}</code>: correo, proveedor de acceso, tipo de perfil y fechas</td><td>Se elimina de inmediato.</td></tr>
       <tr><td>Vínculo de tu <code>uid</code> con compras y suscripciones (<code>entitlements</code>)</td><td>Se eliminan el <code>uid</code>, el identificador de pedido (<code>orderId</code>) y los dispositivos; no queda ningún correo asociado. Solo queda el registro técnico de compra descrito en la fila siguiente.</td></tr>
       <tr><td>Registro técnico de compra: <code>token_hash</code>, <code>product_id</code> y estado</td><td>Se conserva <strong>sin <code>uid</code>, correo, <code>orderId</code> ni dispositivos</strong>, como registro pseudónimo antifraude y de reconciliación con Google Play. Se conserva 5 años por interés legítimo (reclamaciones y antifraude, art. 1964 CC) y se purga de forma programada al vencer.</td></tr>
-      <tr><td>Contadores de cuota de la IA</td><td>Se conservan vinculados al <code>token_hash</code>; el borrado elimina el <code>uid</code> de los contadores. No contienen documentos ni conversaciones.</td></tr>
+      <tr><td>Contadores de cuota de la IA</td><td>Son anónimos, sin <code>uid</code>, y no contienen documentos ni conversaciones. Se purgan automáticamente a los 60 días.</td></tr>
+      <tr><td>Marcador técnico de sesión tras el borrado</td><td>Se conserva 48 horas un hash SHA-256 irreversible, sin <code>uid</code> ni correo, solo para invalidar sesiones activas; después se purga automáticamente.</td></tr>
       <tr><td>Registros de idempotencia de la IA</td><td>Se eliminan automáticamente en un máximo de 48 horas (24 h de vigencia + limpieza diaria programada).</td></tr>
       <tr><td>Datos del móvil (Room): movimientos, facturas, ajustes e historial</td><td><strong>No se borran desde la web.</strong> Los borras desde la app (con la opción de datos locales) o borrando los datos de la app o desinstalándola.</td></tr>
       <tr><td>Archivos de tu Google Drive o Sheets y exportaciones <code>.finai</code></td><td><strong>No se borran automáticamente.</strong> Permanecen en tu cuenta de Google o en la ubicación que elegiste; bórralos allí o desde FinAI.</td></tr>
@@ -201,6 +202,8 @@
     <li><strong>Borrado desde la app:</strong> inmediato para la cuenta y el perfil; los datos locales se borran a la vez si marcas la casilla.</li>
     <li><strong>Solicitud por correo:</strong> máximo 15 días desde la verificación de la titularidad.</li>
     <li><strong>Registros de idempotencia de la IA:</strong> máximo 48 horas (24 h de vigencia + limpieza diaria programada).</li>
+    <li><strong>Contadores anónimos de cuota:</strong> se purgan automáticamente a los 60 días.</li>
+    <li><strong>Marcador técnico de sesión tras el borrado:</strong> 48 horas, hash SHA-256 irreversible sin <code>uid</code> ni correo, solo para invalidar sesiones activas.</li>
     <li><strong>Registro técnico de compra:</strong> solo <code>token_hash</code>, <code>product_id</code> y estado, sin <code>uid</code>, correo, <code>orderId</code> ni dispositivos. Se conserva 5 años por interés legítimo (reclamaciones y antifraude, art. 1964 CC) y se purga de forma programada.</li>
     <li><strong>Datos locales y archivos de Google:</strong> dependen de ti; el borrado de la cuenta no los toca.</li>
   </ul>
