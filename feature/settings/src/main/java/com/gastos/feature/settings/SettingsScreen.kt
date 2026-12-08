@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.*
 import com.gastos.domain.model.fiscalCountryLabel
+import com.gastos.domain.model.label
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -468,11 +469,11 @@ fun SettingsScreen(
             }
 
             if (page == SettingsPage.PREFERENCES) {
+            val currentMode = uiState.settings.userProfileMode ?: com.gastos.domain.model.UserProfileMode.AUTONOMO
             SettingsSection(
                 title = "Modo de uso",
                 icon = Icons.Outlined.PersonOutline
             ) {
-                val currentMode = uiState.settings.userProfileMode ?: com.gastos.domain.model.UserProfileMode.AUTONOMO
                 Text(
                     text = "Particular oculta la capa fiscal (IVA, IRPF, trimestre, NIF y exportación para gestoría). Autónomo la muestra al completo.",
                     style = MaterialTheme.typography.bodySmall,
@@ -491,6 +492,18 @@ fun SettingsScreen(
                         onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.AUTONOMO) },
                         label = { Text("Autónomo") },
                         colors = brandFilterChipColors()
+                    )
+                }
+            }
+
+            if (currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO) {
+                SettingsSection(
+                    title = "Tu situación fiscal",
+                    icon = Icons.Outlined.AccountBalance
+                ) {
+                    FiscalSetupCard(
+                        setup = uiState.settings.fiscalSetup,
+                        onSave = { viewModel.saveFiscalSetup(it) }
                     )
                 }
             }
@@ -1022,6 +1035,225 @@ private fun SettingsDropdown(
                     }
                 )
             }
+        }
+    }
+}
+
+/**
+ * Tarjeta «Tu situación fiscal». Las respuestas nacen vacías: nada se precarga desde Play,
+ * idioma, moneda o documentos. Al guardar se marca [SpanishFiscalSetup.confirmedAt].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FiscalSetupCard(
+    setup: com.gastos.domain.model.SpanishFiscalSetup,
+    onSave: (com.gastos.domain.model.SpanishFiscalSetup) -> Unit
+) {
+    var draft by remember(setup) { mutableStateOf(setup) }
+    var previousNetText by remember(setup) {
+        mutableStateOf(
+            setup.previousYearNetIncome
+                ?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }
+                .orEmpty()
+        )
+    }
+    val territory = draft.territory
+    val sameIndirect = draft.indirectTerritory == null || draft.indirectTerritory == territory
+    Text(
+        text = "Solo con estos datos se activan el 303 y el 130. Play o el país de tus documentos no cuentan como territorio fiscal.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+
+    SettingsDropdown(
+        label = "País fiscal",
+        value = draft.country.orEmpty(),
+        options = listOf("", "ES", "OTHER"),
+        optionLabel = { when (it) { "ES" -> "España"; "OTHER" -> "Otro país"; else -> "Sin elegir" } },
+        onValueChange = { draft = draft.copy(country = it.takeIf(String::isNotBlank)) }
+    )
+    if (draft.country.equals("ES", ignoreCase = true)) {
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Territorio de IRPF",
+            value = territory?.name.orEmpty(),
+            options = com.gastos.domain.model.FiscalTerritory.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name ->
+                val selected = runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }.getOrNull()
+                draft = draft.copy(
+                    territory = selected,
+                    indirectTerritory = if (sameIndirect) selected else draft.indirectTerritory
+                )
+            }
+        )
+        if (territory != null) {
+            Spacer(Modifier.height(8.dp))
+            Text("Domicilio del IVA/IGIC/IPSI", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = sameIndirect,
+                    onClick = { draft = draft.copy(indirectTerritory = territory) },
+                    label = { Text("Mismo") }, colors = brandFilterChipColors())
+                FilterChip(selected = !sameIndirect,
+                    onClick = {
+                        draft = draft.copy(indirectTerritory =
+                            draft.indirectTerritory ?: if (territory == com.gastos.domain.model.FiscalTerritory.COMUN)
+                                com.gastos.domain.model.FiscalTerritory.CANARIAS
+                            else com.gastos.domain.model.FiscalTerritory.COMUN)
+                    },
+                    label = { Text("Otro") }, colors = brandFilterChipColors())
+            }
+            if (!sameIndirect) {
+                SettingsDropdown(
+                    label = "Territorio del IVA/IGIC/IPSI",
+                    value = draft.indirectTerritory?.name.orEmpty(),
+                    options = com.gastos.domain.model.FiscalTerritory.entries.map { it.name },
+                    optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }
+                        .map { it.label() }.getOrDefault("Sin elegir") },
+                    onValueChange = { name ->
+                        draft = draft.copy(indirectTerritory = runCatching {
+                            com.gastos.domain.model.FiscalTerritory.valueOf(name) }.getOrNull())
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Tipo de contribuyente",
+            value = draft.contributorType?.name.orEmpty(),
+            options = com.gastos.domain.model.FiscalContributorType.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalContributorType.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(contributorType = runCatching {
+                com.gastos.domain.model.FiscalContributorType.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Actividad",
+            value = draft.activity?.name.orEmpty(),
+            options = com.gastos.domain.model.FiscalActivityType.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalActivityType.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(activity = runCatching {
+                com.gastos.domain.model.FiscalActivityType.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Régimen de IRPF",
+            value = draft.irpfRegime?.name.orEmpty(),
+            options = com.gastos.domain.model.IrpfRegime.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.IrpfRegime.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(irpfRegime = runCatching {
+                com.gastos.domain.model.IrpfRegime.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Régimen de IVA/IGIC/IPSI",
+            value = draft.vatRegime?.name.orEmpty(),
+            options = com.gastos.domain.model.VatRegime.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.VatRegime.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(vatRegime = runCatching {
+                com.gastos.domain.model.VatRegime.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("¿Al menos el 70 % de tus ingresos del año anterior tuvo retención?",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = draft.exempt130By70 == false,
+                onClick = { draft = draft.copy(exempt130By70 = false) },
+                label = { Text("No") }, colors = brandFilterChipColors())
+            FilterChip(selected = draft.exempt130By70 == true,
+                onClick = { draft = draft.copy(exempt130By70 = true) },
+                label = { Text("Sí") }, colors = brandFilterChipColors())
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Operaciones especiales (marca solo si las realizas)",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.gastos.domain.model.SpecialOperation.entries.forEach { operation ->
+                FilterChip(
+                    selected = operation in draft.specialOperations,
+                    onClick = {
+                        draft = draft.copy(specialOperations = if (operation in draft.specialOperations)
+                            draft.specialOperations - operation else draft.specialOperations + operation)
+                    },
+                    label = { Text(operation.label(), style = MaterialTheme.typography.labelSmall) },
+                    colors = brandFilterChipColors()
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Año fiscal", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(2026, 2027).forEach { year ->
+                FilterChip(selected = draft.year == year,
+                    onClick = { draft = draft.copy(year = year) },
+                    label = { Text(year.toString()) }, colors = brandFilterChipColors())
+            }
+        }
+
+        val parsedPreviousNet = previousNetText.trim().takeIf { it.isNotEmpty() }
+            ?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        val previousNetInvalid = previousNetText.isNotBlank() && parsedPreviousNet == null
+        if (draft.irpfRegime != com.gastos.domain.model.IrpfRegime.MODULOS) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = previousNetText,
+                onValueChange = { previousNetText = it },
+                label = { Text("Rendimiento neto año anterior (casilla 13) · opcional") },
+                supportingText = {
+                    Text(
+                        if (previousNetInvalid) "Introduce un importe numérico válido o déjalo vacío."
+                        else "Vacío si no lo confirmas (casilla 13 = 0). Hasta 12.000 € aplica minoración (25–100 €)."
+                    )
+                },
+                isError = previousNetInvalid,
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        val ready = draft.territory != null && draft.indirectTerritory != null &&
+            draft.contributorType != null && draft.activity != null && draft.irpfRegime != null &&
+            draft.vatRegime != null && draft.exempt130By70 != null && !previousNetInvalid
+        val previewDraft = draft.copy(previousYearNetIncome = parsedPreviousNet)
+        val warning = (if (previewDraft.confirmedAt != null) previewDraft else previewDraft.copy(confirmedAt = 1L)).modelWarning()
+        if (warning != null && draft.confirmedAt != null) {
+            Text(warning, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+        }
+        Button(onClick = { onSave(previewDraft) }, enabled = ready,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (draft.confirmedAt == null) "Guardar situación fiscal" else "Actualizar situación fiscal")
+        }
+        if (draft.confirmedAt == null) {
+            Spacer(Modifier.height(6.dp))
+            Text("Sin confirmar, el libro se genera en modo genérico sin 303/130.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else {
+        Spacer(Modifier.height(12.dp))
+        Text("Este libro solo calcula modelos españoles. Con otro país fiscal se genera el libro genérico.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = { onSave(draft) }, enabled = draft.country != null,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Guardar situación fiscal")
         }
     }
 }

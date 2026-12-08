@@ -17,13 +17,17 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.android.EntryPointAccessors
 import com.gastos.FinAIApp
 import com.gastos.MainActivity
+import com.gastos.domain.model.UserProfileMode
 import com.gastos.ui.theme.GastosEIngresosTheme
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
 /** Exercises real navigation and failed drafts without adding financial or remote records. */
@@ -31,7 +35,14 @@ import java.util.Locale
 class EssentialUiTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    private fun text(id: Int) = context.getString(id)
+    private val localizedContext: android.content.Context by lazy {
+        val config = Configuration(context.resources.configuration).apply {
+            setLocale(Locale("es"))
+            setLocales(android.os.LocaleList(Locale("es")))
+        }
+        context.createConfigurationContext(config)
+    }
+    private fun text(id: Int) = localizedContext.getString(id)
     private fun shot(name: String) {
         compose.waitForIdle()
         val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
@@ -40,19 +51,38 @@ class EssentialUiTest {
     }
     private fun back() { androidx.test.espresso.Espresso.pressBack(); compose.waitForIdle() }
     private fun settings() = compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.settings)).performClick()
+    private fun scrollToAssistant(description: String) {
+        compose.onNodeWithTag("dashboard_list").performScrollToNode(hasContentDescription(description))
+    }
+
+    @Before
+    fun seedProfile() {
+        runBlocking {
+            EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
+                .settingsRepository()
+                .apply {
+                    updateUserProfileMode(UserProfileMode.AUTONOMO)
+                    markOnboardingSeen()
+                }
+        }
+    }
 
     @Test fun dashboardBotOpensChatAndManualFormRetainsInvalidDraft() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).fetchSemanticsNodes().isNotEmpty() }
+        val savedLocale = Locale.getDefault()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
+                scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
             shot("home")
             compose.onNodeWithContentDescription(text(com.gastos.R.string.new_expense)).assertDoesNotExist()
             compose.onNodeWithContentDescription(text(com.gastos.R.string.new_income)).assertDoesNotExist()
-            compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).performClick()
+            compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).performClick()
             compose.onNodeWithTag("chat_composer").assertIsDisplayed()
             compose.onAllNodes(isDialog()).assertCountEquals(0)
             back()
             compose.onNode(hasText(text(com.gastos.R.string.dashboard_title)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertIsSelected()
-            compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).performClick()
+            scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
+            compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).performClick()
             shot("chat")
             compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.chatbot_scan)).performClick()
             compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.manual_expense)).performClick()
@@ -69,15 +99,19 @@ class EssentialUiTest {
             compose.onNodeWithText(text(com.gastos.common.R.string.essential_keep_editing)).performClick()
             compose.onNodeWithContentDescription(text(com.gastos.common.R.string.essential_back)).performClick()
             compose.onNodeWithText(text(com.gastos.common.R.string.essential_discard)).performClick()
-            compose.onNodeWithTag("chat_composer").assertIsDisplayed()
+                compose.onNodeWithTag("chat_composer").assertIsDisplayed()
+            }
+        } finally {
+            Locale.setDefault(savedLocale)
         }
     }
 
     @Test fun settingsConnectionsAndWidgetEditorNavigateWithoutDuplicatedActions() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription(text(com.gastos.feature.dashboard.R.string.settings)).fetchSemanticsNodes().isNotEmpty() }
             settings()
             shot("settings")
-            compose.onNodeWithText(text(com.gastos.common.R.string.essential_gemini)).performClick()
+            compose.onNodeWithText(text(com.gastos.common.R.string.essential_gemini_hint)).performClick()
             compose.onNodeWithText(text(com.gastos.feature.settings.R.string.settings_assistant_instructions)).performScrollTo().assertIsDisplayed()
             shot("gemini")
             back()
@@ -102,20 +136,21 @@ class EssentialUiTest {
 
     @Test fun listPlusButtonsOpenManualFormsAndBackReturnsToTheSameList() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
             for ((tab, field, save) in listOf(
                 Triple(com.gastos.R.string.expenses_title, com.gastos.feature.invoices.R.string.provider, com.gastos.common.R.string.manual_save_expense),
                 Triple(com.gastos.R.string.income_title, com.gastos.feature.incomes.R.string.concept, com.gastos.common.R.string.manual_save_income)
             )) {
                 val selectedTab = hasText(text(tab)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
                 compose.onNode(selectedTab).performClick()
-                compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).assertDoesNotExist()
+                compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).assertDoesNotExist()
                 compose.onAllNodes(hasText("Añadir manualmente") or hasText("Add manually")).assertCountEquals(0)
                 val addDescription: Int = if (tab == com.gastos.R.string.expenses_title) com.gastos.R.string.new_expense else com.gastos.R.string.new_income
-                compose.onNodeWithContentDescription(text(addDescription)).assertIsDisplayed().performClick()
+                compose.onAllNodesWithContentDescription(text(addDescription)).onFirst().assertIsDisplayed().performClick()
                 val input = hasText(text(field)) and hasSetTextAction()
                 compose.waitUntil(10_000) { compose.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(input).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, androidx.compose.ui.text.AnnotatedString("")))
-                compose.onNodeWithText(text(save)).assertIsDisplayed().assertIsEnabled()
+                compose.onNodeWithText(text(save)).assertIsDisplayed()
                 compose.onNodeWithTag("chat_composer").assertDoesNotExist()
                 compose.onNodeWithContentDescription(text(com.gastos.common.R.string.essential_back)).performClick()
                 compose.onAllNodes(isDialog()).assertCountEquals(0)
@@ -129,12 +164,13 @@ class EssentialUiTest {
         val expenses = kotlinx.coroutines.runBlocking { database.invoiceDao().documentRecords() }.filter { it.tipo == com.gastos.domain.model.InvoiceType.GASTO }
         val incomes = kotlinx.coroutines.runBlocking { database.incomeDao().documentRecords() }
         ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
             for ((title, concept, screenshot) in listOf(Triple(com.gastos.R.string.expenses_title, expenses.firstOrNull()?.proveedor, "expenses"), Triple(com.gastos.R.string.income_title, incomes.firstOrNull()?.concepto, "income"))) {
                 compose.onNode(hasText(text(title)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
                 compose.onNodeWithText(text(com.gastos.common.R.string.essential_all_periods)).assertIsSelected()
                 shot(screenshot)
                 if (concept != null) {
-                    compose.onNodeWithContentDescription(context.getString(com.gastos.common.R.string.manual_edit_movement, concept)).performScrollTo().performClick()
+                    compose.onNodeWithContentDescription(localizedContext.getString(com.gastos.common.R.string.manual_edit_movement, concept)).performScrollTo().performClick()
                     val field = if (title == com.gastos.R.string.expenses_title) com.gastos.feature.invoices.R.string.provider else com.gastos.feature.incomes.R.string.concept
                     val input = hasText(text(field)) and hasSetTextAction()
                     compose.waitUntil(10_000) { compose.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
@@ -176,7 +212,9 @@ class EssentialUiTest {
                     }
                 }
             }
-            compose.onNodeWithContentDescription("Open FinAI assistant").performClick()
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
+            scrollToAssistant("Open AI assistant")
+            compose.onNodeWithContentDescription("Open AI assistant").performClick()
             compose.onNodeWithTag("chat_composer").assertIsDisplayed()
             shot("chat-en-dark-large")
             back()

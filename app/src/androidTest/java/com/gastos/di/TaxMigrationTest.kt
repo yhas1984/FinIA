@@ -49,7 +49,7 @@ class TaxMigrationTest {
             val db = database.openHelper.writableDatabase
             for (table in before.keys) db.query("SELECT * FROM $table").use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals(before[table], cursor.columnNames.filter { it !in setOf("taxesJson", "categoryId", "subcategoryId", "sourceMimeType", "sourceName", "origin", "manualAmountAdjusted", "financialRevision") }.map { column -> "$column=${cursor.getString(cursor.getColumnIndexOrThrow(column))}" })
+                assertEquals(before[table], cursor.columnNames.filter { it !in setOf("taxesJson", "categoryId", "subcategoryId", "sourceMimeType", "sourceName", "origin", "manualAmountAdjusted", "financialRevision", "activityScope", "vatTreatment", "withholdingState", "vatDeductible", "documentKind", "vatDeductiblePct", "irpfDeductiblePct", "needsBaseReview") }.map { column -> "$column=${cursor.getString(cursor.getColumnIndexOrThrow(column))}" })
                 assertEquals("[]", cursor.getString(cursor.getColumnIndexOrThrow("taxesJson")))
             }
             db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }

@@ -70,6 +70,7 @@ data class BackupUiState(
     val ledgerStats: LedgerStats? = null,
     val cloudListError: String? = null,
     val sheetsError: String? = null,
+    val sheetsPendingCreation: Boolean = false,
     val sheetsSyncError: String? = null,
     val sheetsPending: Int = 0,
     val sheetsFailed: Int = 0,
@@ -101,7 +102,9 @@ data class BackupUiState(
     val fiscalConfig: com.gastos.domain.model.CountryFiscalConfig? = null,
     /** Periodo de declaración elegido por el usuario cuando el país no lo tiene verificado. */
     val fiscalRequestedPeriod: VatPeriodType = VatPeriodType.MONTHLY,
-    val isAutonomo: Boolean = true
+    val isAutonomo: Boolean = true,
+    /** Aviso único en Trimestres para quien aún no confirmó su situación fiscal. */
+    val showFiscalSetupNotice: Boolean = false
 ) {
     val isRestoring: Boolean
         get() = restoreState is BackupRestoreState.Running
@@ -148,12 +151,14 @@ class BackupViewModel @Inject constructor(
     /** Flujo del país fiscal elegido; al final y opcional para no romper construcciones existentes. */
     private val fiscalCountryPreference: com.gastos.repository.FiscalCountryPreference? = null,
     private val inAppReviewTracker: com.gastos.domain.review.InAppReviewTracker? = null,
-    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null,
+    private val fiscalProfilePreference: com.gastos.repository.FiscalProfilePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
     private var observedCloudSuccessAt: Long? = cloudBackupPreferences.status().lastSuccessAt
+    private val fiscalManualInputsStore = FiscalManualInputsStore(context)
 
     init {
         refreshFiscalSummary()
@@ -166,7 +171,10 @@ class BackupViewModel @Inject constructor(
         // quedaba con el país y la moneda anteriores hasta salir de la pantalla y volver a entrar.
         viewModelScope.launch {
             val countryFlow = fiscalCountryPreference?.defaultCountry ?: flowOf("")
-            combine(currencyPreference.defaultCurrency, countryFlow) { _, _ -> Unit }
+            val setupFlow = fiscalProfilePreference?.fiscalSetup
+                ?: flowOf(com.gastos.domain.model.SpanishFiscalSetup())
+            val profileFlow = userProfileModePreference?.userProfileMode ?: flowOf(null)
+            combine(currencyPreference.defaultCurrency, countryFlow, setupFlow, profileFlow) { _, _, _, _ -> Unit }
                 .drop(1)
                 .collect { refreshFiscalSummary() }
         }
@@ -277,9 +285,9 @@ class BackupViewModel @Inject constructor(
      * Exporta los datos al Google Sheet vinculado o crea uno si no existe.
      * El resultado (URL del sheet) se expone en [BackupUiState.sheetsUrl].
      */
-    fun exportToSheets(rebuild: Boolean = false) {
+    fun exportToSheets(rebuild: Boolean = false, discardMissingCreation: Boolean = false) {
         if (_uiState.value.isExportingSheets) return
-        _uiState.update { it.copy(isExportingSheets = true, sheetsError = null, sheetsSynced = false) }
+        _uiState.update { it.copy(isExportingSheets = true, sheetsError = null, sheetsPendingCreation = false, sheetsSynced = false) }
         viewModelScope.launch {
             try {
                 val account = sheetsExportService.getLastSignedInAccount()
@@ -303,7 +311,7 @@ class BackupViewModel @Inject constructor(
                 }
                 val (invoices, incomes, products) = loadData()
                 val (url, spreadsheetId) = sheetsExportService.exportToSheets(
-                    account, invoices, incomes, products, existingId
+                    account, invoices, incomes, products, existingId, discardMissingCreation
                 )
                 sheetsSyncManager.setSpreadsheetId(account, spreadsheetId)
                 val remaining = sheetsSyncManager.syncChanges()
@@ -314,17 +322,30 @@ class BackupViewModel @Inject constructor(
                 _uiState.update { it.copy(isExportingSheets = false) }
                 throw cancelled
             } catch (e: Exception) {
+                val code = sheetsFailureCode(e)
                 _uiState.update {
                     it.copy(
                         isExportingSheets = false,
-                        sheetsError = sheetsErrorMessage(context, sheetsFailureCode(e))
+                        sheetsPendingCreation = code == "SHEETS_CREATION_PENDING",
+                        sheetsError = sheetsErrorMessage(context, code)
                     )
                 }
             }
         }
     }
 
-    fun clearSheetsResult() { _uiState.update { it.copy(sheetsError = null) } }
+    /**
+     * The user explicitly discards a creation token after Drive confirmed that no file carries it.
+     * The next export creates one workbook; it never reuses an unverified marker.
+     */
+    fun discardPendingSheetsCreation() {
+        if (sheetsExportService.getLastSignedInAccount() == null) return
+        _uiState.update { it.copy(sheetsPendingCreation = false, sheetsError = null) }
+        // Re-check the token inside the same export; only a still-missing file is cleared.
+        exportToSheets(discardMissingCreation = true)
+    }
+
+    fun clearSheetsResult() { _uiState.update { it.copy(sheetsError = null, sheetsPendingCreation = false) } }
     fun loadSheetsRecovery() {
         if (_uiState.value.sheetsRecoveryLoading) return
         viewModelScope.launch {
@@ -800,6 +821,20 @@ class BackupViewModel @Inject constructor(
 
     private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
 
+    fun saveFiscalManualInputs(year: Int, quarter: Int, amortizations: Double, hardToJustify: Double,
+        previous130Payments: Double?, vatCompensation: Double, prior130NegativeBalance: Double = 0.0) {
+        fiscalManualInputsStore.save(FiscalManualInputs(
+            year = year,
+            quarter = quarter,
+            amortizations = java.math.BigDecimal.valueOf(amortizations.coerceAtLeast(0.0)),
+            hardToJustifyAdjustment = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
+            previous130Payments = previous130Payments?.let { java.math.BigDecimal.valueOf(it.coerceAtLeast(0.0)) },
+            vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0)),
+            prior130NegativeBalance = java.math.BigDecimal.valueOf(prior130NegativeBalance.coerceAtLeast(0.0))
+        ))
+        refreshFiscalSummary()
+    }
+
     fun refreshFiscalSummary() {
         fiscalRefreshJob?.cancel()
         _uiState.update { it.copy(isFiscalLoading = true, fiscalError = false) }
@@ -828,15 +863,44 @@ class BackupViewModel @Inject constructor(
                     incomes = data.incomes,
                     fiscalConfig = config
                 )
+                // El bloque fiscal español depende de la situación fiscal confirmada, no del país
+                // o los documentos: así una app configurada en otro país sigue mostrando 303/130
+                // si el usuario confirmó que tributa en España con un modelo soportado.
+                val isAutonomo = userProfileModePreference?.userProfileMode?.value
+                    ?.let { it != com.gastos.domain.model.UserProfileMode.PARTICULAR }
+                    ?: _uiState.value.isAutonomo
+                val fiscalSetup = fiscalProfilePreference?.fiscalSetup?.value
+                val calculateSpanishBlock = isAutonomo && (
+                    fiscalSetup == null ||
+                    !fiscalSetup.isConfirmed ||
+                    fiscalSetup.country.equals("ES", ignoreCase = true)
+                )
+                val spanishQuarter = period.quarter ?: ((selector - 1) / 3 + 1)
+                val quarterSummary = if (calculateSpanishBlock) {
+                    SpanishFiscalEngine.calculate(
+                        year = period.year,
+                        quarter = spanishQuarter,
+                        invoices = data.invoices,
+                        incomes = data.incomes,
+                        manual = fiscalManualInputsStore.get(period.year, spanishQuarter),
+                        setup = fiscalSetup ?: com.gastos.domain.model.SpanishFiscalSetup()
+                    )
+                } else null
+                // El prompt de situación fiscal se muestra una sola vez a quien aún no la
+                // confirmó; no se repite al volver a Trimestres.
+                val noticePending = calculateSpanishBlock &&
+                    (fiscalSetup == null || !fiscalSetup.isConfirmed) &&
+                    (fiscalProfilePreference?.fiscalSetupNoticeSeen()?.not() ?: false)
                 _uiState.update {
                     it.copy(
-                        fiscalSummary = summary,
+                        fiscalSummary = summary.alignedWithQuarter(quarterSummary),
                         isFiscalLoading = false,
                         fiscalError = false,
                         fiscalYear = year,
                         fiscalMonthOrQuarter = selector,
                         fiscalConfig = config,
-                        fiscalRequestedPeriod = requested
+                        fiscalRequestedPeriod = requested,
+                        showFiscalSetupNotice = noticePending
                     )
                 }
             } catch (cancelled: CancellationException) {
@@ -845,6 +909,13 @@ class BackupViewModel @Inject constructor(
                 // El resumen es informativo: si no se puede calcular, se marca error con reintento.
                 _uiState.update { it.copy(fiscalSummary = null, isFiscalLoading = false, fiscalError = true) }
             }
+        }
+    }
+
+    fun dismissFiscalSetupNotice() {
+        _uiState.update { it.copy(showFiscalSetupNotice = false) }
+        viewModelScope.launch {
+            fiscalProfilePreference?.markFiscalSetupNoticeSeen()
         }
     }
 

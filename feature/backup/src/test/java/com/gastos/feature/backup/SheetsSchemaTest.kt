@@ -157,8 +157,8 @@ class SheetsSchemaTest {
     }
 
     @Test
-    fun `schema v10 retains column positions while replacing local ids with UUIDs`() {
-        assertEquals(10, SheetsSchema.SCHEMA_VERSION)
+    fun `schema v11 retains column positions while replacing local ids with UUIDs`() {
+        assertEquals(11, SheetsSchema.SCHEMA_VERSION)
         assertEquals("K", SheetsSchema.INGRESOS_KEY_COLUMN)
         assertEquals("AB", SheetsSchema.INGRESOS_LAST_COLUMN)
         assertEquals("UUID", SheetsSchema.ingresosHeaders[10])
@@ -262,5 +262,25 @@ class SheetsSchemaTest {
         val rows = SheetsSchema.summaryRows(SheetsSchema.en, "2026-07-24", "EUR", totals)
         assertEquals("Financial Summary", rows[0][0])
         assertEquals("Total income", rows[4][0])
+    }
+
+    @Test
+    fun `fiscal dates use Madrid instead of the device time zone`() {
+        val previous = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Los_Angeles"))
+            val timestamp = java.time.Instant.parse("2026-04-30T23:30:00Z").toEpochMilli()
+            assertEquals(4, SheetsSchema.month(timestamp))
+            assertEquals(5, SheetsSchema.month(timestamp, fiscal = true))
+            val invoice = Invoice(fecha = timestamp, proveedor = "Synthetic", tipo = InvoiceType.GASTO,
+                total = 100.0, baseImponible = 100.0, ivaPercent = 0.0, vatTreatment = TaxTreatment.EXEMPT)
+            val fiscalRow = SheetsSchema.expenseRow(invoice, snapshot(), SheetsFiscalProfile.ES_AUTONOMO)
+            val genericRow = SheetsSchema.expenseRow(invoice, snapshot())
+            assertEquals(5, fiscalRow[22])
+            assertEquals(4, genericRow[22])
+            assertEquals(java.time.LocalDate.of(2026, 5, 1).toEpochDay().toDouble() + 25569.0, fiscalRow[1])
+        } finally {
+            java.util.TimeZone.setDefault(previous)
+        }
     }
 }

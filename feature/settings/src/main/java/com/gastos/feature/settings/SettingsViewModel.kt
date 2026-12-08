@@ -250,6 +250,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.updateDefaultCountry(country) }
     }
 
+    fun updatePlayCountry(country: String?) {
+        viewModelScope.launch { settingsRepository.updatePlayCountry(country) }
+    }
+
     fun updateDarkMode(mode: String) {
         viewModelScope.launch { settingsRepository.updateDarkMode(mode) }
     }
@@ -335,6 +339,12 @@ class SettingsViewModel @Inject constructor(
 
     fun updateUserProfileMode(mode: com.gastos.domain.model.UserProfileMode) {
         viewModelScope.launch { settingsRepository.updateUserProfileMode(mode) }
+    }
+
+    fun saveFiscalSetup(setup: com.gastos.domain.model.SpanishFiscalSetup) {
+        viewModelScope.launch {
+            settingsRepository.saveFiscalSetup(setup.copy(confirmedAt = System.currentTimeMillis()))
+        }
     }
 
     fun updateProfileMode(mode: com.gastos.domain.model.ProfileMode) {

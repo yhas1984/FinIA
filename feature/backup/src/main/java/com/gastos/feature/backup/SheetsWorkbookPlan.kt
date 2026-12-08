@@ -15,28 +15,52 @@ internal data class LegacySheetDate(val timestamp: Long) {
 }
 internal data class SheetFormula(val value: String)
 internal data class ManagedSheet(val title: String, val headers: List<Any>, val keyIndex: Int,
-    val dateColumns: Set<Int> = emptySet(), val rateColumns: Set<Int> = emptySet(), val numberColumns: Set<Int> = emptySet(), val percentColumns: Set<Int> = emptySet())
+    val dateColumns: Set<Int> = emptySet(), val rateColumns: Set<Int> = emptySet(), val numberColumns: Set<Int> = emptySet(), val percentColumns: Set<Int> = emptySet(),
+    val key: String = "", val datePattern: String = "yyyy-mm-dd", val legacyHeaderSets: List<List<Any>> = emptyList(),
+    val strictAliasMatch: Boolean = false, val fiscalCanonicalHeaders: Map<String, String> = emptyMap(),
+    val fiscalMarkers: Set<String> = emptySet())
 internal data class SheetSnapshot(val id: Int, val title: String, val rows: List<List<Any>>, val rowCount: Int = 1000, val columnCount: Int = 26)
 internal data class ManagedRecord(val values: List<Any>, val legacyKey: Long? = null, val legacyChecks: Map<Int, Any> = emptyMap())
 
 /** Pure request planner. Only FinAI cells change; personal cells never move with a deleted row. */
-internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: SheetSnapshot) {
+internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: SheetSnapshot,
+    private val preferFiscalAliases: Boolean = false) {
     val requests: MutableList<Request> = mutableListOf()
     private val headers: List<String> = snapshot.rows.firstOrNull().orEmpty().map { it.toString() }
     val columns: List<Int>
     private val usedRows: MutableSet<Int> = mutableSetOf()
+    private val pendingValues: MutableMap<Int, MutableMap<Int, Any?>> = sortedMapOf()
+    /** Empty holes left by deleted documents are reused before the sheet grows. */
+    private val reusableRows: java.util.TreeSet<Int> = java.util.TreeSet()
     private var nextRow: Int = maxOf(1, snapshot.rows.size)
+    private var finished: Boolean = false
     init {
         var nextColumn: Int = headers.size
         columns = definition.headers.mapIndexed { index, name ->
-            val aliases: Set<String> = when (name) {
-                "Total del documento" -> setOf("Total del documento", "Total antes de retención")
-                "UUID" -> setOf("UUID", "ID")
-                "Document UUID" -> setOf("Document UUID", "InvoiceID")
-                "Product UUID" -> setOf("Product UUID", "ProductID")
-                else -> setOf(name.toString())
+            val canonical = name.toString()
+            val aliases: Set<String> = SheetsSchema.columnAliases(canonical)
+            val exact: List<Int> = headers.indices.filter { headers[it] == canonical }
+            val aliasMatches: List<Int> = headers.indices.filter { headers[it] in aliases }
+            val fiscalCanonical = definition.fiscalCanonicalHeaders[canonical]
+            val fiscalCanonicalMatches: List<Int> = if (fiscalCanonical != null) {
+                headers.indices.filter { headers[it] == fiscalCanonical }
+            } else emptyList()
+            val looksFiscal = definition.fiscalMarkers.isNotEmpty() &&
+                definition.fiscalMarkers.all { it in headers }
+            if (preferFiscalAliases) {
+                check(exact.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
             }
-            val matches: List<Int> = headers.indices.filter { headers[it] in aliases }
+            // The previous profile decides when both the managed generic header and a fiscal
+            // canonical candidate exist. The full fiscal marker set is only a fallback when the
+            // generic header is absent; it must not override a real managed exact header.
+            val matches: List<Int> = when {
+                definition.strictAliasMatch -> if (exact.isNotEmpty()) exact else aliasMatches
+                preferFiscalAliases && fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
+                exact.isNotEmpty() -> exact
+                looksFiscal && fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
+                fiscalCanonicalMatches.size == 1 -> fiscalCanonicalMatches
+                else -> aliasMatches
+            }
             check(matches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
             matches.firstOrNull() ?: nextColumn++
         }
@@ -44,29 +68,21 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
             requests += Request().setAppendDimension(AppendDimensionRequest().setSheetId(snapshot.id).setDimension("COLUMNS")
                 .setLength((columns.maxOrNull()!! + 1) - snapshot.columnCount))
         }
+        // A previous deletion can leave blank managed cells between live rows. Reuse those
+        // holes only when the row has no personal value; user data must never be overwritten.
+        snapshot.rows.forEachIndexed { index, row ->
+            if (index > 0 && !hasPersonalValue(row) && managedCellsBlank(row)) reusableRows += index
+        }
         definition.headers.forEachIndexed { index, value -> put(0, index, value) }
     }
     fun put(row: Int, column: Int, value: Any?) {
-        val format: NumberFormat? = when {
-            row == 0 -> null
-            column in definition.dateColumns -> NumberFormat().setType("DATE").setPattern("yyyy-mm-dd")
-            column in definition.rateColumns -> NumberFormat().setType("NUMBER").setPattern("0.000000")
-            column in definition.percentColumns -> NumberFormat().setType("NUMBER").setPattern("0.00\" %\"")
-            column in definition.numberColumns -> NumberFormat().setType("NUMBER").setPattern("#,##0.00")
-            else -> null
-        }
-        val cell: CellData = CellData().setUserEnteredValue(when (value) {
-            null, "" -> null
-            is SheetFormula -> ExtendedValue().setFormulaValue(value.value)
-            is Number -> ExtendedValue().setNumberValue(value.toDouble())
-            is Boolean -> ExtendedValue().setBoolValue(value)
-            else -> ExtendedValue().setStringValue(value.toString())
-        })
-        if (format != null) cell.userEnteredFormat = CellFormat().setNumberFormat(format)
-        if (row == 0) cell.userEnteredFormat = CellFormat().setTextFormat(TextFormat().setBold(true))
-        requests += Request().setUpdateCells(UpdateCellsRequest().setStart(GridCoordinate().setSheetId(snapshot.id)
-            .setRowIndex(row).setColumnIndex(columns[column])).setRows(listOf(RowData().setValues(listOf(cell))))
-            .setFields("userEnteredValue" + if (format != null) ",userEnteredFormat.numberFormat" else if (row == 0) ",userEnteredFormat.textFormat.bold" else ""))
+        check(!finished) { "SHEETS_PLAN_FINISHED" }
+        pendingValues.getOrPut(row) { mutableMapOf() }[columns[column]] = value
+    }
+    /** Reserve rows for direct block writes that do not go through [upsert]. */
+    fun ensureRows(rows: Int) {
+        check(!finished) { "SHEETS_PLAN_FINISHED" }
+        if (rows > nextRow) nextRow = rows
     }
     fun upsert(record: ManagedRecord) {
         require(record.values.size == definition.headers.size)
@@ -91,18 +107,33 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
                 }) { "SHEETS_LEGACY_IDENTITY_REVIEW" }
             }
         } else null
-        val row: Int = matching.firstOrNull() ?: legacyRow ?: nextRow++
+        val existing: Int? = matching.firstOrNull() ?: legacyRow
+        val row: Int = existing ?: reusableRows.pollFirst() ?: nextRow++
+        if (existing != null) reusableRows.remove(existing)
         usedRows += row
-        if (matching.isEmpty() && legacyRow == null) columns.forEach { column ->
-            requests += Request().setRepeatCell(RepeatCellRequest().setRange(GridRange().setSheetId(snapshot.id)
-                .setStartRowIndex(row).setEndRowIndex(row+1).setStartColumnIndex(column).setEndColumnIndex(column+1))
-                .setCell(CellData().setUserEnteredFormat(CellFormat().setTextFormat(TextFormat().setFontSize(11))
-                    .setVerticalAlignment("MIDDLE").setWrapStrategy("WRAP"))).setFields("userEnteredFormat(textFormat.fontSize,verticalAlignment,wrapStrategy)"))
-        }
         record.values.forEachIndexed { column, value -> put(row, column, value) }
     }
-    fun clearWhere(predicate: (List<Any>) -> Boolean) {
+
+    /**
+     * Rows of documents deleted in this same sync can be reused by new records without waiting
+     * for the next metadata read. Only rows without personal values are released.
+     */
+    fun releaseForReuse(predicate: (List<Any>) -> Boolean) {
+        check(!finished) { "SHEETS_PLAN_FINISHED" }
         snapshot.rows.forEachIndexed { index, raw ->
+            if (index > 0 && index !in usedRows && !hasPersonalValue(raw) &&
+                predicate(columns.map { raw.getOrNull(it) ?: "" })) reusableRows += index
+        }
+    }
+
+    private fun hasPersonalValue(row: List<Any>): Boolean {
+        val managed: Set<Int> = columns.toSet()
+        return row.indices.any { index -> index !in managed && row[index].toString().isNotBlank() }
+    }
+
+    private fun managedCellsBlank(row: List<Any>): Boolean =
+        columns.all { row.getOrNull(it)?.toString().orEmpty().isBlank() }
+    fun clearWhere(predicate: (List<Any>) -> Boolean) {        snapshot.rows.forEachIndexed { index, raw ->
             if (index > 0 && index !in usedRows && predicate(columns.map { raw.getOrNull(it) ?: "" })) {
                 definition.headers.indices.forEach { put(index, it, null) }
                 usedRows += index
@@ -113,11 +144,92 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
         index !in usedRows && snapshot.rows[index].getOrNull(columns[definition.keyIndex])?.toString()?.toDoubleOrNull() != null
     }
     fun finish(): List<Request> {
+        if (finished) return requests
+        finished = true
         if (nextRow > snapshot.rowCount) requests.add(0, Request().setAppendDimension(AppendDimensionRequest()
             .setSheetId(snapshot.id).setDimension("ROWS").setLength(nextRow - snapshot.rowCount)))
+        requests += formatRequests()
+        requests += valueRequests()
         return requests
     }
     fun range(index: Int): String = "'${definition.title.replace("'", "''")}'!${letter(columns[index])}2:${letter(columns[index])}"
+
+    private fun valueRequests(): List<Request> {
+        val output = mutableListOf<Request>()
+        pendingValues.forEach { (row, cells) ->
+            val physical = cells.keys.sorted()
+            var start = 0
+            while (start < physical.size) {
+                var end = start
+                while (end + 1 < physical.size && physical[end + 1] == physical[end] + 1) end++
+                val run = physical.subList(start, end + 1)
+                output += Request().setUpdateCells(UpdateCellsRequest()
+                    .setStart(GridCoordinate().setSheetId(snapshot.id).setRowIndex(row).setColumnIndex(run.first()))
+                    .setRows(listOf(RowData().setValues(run.map { CellData().setUserEnteredValue(extendedValue(cells[it])) })))
+                    .setFields("userEnteredValue"))
+                start = end + 1
+            }
+        }
+        return output
+    }
+
+    /**
+     * Number/date formats are applied once per managed column, not once per cell. This is the
+     * difference between a request per cell and a request per row plus a handful of formats.
+     */
+    private fun formatRequests(): List<Request> {
+        val output = mutableListOf<Request>()
+        val lastRow: Int = maxOf(1, snapshot.rows.size, (pendingValues.keys.maxOrNull() ?: 0) + 1)
+        if (lastRow > 1) {
+            definition.headers.indices.forEach { index ->
+                val format = numberFormat(index) ?: return@forEach
+                val column = columns[index]
+                output += Request().setRepeatCell(RepeatCellRequest()
+                    .setRange(GridRange().setSheetId(snapshot.id).setStartRowIndex(1).setEndRowIndex(lastRow)
+                        .setStartColumnIndex(column).setEndColumnIndex(column + 1))
+                    .setCell(CellData().setUserEnteredFormat(CellFormat().setNumberFormat(format)))
+                    .setFields("userEnteredFormat.numberFormat"))
+            }
+        }
+        val headerColumns = definition.headers.indices.map { columns[it] }.distinct().sorted()
+        var start = 0
+        while (start < headerColumns.size) {
+            var end = start
+            while (end + 1 < headerColumns.size && headerColumns[end + 1] == headerColumns[end] + 1) end++
+            output += Request().setRepeatCell(RepeatCellRequest()
+                .setRange(GridRange().setSheetId(snapshot.id).setStartRowIndex(0).setEndRowIndex(1)
+                    .setStartColumnIndex(headerColumns[start]).setEndColumnIndex(headerColumns[end] + 1))
+                .setCell(CellData().setUserEnteredFormat(CellFormat().setTextFormat(TextFormat().setBold(true))))
+                .setFields("userEnteredFormat.textFormat.bold"))
+            if (lastRow > 1) {
+                output += Request().setRepeatCell(RepeatCellRequest()
+                    .setRange(GridRange().setSheetId(snapshot.id).setStartRowIndex(1).setEndRowIndex(lastRow)
+                        .setStartColumnIndex(headerColumns[start]).setEndColumnIndex(headerColumns[end] + 1))
+                    .setCell(CellData().setUserEnteredFormat(CellFormat().setTextFormat(TextFormat().setFontSize(11))
+                        .setVerticalAlignment("MIDDLE").setWrapStrategy("WRAP")))
+                    .setFields("userEnteredFormat(textFormat.fontSize,verticalAlignment,wrapStrategy)"))
+            }
+            start = end + 1
+        }
+        return output
+    }
+
+    private fun numberFormat(index: Int): NumberFormat? = when {
+        index in definition.dateColumns -> NumberFormat().setType("DATE").setPattern(definition.datePattern)
+        index in definition.rateColumns -> NumberFormat().setType("NUMBER").setPattern("0.000000")
+        index in definition.percentColumns -> NumberFormat().setType("NUMBER").setPattern("0.00\" %\"")
+        index in definition.numberColumns -> NumberFormat().setType("NUMBER").setPattern("#,##0.00")
+        else -> null
+    }
+
+    private fun extendedValue(value: Any?): ExtendedValue? = when (value) {
+        null, "" -> null
+        is SheetFormula -> ExtendedValue().setFormulaValue(value.value)
+        is Number -> ExtendedValue().setNumberValue(value.toDouble())
+        is Boolean -> ExtendedValue().setBoolValue(value)
+        else -> ExtendedValue().setStringValue(value.toString())
+    }
+
     companion object {
         fun letter(index: Int): String {
             var number: Int = index + 1

@@ -181,11 +181,23 @@ fun BackupScreen(
     }
     confirmSheetsAction?.let { action ->
         AlertDialog(onDismissRequest = { confirmSheetsAction = null },
-            title = { Text(stringResource(if (action == "rebuild") R.string.sheets_rebuild else R.string.sheets_takeover)) },
-            text = { Text(stringResource(if (action == "rebuild") R.string.sheets_rebuild_explanation else R.string.sheets_takeover_explanation)) },
+            title = { Text(stringResource(when (action) {
+                "rebuild" -> R.string.sheets_rebuild
+                "takeover" -> R.string.sheets_takeover
+                else -> R.string.sheets_discard_creation_title
+            })) },
+            text = { Text(stringResource(when (action) {
+                "rebuild" -> R.string.sheets_rebuild_explanation
+                "takeover" -> R.string.sheets_takeover_explanation
+                else -> R.string.sheets_discard_creation_explanation
+            })) },
             confirmButton = { TextButton(onClick = {
                 confirmSheetsAction = null
-                if (action == "rebuild") viewModel.rebuildSheets() else viewModel.takeOverSheets()
+                when (action) {
+                    "rebuild" -> viewModel.rebuildSheets()
+                    "takeover" -> viewModel.takeOverSheets()
+                    else -> viewModel.discardPendingSheetsCreation()
+                }
             }) { Text(stringResource(R.string.confirm_sheet_action)) } },
             dismissButton = { TextButton(onClick = { confirmSheetsAction = null }) { Text(stringResource(R.string.cancel_report)) } })
     }
@@ -542,6 +554,11 @@ fun BackupScreen(
                         TextButton(onClick = { viewModel.retrySheetsAppearance() }, enabled = !uiState.appearanceApplying && !uiState.isExportingSheets) { Text(stringResource(R.string.sheets_retry_appearance)) }
                     }
                     (uiState.sheetsError ?: uiState.sheetsSyncError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (uiState.sheetsPendingCreation) {
+                        TextButton(onClick = { confirmSheetsAction = "discardCreation" }, enabled = !uiState.isExportingSheets) {
+                            Text(stringResource(R.string.sheets_discard_creation))
+                        }
+                    }
                     // Persistent workbook access is independent of the last sync result.
                     uiState.sheetsUrl?.let { url ->
                         Spacer(modifier = Modifier.height(12.dp))

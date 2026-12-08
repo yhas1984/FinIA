@@ -72,10 +72,61 @@ class UserProfileModeTest {
                 ReformGate.stateFor(null, false, null, repo.settings.first().userProfileMode)
             )
 
+            // Sin situación fiscal confirmada, la app y el libro quedan en genérico aunque
+            // Play sea España y el perfil sea Autónomo: Play no confirma el territorio.
+            repo.updatePlayCountry("ES")
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals("GENERIC", repo.fiscalProfile.first { it == "GENERIC" })
+            }
+            assertEquals(
+                com.gastos.domain.model.SpanishFiscalSetup(),
+                repo.fiscalSetup.first()
+            )
+
+            // Un setup común + ED + IVA general activa el bloque; Play deja de importar.
+            val setup = com.gastos.domain.model.SpanishFiscalSetup(
+                country = "ES",
+                territory = com.gastos.domain.model.FiscalTerritory.COMUN,
+                indirectTerritory = com.gastos.domain.model.FiscalTerritory.COMUN,
+                contributorType = com.gastos.domain.model.FiscalContributorType.AUTONOMO_PF,
+                activity = com.gastos.domain.model.FiscalActivityType.PROFESIONAL,
+                irpfRegime = com.gastos.domain.model.IrpfRegime.ED_SIMPLIFICADA,
+                vatRegime = com.gastos.domain.model.VatRegime.GENERAL,
+                exempt130By70 = false,
+                confirmedAt = 1L
+            )
+            repo.saveFiscalSetup(setup)
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals("ES_AUTONOMO", repo.fiscalProfile.first { it == "ES_AUTONOMO" })
+            }
+            repo.updatePlayCountry("FR")
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals("ES_AUTONOMO", repo.fiscalProfile.first { it == "ES_AUTONOMO" })
+            }
+            assertEquals(setup, repo.fiscalSetup.first())
+            repo.updatePlayCountry(null)
+
             repo.updateDefaultCountry("FR")
             val france = repo.settings.first()
             assertEquals("FR", france.defaultCountry)
             assertTrue(france.defaultCountryChosen)
+
+            // snapshotSettings / restoreSettings round-trips fiscalSetup including previousYearNetIncome.
+            val setupWithBox13 = setup.copy(previousYearNetIncome = 8_500.0)
+            repo.saveFiscalSetup(setupWithBox13)
+            kotlinx.coroutines.withTimeout(5_000) {
+                repo.fiscalSetup.first { it == setupWithBox13 }
+            }
+            val snap = repo.snapshotSettings()
+            assertEquals(setupWithBox13, snap.fiscalSetup)
+            repo.saveFiscalSetup(com.gastos.domain.model.SpanishFiscalSetup())
+            kotlinx.coroutines.withTimeout(5_000) {
+                repo.fiscalSetup.first { it == com.gastos.domain.model.SpanishFiscalSetup() }
+            }
+            repo.restoreSettings(snap)
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals(setupWithBox13, repo.fiscalSetup.first { it == setupWithBox13 })
+            }
         } finally {
             tempDir.deleteRecursively()
         }

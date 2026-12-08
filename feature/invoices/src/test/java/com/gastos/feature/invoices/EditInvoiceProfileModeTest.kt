@@ -72,14 +72,216 @@ class EditInvoiceProfileModeTest {
     }
 
     @Test
-    fun `autonomo profile defaults to Factura recibida with 21 percent VAT`() = runTest(dispatcher) {
+    fun `autonomo profile defaults to Factura recibida without preselecting VAT`() = runTest(dispatcher) {
         val vm = createVm(ProfileMode.AUTONOMO)
         vm.prepareDefaults()
         advanceUntilIdle()
 
         assertEquals(ExpenseEntryKind.FACTURA_RECIBIDA, vm.form.value.entryKind)
         assertTrue(vm.form.value.vatEnabled)
-        assertEquals("21", vm.form.value.ivaPercent)
+        assertEquals("", vm.form.value.ivaPercent)
+        assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
+    }
+
+    @Test
+    fun `switching back to factura does not preselect VAT`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val vm = createVm(ProfileMode.AUTONOMO)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.selectEntryKind(ExpenseEntryKind.TICKET, es)
+        vm.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, es)
+        assertEquals("", vm.form.value.ivaPercent)
+        assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
+    }
+
+    @Test
+    fun `ticket resets a taxable VAT treatment`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val vm = createVm(ProfileMode.AUTONOMO)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.selectVatPreset(21.0, es)
+        assertEquals(TaxTreatment.TAXABLE.name, vm.form.value.vatTreatment)
+        vm.selectEntryKind(ExpenseEntryKind.TICKET, es)
+        assertFalse(vm.form.value.vatEnabled)
+        assertEquals("", vm.form.value.ivaPercent)
+        assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
+    }
+
+    @Test
+    fun `new invoice without VAT saves no derived base or quota`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 11L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN &&
+                    it.baseImponible == null && it.cuotaIva == null && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `manual base and quota are kept when VAT percent is blank`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 12L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("121")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == 100.0 &&
+                    it.cuotaIva == 21.0 && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `explicit zero VAT with manual base and quota is kept`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 13L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateIvaPercent("0")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("0")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == 100.0 &&
+                    it.cuotaIva == 0.0 && it.ivaPercent == 0.0
+            })
+        }
+    }
+
+    @Test
+    fun `base alone without VAT does not derive a zero quota`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 14L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateBaseImponible("100")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == 100.0 &&
+                    it.cuotaIva == null && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `quota zero alone without VAT does not derive a base`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 15L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateCuotaIva("0")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == null &&
+                    it.cuotaIva == 0.0 && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `positive quota alone without VAT is not persisted orphaned`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 16L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == null &&
+                    it.cuotaIva == null && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `zero base with positive quota does not persist the orphan quota`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 17L
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("21")
+        vm.updateBaseImponible("0")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.UNKNOWN && it.baseImponible == 0.0 &&
+                    it.cuotaIva == null && it.ivaPercent == null
+            })
+        }
+    }
+
+    @Test
+    fun `manual zero base and quota are not saved as a derived zero percent`() = runTest(dispatcher) {
+        val es = Locale.forLanguageTag("es-ES")
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = createVm(ProfileMode.AUTONOMO, repo)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateBaseImponible("0")
+        vm.updateCuotaIva("0")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.saveState is com.gastos.common.SaveState.Error)
+        coVerify(exactly = 0) { repo.insertInvoice(any()) }
     }
 
     @Test

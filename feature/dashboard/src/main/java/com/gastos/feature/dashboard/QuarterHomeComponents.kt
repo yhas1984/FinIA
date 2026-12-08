@@ -223,7 +223,11 @@ fun QuarterVatCard(
                         QuarterVatResultKind.ZERO -> "Sin cuota"
                     }
                     val outputFormatted = formatMoney(state.outputQuota, state.currency, locale)
-                    val inputFormatted = "−" + formatMoney(kotlin.math.abs(state.inputQuota), state.currency, locale)
+                    val inputFormatted = if (state.inputQuota == 0.0) {
+                        formatMoney(0.0, state.currency, locale)
+                    } else {
+                        "−" + formatMoney(kotlin.math.abs(state.inputQuota), state.currency, locale)
+                    }
                     val accessibilitySummary =
                         "IVA del trimestre ${state.periodLabel}: $resultText $resultLabel. Estimado. " +
                             "Repercutido $outputFormatted; soportado $inputFormatted; " +

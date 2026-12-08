@@ -24,7 +24,9 @@ import com.gastos.repository.FloatingButtonPositionPreference
 import com.gastos.repository.RestorableSettings
 import kotlinx.coroutines.flow.first
 import com.gastos.domain.model.ProfileMode
+import com.gastos.domain.model.SpanishFiscalSetup
 import com.gastos.domain.model.UserProfileMode
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -37,6 +39,8 @@ data class AppSettings(
     val defaultCountry: String = "ES",
     /** true solo si el usuario eligió país; las instalaciones antiguas conservan ES sin marcar. */
     val defaultCountryChosen: Boolean = false,
+    /** País resuelto por Play; null si Play no respondió. */
+    val playCountry: String? = null,
     val darkMode: String = "system",
     val isPro: Boolean = false,
     val remindersEnabled: Boolean = false,
@@ -52,7 +56,9 @@ data class AppSettings(
     val calendarRowEnabled: Boolean = true,
     val proWaitlistEmail: String? = null,
     val geminiConsentV1: Boolean = false,
-    val geminiConsentAcceptedAt: String? = null
+    val geminiConsentAcceptedAt: String? = null,
+    /** Situación fiscal declarada. Vacía (confirmedAt null) = libro genérico. */
+    val fiscalSetup: SpanishFiscalSetup = SpanishFiscalSetup()
 )
 
 @Singleton
@@ -65,6 +71,7 @@ class SettingsRepository @Inject constructor(
     DashboardLayoutPreference,
     FloatingButtonPositionPreference,
     com.gastos.repository.UserProfileModePreference,
+    com.gastos.repository.FiscalProfilePreference,
     com.gastos.repository.AiConsentProvider {
 
     override suspend fun manualEntryDefaults(): com.gastos.repository.ManualEntryDefaults {
@@ -86,6 +93,7 @@ class SettingsRepository @Inject constructor(
         val DEFAULT_CURRENCY = stringPreferencesKey("default_currency")
         val DEFAULT_COUNTRY = stringPreferencesKey("default_country")
         val DEFAULT_COUNTRY_CHOSEN = booleanPreferencesKey("default_country_chosen")
+        val PLAY_COUNTRY = stringPreferencesKey("play_country")
         val DARK_MODE = stringPreferencesKey("dark_mode")
         val DASHBOARD_WIDGET_ORDER = stringPreferencesKey("dashboard_widget_order")
         val DASHBOARD_HIDDEN_WIDGETS = stringPreferencesKey("dashboard_hidden_widgets")
@@ -103,6 +111,8 @@ class SettingsRepository @Inject constructor(
         val PRO_WAITLIST_EMAIL = stringPreferencesKey("pro_waitlist_email")
         val GEMINI_CONSENT_V1 = booleanPreferencesKey("gemini_consent_v1")
         val GEMINI_CONSENT_ACCEPTED_AT = stringPreferencesKey("gemini_consent_accepted_at")
+        val FISCAL_SETUP_JSON = stringPreferencesKey("fiscal_setup_json")
+        val FISCAL_SETUP_NOTICE_SEEN = booleanPreferencesKey("fiscal_setup_notice_seen")
     }
 
     /**
@@ -125,6 +135,7 @@ class SettingsRepository @Inject constructor(
             defaultCurrency = preferences[Keys.DEFAULT_CURRENCY] ?: "EUR",
             defaultCountry = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
             defaultCountryChosen = preferences[Keys.DEFAULT_COUNTRY_CHOSEN] ?: false,
+            playCountry = preferences[Keys.PLAY_COUNTRY]?.takeIf { it.isNotBlank() },
             darkMode = preferences[Keys.DARK_MODE] ?: "system",
             remindersEnabled = preferences[Keys.REMINDERS_ENABLED] ?: false,
             remindersPerDay = (preferences[Keys.REMINDERS_PER_DAY] ?: 1).coerceIn(1, 2),
@@ -140,7 +151,8 @@ class SettingsRepository @Inject constructor(
             calendarRowEnabled = preferences[Keys.CALENDAR_ROW_ENABLED] ?: calendarVisibleDefault,
             proWaitlistEmail = preferences[Keys.PRO_WAITLIST_EMAIL],
             geminiConsentV1 = preferences[Keys.GEMINI_CONSENT_V1] ?: false,
-            geminiConsentAcceptedAt = preferences[Keys.GEMINI_CONSENT_ACCEPTED_AT]
+            geminiConsentAcceptedAt = preferences[Keys.GEMINI_CONSENT_ACCEPTED_AT],
+            fiscalSetup = readFiscalSetup(preferences[Keys.FISCAL_SETUP_JSON])
         )
     }
 
@@ -160,6 +172,34 @@ class SettingsRepository @Inject constructor(
     override val defaultCountry: kotlinx.coroutines.flow.StateFlow<String> =
         settings.map { it.defaultCountry }
             .stateIn(repoScope, SharingStarted.Eagerly, "ES")
+
+    override val fiscalProfile: kotlinx.coroutines.flow.StateFlow<String> =
+        settings.map { current ->
+            com.gastos.repository.FiscalProfilePreference.value(
+                profile = current.userProfileMode,
+                setup = current.fiscalSetup
+            )
+        // Only the first emission is UNKNOWN: it preserves the workbook's stored profile until
+        // DataStore and the explicit fiscal setup have resolved.
+        }.stateIn(repoScope, SharingStarted.Eagerly, "UNKNOWN")
+
+    override val fiscalSetup: kotlinx.coroutines.flow.StateFlow<SpanishFiscalSetup> =
+        settings.map { it.fiscalSetup }
+            .stateIn(repoScope, SharingStarted.Eagerly, SpanishFiscalSetup())
+
+    override suspend fun saveFiscalSetup(setup: SpanishFiscalSetup) {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.FISCAL_SETUP_JSON] = fiscalSetupJson.encodeToString(SpanishFiscalSetup.serializer(), setup)
+        }
+    }
+
+    /** Aviso único tras actualizar: se marca la primera vez que se muestra. */
+    override suspend fun fiscalSetupNoticeSeen(): Boolean =
+        context.dataStore.data.first()[Keys.FISCAL_SETUP_NOTICE_SEEN] ?: false
+
+    override suspend fun markFiscalSetupNoticeSeen() {
+        context.dataStore.edit { it[Keys.FISCAL_SETUP_NOTICE_SEEN] = true }
+    }
 
     override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
         settings.map { it.userProfileMode }
@@ -204,6 +244,15 @@ class SettingsRepository @Inject constructor(
         context.dataStore.edit { preferences ->
             preferences[Keys.DEFAULT_COUNTRY] = country
             preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = true
+        }
+    }
+
+    /** Play country resolved by the silent gate; null means Play did not answer. */
+    suspend fun updatePlayCountry(country: String?) {
+        context.dataStore.edit { preferences ->
+            val normalized = country?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+            if (normalized == null) preferences.remove(Keys.PLAY_COUNTRY)
+            else preferences[Keys.PLAY_COUNTRY] = normalized
         }
     }
 
@@ -353,7 +402,8 @@ class SettingsRepository @Inject constructor(
             darkMode = current.darkMode,
             dashboardWidgetOrder = layout.widgetOrder,
             dashboardHiddenWidgets = layout.hiddenWidgets.toList(),
-            floatingButtonPositions = fabPositions
+            floatingButtonPositions = fabPositions,
+            fiscalSetup = current.fiscalSetup
         )
     }
 
@@ -379,6 +429,13 @@ class SettingsRepository @Inject constructor(
                 preferences.remove(Keys.FLOATING_BUTTON_POSITIONS)
             } else {
                 preferences[Keys.FLOATING_BUTTON_POSITIONS] = fabPositions
+            }
+            if (settings.fiscalSetup == SpanishFiscalSetup()) {
+                preferences.remove(Keys.FISCAL_SETUP_JSON)
+            } else {
+                preferences[Keys.FISCAL_SETUP_JSON] = fiscalSetupJson.encodeToString(
+                    SpanishFiscalSetup.serializer(), settings.fiscalSetup
+                )
             }
         }
     }
@@ -410,3 +467,10 @@ internal fun decodeFloatingButtonPositions(raw: String): Map<String, FloatingBut
         id to FloatingButtonPosition(edge, fraction).normalized()
     }
     .toMap()
+
+private val fiscalSetupJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+private fun readFiscalSetup(raw: String?): SpanishFiscalSetup =
+    raw?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { fiscalSetupJson.decodeFromString(SpanishFiscalSetup.serializer(), it) }.getOrNull() }
+        ?: SpanishFiscalSetup()

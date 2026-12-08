@@ -67,9 +67,20 @@ class SheetsLinkStore @Inject constructor(
         check(editor.commit()) { "Cannot persist Sheets acknowledgement" }
     }
 
+    fun fiscalSummaryFingerprint(account: String, book: String): String? =
+        preferences.getString("fiscal-summary:$account:$book", null)
+
+    fun recordFiscalSummaryFingerprint(account: String, book: String, fingerprint: String?) {
+        val key = "fiscal-summary:$account:$book"
+        val editor = preferences.edit()
+        if (fingerprint == null) editor.remove(key) else editor.putString(key, fingerprint)
+        check(editor.commit()) { "Cannot persist Sheets fiscal summary acknowledgement" }
+    }
+
     fun clearFingerprints(account: String, book: String) {
         val editor = preferences.edit()
         preferences.all.keys.filter { it.startsWith("synced:$account:$book:") }.forEach(editor::remove)
+        editor.remove("fiscal-summary:$account:$book")
         check(editor.commit()) { "Cannot reset Sheets acknowledgements" }
     }
 

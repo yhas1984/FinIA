@@ -459,4 +459,10 @@ class FiscalSummaryTest {
         assertEquals(1, summary.excluded[VatExclusion.MISSING_RATE])
         assertEquals(1, summary.excluded[VatExclusion.MISSING_TAX_DATA])
     }
+
+    @Test
+    fun `plazo del 4T en España usa 1-30 enero del año siguiente sin provisional de febrero`() {
+        val q4 = VatPeriodCalculator.quarter(2026, 4, madrid)
+        assertEquals("1-30 enero 2027", FiscalSummaryText.deadline(q4, esConfig))
+    }
 }

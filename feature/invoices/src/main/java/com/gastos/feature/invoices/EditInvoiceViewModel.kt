@@ -52,7 +52,9 @@ data class EditInvoiceUiState(
 
 enum class ExpenseEntryKind {
     FACTURA_RECIBIDA,
-    TICKET
+    FACTURA_SIMPLIFICADA,
+    TICKET,
+    DESCONOCIDA
 }
 
 /**
@@ -85,7 +87,17 @@ data class EditInvoiceForm(
     val subcategoria: String = "",
     val notas: String = "",
     val entryKind: ExpenseEntryKind = ExpenseEntryKind.FACTURA_RECIBIDA,
-    val vatEnabled: Boolean = true
+    val vatEnabled: Boolean = true,
+    val activityScope: String = FiscalActivity.UNKNOWN.name,
+    val vatTreatment: String = TaxTreatment.UNKNOWN.name,
+    val withholdingState: String = WithholdingState.UNKNOWN.name,
+    val vatDeductible: String = VatDeductible.UNKNOWN.name,
+    /** 0..100: turismos 50 % de IVA. */
+    val vatDeductiblePct: String = "100",
+    /** 0..100: turismos 0 % de IRPF salvo uso exclusivo. */
+    val irpfDeductiblePct: String = "100",
+    /** true cuando el usuario eligió un preset manual de afectación y no debe pisarse al cambiar categoría. */
+    val deductiblePercentagesManuallyChosen: Boolean = false
 ) : java.io.Serializable {
 
     /**
@@ -280,8 +292,11 @@ class EditInvoiceViewModel @Inject constructor(
                             paisCodigo = defaults.country,
                             entryKind = if (isAutonomo) ExpenseEntryKind.FACTURA_RECIBIDA else ExpenseEntryKind.TICKET,
                             vatEnabled = isAutonomo,
-                            ivaPercent = if (isAutonomo) "21" else "",
-                            irpfPercent = "0"
+                            // No silent rate: the user chooses the VAT treatment, as the spec requires.
+                            ivaPercent = "",
+                            vatTreatment = TaxTreatment.UNKNOWN.name,
+                            irpfPercent = "0",
+                            withholdingState = WithholdingState.UNKNOWN.name
                         )
                     }
                     rememberBaseline()
@@ -356,7 +371,25 @@ class EditInvoiceViewModel @Inject constructor(
                             } ?: false,
                             isCustomSubcategory = invoice.subcategoria?.let { sub -> sub !in TransactionCategories.suggestedSubcategories(invoice.categoria, isIncome = false) } ?: false,
                             subcategoria = invoice.subcategoria.orEmpty(),
-                            notas = invoice.notas ?: ""
+                            notas = invoice.notas ?: "",
+                            activityScope = invoice.activityScope.name,
+                            vatTreatment = invoice.vatTreatment.name,
+                            withholdingState = invoice.withholdingState.name,
+                            vatDeductible = invoice.vatDeductible.name,
+                            // Se conserva el tipo documental real; UNKNOWN no se convierte en
+                            // COMPLETA al abrir una fila migrada sin revisar.
+                            entryKind = when (invoice.documentKind) {
+                                InvoiceDocumentKind.TICKET -> ExpenseEntryKind.TICKET
+                                InvoiceDocumentKind.SIMPLIFICADA_CON_NIF -> ExpenseEntryKind.FACTURA_SIMPLIFICADA
+                                InvoiceDocumentKind.UNKNOWN -> ExpenseEntryKind.DESCONOCIDA
+                                InvoiceDocumentKind.COMPLETA -> ExpenseEntryKind.FACTURA_RECIBIDA
+                            },
+                            vatDeductiblePct = invoice.vatDeductiblePct.toString(),
+                            irpfDeductiblePct = invoice.irpfDeductiblePct.toString(),
+                            deductiblePercentagesManuallyChosen =
+                                invoice.vatDeductiblePct != 100 ||
+                                invoice.irpfDeductiblePct != 100 ||
+                                isVehicleExpense(invoice.categoria, invoice.subcategoria)
                         )
                     }
                     rememberBaseline()
@@ -408,12 +441,12 @@ class EditInvoiceViewModel @Inject constructor(
     fun selectEntryKind(kind: ExpenseEntryKind, locale: Locale) {
         _form.update { current ->
             when (kind) {
-                ExpenseEntryKind.FACTURA_RECIBIDA -> {
-                    val vat = if (!current.vatEnabled || current.ivaPercent == "0" || current.ivaPercent.isBlank()) "21" else current.ivaPercent
+                ExpenseEntryKind.FACTURA_RECIBIDA, ExpenseEntryKind.FACTURA_SIMPLIFICADA -> {
                     current.copy(
                         entryKind = kind,
                         vatEnabled = true,
-                        ivaPercent = vat,
+                        ivaPercent = "",
+                        vatTreatment = TaxTreatment.UNKNOWN.name,
                         taxes = emptyList(),
                         withheldAmountRead = null,
                         withheldRateRead = null,
@@ -427,6 +460,23 @@ class EditInvoiceViewModel @Inject constructor(
                         entryKind = kind,
                         vatEnabled = false,
                         ivaPercent = "",
+                        vatTreatment = TaxTreatment.UNKNOWN.name,
+                        vatDeductible = VatDeductible.NO.name,
+                        taxes = emptyList(),
+                        withheldAmountRead = null,
+                        withheldRateRead = null,
+                        baseImponible = "",
+                        cuotaIva = "",
+                        manualAmountAdjusted = false
+                    )
+                }
+                ExpenseEntryKind.DESCONOCIDA -> {
+                    current.copy(
+                        entryKind = kind,
+                        vatEnabled = true,
+                        ivaPercent = "",
+                        vatTreatment = TaxTreatment.UNKNOWN.name,
+                        vatDeductible = VatDeductible.UNKNOWN.name,
                         taxes = emptyList(),
                         withheldAmountRead = null,
                         withheldRateRead = null,
@@ -442,28 +492,34 @@ class EditInvoiceViewModel @Inject constructor(
 
     fun selectVatPreset(percent: Double?, locale: Locale) {
         _form.update { current ->
+            val activity = runCatching { FiscalActivity.valueOf(current.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
             if (percent == null) {
                 current.copy(
                     vatEnabled = false,
+                    vatTreatment = TaxTreatment.UNKNOWN.name,
                     ivaPercent = "",
                     taxes = emptyList(),
                     withheldAmountRead = null,
                     withheldRateRead = null,
                     baseImponible = "",
                     cuotaIva = "",
-                    manualAmountAdjusted = false
+                    manualAmountAdjusted = false,
+                    vatDeductible = suggestedDeductible(activity, TaxTreatment.UNKNOWN)
                 )
             } else {
                 val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
+                val treatment = if (percent == 0.0) TaxTreatment.ZERO_RATED else TaxTreatment.TAXABLE
                 current.copy(
                     vatEnabled = true,
+                    vatTreatment = treatment.name,
                     ivaPercent = formatted,
                     taxes = emptyList(),
                     withheldAmountRead = null,
                     withheldRateRead = null,
                     baseImponible = "",
                     cuotaIva = "",
-                    manualAmountAdjusted = false
+                    manualAmountAdjusted = false,
+                    vatDeductible = suggestedDeductible(activity, treatment)
                 )
             }
         }
@@ -475,6 +531,7 @@ class EditInvoiceViewModel @Inject constructor(
         _form.update {
             it.copy(
                 irpfPercent = formatted,
+                withholdingState = WithholdingState.KNOWN.name,
                 taxes = it.taxes.filter { row -> row.effect != TaxEffect.WITHHOLDING },
                 withheldAmountRead = null,
                 withheldRateRead = null,
@@ -514,20 +571,112 @@ class EditInvoiceViewModel @Inject constructor(
     fun updateNumeroFactura(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(numeroFactura = value) } }
     fun updateBaseImponible(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(baseImponible = value, manualAmountAdjusted = false) } }
     fun updateCuotaIva(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(cuotaIva = value, manualAmountAdjusted = false) } }
+    fun updateActivityScope(value: FiscalActivity) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            val treatment = runCatching { TaxTreatment.valueOf(it.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN)
+            it.copy(
+                activityScope = value.name,
+                vatDeductible = suggestedDeductible(value, treatment)
+            )
+        }
+    }
+
+    fun updateVatDeductible(value: VatDeductible) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            val activity = runCatching { FiscalActivity.valueOf(it.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
+            val treatment = runCatching { TaxTreatment.valueOf(it.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN)
+            val forcedNo = activity == FiscalActivity.PERSONAL ||
+                treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
+            it.copy(vatDeductible = if (forcedNo) VatDeductible.NO.name else value.name)
+        }
+    }
+
+    /** Presets de afectación: 100/100 general; turismo 50 % IVA y 0 % IRPF. */
+    fun updateDeductiblePercentages(vatPct: Int, irpfPct: Int) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            it.copy(
+                vatDeductiblePct = vatPct.coerceIn(0, 100).toString(),
+                irpfDeductiblePct = irpfPct.coerceIn(0, 100).toString(),
+                vatDeductible = if (vatPct <= 0) VatDeductible.NO.name else VatDeductible.YES.name,
+                deductiblePercentagesManuallyChosen = true
+            )
+        }
+    }
+
+    fun markWithholdingUnknown() { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(withholdingState = WithholdingState.UNKNOWN.name) } }
+
+    fun selectVatTreatment(treatment: TaxTreatment, locale: Locale) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        if (treatment == TaxTreatment.TAXABLE || treatment == TaxTreatment.ZERO_RATED) {
+            selectVatPreset(if (treatment == TaxTreatment.ZERO_RATED) 0.0 else 21.0, locale)
+            _form.update {
+                val activity = runCatching { FiscalActivity.valueOf(it.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
+                it.copy(vatTreatment = treatment.name, vatDeductible = suggestedDeductible(activity, treatment))
+            }
+        } else {
+            _form.update {
+                val activity = runCatching { FiscalActivity.valueOf(it.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN)
+                // Exempt/out-of-scope keep the captured informative base; total is the base when
+                // none was entered. Never clear it: the workbook publishes it for the 303.
+                val informativeBase = it.baseImponible.ifBlank { it.total }
+                it.copy(
+                    vatTreatment = treatment.name,
+                    vatEnabled = false,
+                    ivaPercent = "",
+                    taxes = emptyList(),
+                    baseImponible = informativeBase,
+                    cuotaIva = "",
+                    vatDeductible = suggestedDeductible(activity, treatment)
+                )
+            }
+        }
+    }
+
+    private fun suggestedDeductible(activity: FiscalActivity, treatment: TaxTreatment): String = when {
+        activity == FiscalActivity.PERSONAL -> VatDeductible.NO.name
+        treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE) -> VatDeductible.NO.name
+        activity == FiscalActivity.BUSINESS && treatment != TaxTreatment.UNKNOWN -> VatDeductible.YES.name
+        else -> VatDeductible.UNKNOWN.name
+    }
+
+    private fun effectiveDeductible(activity: String, treatment: String, declared: String): VatDeductible {
+        val a = runCatching { FiscalActivity.valueOf(activity) }.getOrDefault(FiscalActivity.UNKNOWN)
+        val t = runCatching { TaxTreatment.valueOf(treatment) }.getOrDefault(TaxTreatment.UNKNOWN)
+        val d = runCatching { VatDeductible.valueOf(declared) }.getOrDefault(VatDeductible.UNKNOWN)
+        return when {
+            a == FiscalActivity.PERSONAL -> VatDeductible.NO
+            t in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE) -> VatDeductible.NO
+            a == FiscalActivity.UNKNOWN || t == TaxTreatment.UNKNOWN -> VatDeductible.UNKNOWN
+            else -> d
+        }
+    }
+
     fun updateIvaPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(ivaPercent = value, baseImponible = "", cuotaIva = "", manualAmountAdjusted = false) } }
     fun updateIrpfPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(irpfPercent = value, manualAmountAdjusted = false) } }
     fun updatePaisCodigo(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(paisCodigo = value) } }
     fun updateNifEmisor(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(nifEmisor = value) } }
     fun updateNifReceptor(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(nifReceptor = value) } }
-    fun updateCategoria(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(categoria = value) } }
-    fun updateSubcategoria(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(subcategoria = value) } }
-    fun selectCategory(value: String?, isCustomCategory: Boolean) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return;
+    fun updateCategoria(value: String) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update { withVehicleDeductibleDefault(it.copy(categoria = value)) }
+    }
+    fun updateSubcategoria(value: String) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update { withVehicleDeductibleDefault(it.copy(subcategoria = value)) }
+    }
+    fun selectCategory(value: String?, isCustomCategory: Boolean) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
         _form.update {
-            it.copy(
-                categoria = value.orEmpty(),
-                isCustomCategory = isCustomCategory,
-                subcategoria = if (value.orEmpty() != it.categoria) "" else it.subcategoria,
-                isCustomSubcategory = if (value.orEmpty() != it.categoria) false else it.isCustomSubcategory
+            withVehicleDeductibleDefault(
+                it.copy(
+                    categoria = value.orEmpty(),
+                    isCustomCategory = isCustomCategory,
+                    subcategoria = if (value.orEmpty() != it.categoria) "" else it.subcategoria,
+                    isCustomSubcategory = if (value.orEmpty() != it.categoria) false else it.isCustomSubcategory
+                )
             )
         }
         _uiState.update {
@@ -540,13 +689,45 @@ class EditInvoiceViewModel @Inject constructor(
         }
         if (catalog != null) refreshCatalog()
     }
-    fun selectSubcategory(value: String?, isCustom: Boolean) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return;
+    fun selectSubcategory(value: String?, isCustom: Boolean) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
         _form.update {
-            it.copy(
-                subcategoria = value.orEmpty(),
-                isCustomSubcategory = isCustom
+            withVehicleDeductibleDefault(
+                it.copy(
+                    subcategoria = value.orEmpty(),
+                    isCustomSubcategory = isCustom
+                )
             )
         }
+    }
+
+    private fun withVehicleDeductibleDefault(form: EditInvoiceForm): EditInvoiceForm {
+        if (form.deductiblePercentagesManuallyChosen) return form
+        return if (isVehicleExpense(form.categoria, form.subcategoria)) {
+            form.copy(vatDeductiblePct = "50", irpfDeductiblePct = "0")
+        } else {
+            form.copy(vatDeductiblePct = "100", irpfDeductiblePct = "100")
+        }
+    }
+
+    private fun isVehicleExpense(category: String?, subcategory: String?): Boolean {
+        fun norm(value: String?): String = value.orEmpty().trim().lowercase(Locale.ROOT)
+            .replace('á', 'a').replace('é', 'e').replace('í', 'i')
+            .replace('ó', 'o').replace('ú', 'u')
+        val sub = norm(subcategory)
+        val cat = norm(category)
+        val publicOrNonCar = setOf(
+            "transporte publico", "public transport", "taxi", "tren", "metro",
+            "bus", "autobus", "vuelo", "avion"
+        )
+        if (sub in publicOrNonCar) return false
+        val vehicleSubcategories = setOf(
+            "combustible", "fuel", "gasolina", "diesel", "mantenimiento", "maintenance",
+            "seguro del coche", "car insurance", "aparcamiento", "parking", "peajes", "tolls",
+            "vehiculo", "coche", "taller", "itv"
+        )
+        if (sub in vehicleSubcategories) return true
+        return cat in setOf("transporte", "transport", "vehiculo", "coche")
     }
     fun updateNotas(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(notas = value) } }
 
@@ -619,10 +800,20 @@ class EditInvoiceViewModel @Inject constructor(
                 }
                 ?.let { only -> fiscal.baseImponible?.let { base -> listOf(only.copy(base = base)) } }
                 ?: parsedTaxes
-            val vatDisabled = !form.vatEnabled && form.taxes.isEmpty()
-            val effectiveBase = if (vatDisabled) null else fiscal.baseImponible
-            val effectiveVatAmount = if (vatDisabled) null else fiscal.ivaAmount
-            val effectiveVatPercent = if (vatDisabled) null else fiscal.ivaPercent
+            val nonTaxable = form.vatTreatment in setOf(TaxTreatment.EXEMPT.name, TaxTreatment.OUT_OF_SCOPE.name)
+            val unknownNoRate = form.vatTreatment == TaxTreatment.UNKNOWN.name && form.taxes.isEmpty() &&
+                form.ivaPercent.isBlank()
+            val unknownWithoutData = unknownNoRate && enteredBase == null && enteredCuota == null
+            val partialManual = unknownNoRate && ((enteredBase == null) != (enteredCuota == null))
+            val orphanPositiveQuota = unknownNoRate && enteredCuota != null && enteredCuota > 0.0 &&
+                (enteredBase == null || enteredBase == 0.0)
+            val manualZeroPair = unknownNoRate && enteredBase == 0.0 && enteredCuota == 0.0
+            val vatDisabled = (!form.vatEnabled && form.taxes.isEmpty() && !nonTaxable) ||
+                unknownWithoutData || manualZeroPair
+            val effectiveBase = if (vatDisabled || (partialManual && enteredBase == null)) null else fiscal.baseImponible
+            val effectiveVatAmount = if (vatDisabled || orphanPositiveQuota || (partialManual && enteredCuota == null)) null
+                else if (nonTaxable) 0.0 else fiscal.ivaAmount
+            val effectiveVatPercent = if (vatDisabled || unknownNoRate || nonTaxable) null else fiscal.ivaPercent
             val legacyMixed: Boolean = originalInvoice?.evidence?.document?.lines?.mapNotNull { it.vatPercent }?.distinct()?.size?.let { it > 1 } == true
             val rate: Double? = if (vatDisabled) null else fiscal.ivaPercent.takeUnless { legacyMixed && form.taxes.isEmpty() }
             val fiscalValuesAreConsistent = when {
@@ -664,6 +855,12 @@ class EditInvoiceViewModel @Inject constructor(
                 // desde el porcentaje, que sí queda persistido.
                 val totalChanged: Boolean = original != null && kotlin.math.abs(original.total - fiscal.total) > 0.005
                 val storesBase: Boolean = totalChanged || !(form.taxes.isEmpty() && original != null && form.baseImponible.isBlank())
+                val resolvedDocumentKind = when (form.entryKind) {
+                    ExpenseEntryKind.TICKET -> InvoiceDocumentKind.TICKET
+                    ExpenseEntryKind.FACTURA_SIMPLIFICADA -> InvoiceDocumentKind.SIMPLIFICADA_CON_NIF
+                    ExpenseEntryKind.DESCONOCIDA -> InvoiceDocumentKind.UNKNOWN
+                    ExpenseEntryKind.FACTURA_RECIBIDA -> InvoiceDocumentKind.COMPLETA
+                }
                 val invoice = Invoice(
                     categoryId = original?.categoryId, subcategoryId = original?.subcategoryId,
                     sourceMimeType = original?.sourceMimeType, sourceName = original?.sourceName,
@@ -714,6 +911,22 @@ class EditInvoiceViewModel @Inject constructor(
                     },
                     ivaPercent = effectiveVatPercent,
                     irpfPercent = fiscal.irpfPercent,
+                    activityScope = runCatching { FiscalActivity.valueOf(form.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN),
+                    vatTreatment = runCatching { TaxTreatment.valueOf(form.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN),
+                    withholdingState = runCatching { WithholdingState.valueOf(form.withholdingState) }.getOrDefault(WithholdingState.UNKNOWN),
+                    vatDeductible = resolvedDocumentKind.let { kind ->
+                        val declared = effectiveDeductible(form.activityScope, form.vatTreatment, form.vatDeductible)
+                        // Sin NIF del destinatario o con justificante desconocido el IVA no se
+                        // deduce, aunque el usuario hubiera marcado «Sí». Se preserva UNKNOWN
+                        // cuando el problema es solo la clasificación de actividad/tratamiento.
+                        if (kind == InvoiceDocumentKind.TICKET ||
+                            kind == InvoiceDocumentKind.UNKNOWN ||
+                            form.nifReceptor.isBlank()
+                        ) VatDeductible.NO else declared
+                    },
+                    documentKind = resolvedDocumentKind,
+                    vatDeductiblePct = form.vatDeductiblePct.toIntOrNull()?.coerceIn(0, 100) ?: 100,
+                    irpfDeductiblePct = form.irpfDeductiblePct.toIntOrNull()?.coerceIn(0, 100) ?: 100,
                     paisCodigo = form.paisCodigo,
                     nifEmisor = form.nifEmisor.trim().takeIf { it.isNotBlank() },
                     nifReceptor = form.nifReceptor.trim().takeIf { it.isNotBlank() },

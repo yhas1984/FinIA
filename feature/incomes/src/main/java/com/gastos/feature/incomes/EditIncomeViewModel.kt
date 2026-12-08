@@ -39,6 +39,8 @@ data class EditIncomeUiState(
     val availableCategories: List<String> = TransactionCategories.defaultIncomeCategories,
     val availableSubcategories: List<String> = emptyList(),
     val isAutonomo: Boolean = true,
+    /** Ingreso antiguo con IVA/IRPF y sin base declarada: hay que confirmar la base. */
+    val needsBaseReview: Boolean = false,
     val error: String? = null
 ) {
     val isSaving: Boolean get() = saveState == SaveState.Saving
@@ -46,6 +48,8 @@ data class EditIncomeUiState(
 }
 
 data class EditIncomeForm(
+    /** true: el campo monto se interpreta como base sin IVA (autónomo). */
+    val amountIsBase: Boolean = false,
     val manualAmountAdjusted: Boolean = false,
     val taxes: List<TaxFormRow> = emptyList(),
     val taxBase: String = "",
@@ -71,7 +75,11 @@ data class EditIncomeForm(
     val isCustomSubcategory: Boolean = false,
     val ivaPercent: String = "0.0",
     val irpfPercent: String = "0.0",
-    val notas: String = ""
+    val notas: String = "",
+    val recipientTaxId: String = "",
+    val activityScope: String = FiscalActivity.UNKNOWN.name,
+    val vatTreatment: String = TaxTreatment.UNKNOWN.name,
+    val withholdingState: String = WithholdingState.UNKNOWN.name
 ) : java.io.Serializable
 
 @HiltViewModel
@@ -133,6 +141,7 @@ class EditIncomeViewModel @Inject constructor(
                 val isAutonomoMode = defaults?.profileMode != com.gastos.domain.model.ProfileMode.PERSONAL
                 if (!restoredDraft && _form.value.id == 0L && defaults != null) {
                     _form.update { it.copy(moneda = defaults.currency, paisCodigo = defaults.country) }
+                    if (isAutonomoMode) _form.update { it.copy(amountIsBase = true) }
                     rememberBaseline()
                 }
                 savedStateHandle["draft"] = _form.value
@@ -199,7 +208,13 @@ class EditIncomeViewModel @Inject constructor(
                             id = income.id,
                             fecha = income.fecha,
                             concepto = income.concepto,
-                            monto = LocalizedNumbers.format(income.monto, locale),
+                            amountIsBase = income.activityScope == FiscalActivity.BUSINESS &&
+                                income.evidence?.document?.taxBase != null,
+                            monto = LocalizedNumbers.format(
+                                if (income.activityScope == FiscalActivity.BUSINESS && income.evidence?.document?.taxBase != null)
+                                    income.evidence!!.document.taxBase!! else income.monto,
+                                locale
+                            ),
                             totalDevengado = if (income.totalDevengado > 0) LocalizedNumbers.format(income.totalDevengado, locale) else "",
                             totalNeto = if (income.totalNeto > 0) LocalizedNumbers.format(income.totalNeto, locale) else "",
                             moneda = income.moneda,
@@ -217,7 +232,11 @@ class EditIncomeViewModel @Inject constructor(
                             } ?: false,
                             ivaPercent = income.ivaPercent?.let { LocalizedNumbers.format(it, locale) }.orEmpty(),
                             irpfPercent = LocalizedNumbers.format(income.irpfPercent, locale),
-                            notas = income.notas ?: ""
+                            notas = income.notas ?: "",
+                            recipientTaxId = income.evidence?.document?.recipientTaxId.orEmpty(),
+                            activityScope = income.activityScope.name,
+                            vatTreatment = income.vatTreatment.name,
+                            withholdingState = income.withholdingState.name
                         )
                     }
                     rememberBaseline()
@@ -225,6 +244,7 @@ class EditIncomeViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             income = income,
+                            needsBaseReview = income.needsBaseReview,
                             defaultsReady = true,
                             availableSubcategories = TransactionCategories.availableSubcategories(
                                 defaults = TransactionCategories.suggestedSubcategories(income.categoria, isIncome = true),
@@ -309,6 +329,44 @@ class EditIncomeViewModel @Inject constructor(
             )
         }
     }
+    fun updateActivityScope(value: FiscalActivity) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(activityScope = value.name) } }
+
+    fun updateRecipientTaxId(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(recipientTaxId = value) } }
+
+    fun markWithholdingUnknown() { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(withholdingState = WithholdingState.UNKNOWN.name) } }
+
+    fun selectVatPreset(percent: Double, locale: Locale) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            it.copy(
+                vatTreatment = if (percent == 0.0) TaxTreatment.ZERO_RATED.name else TaxTreatment.TAXABLE.name,
+                ivaPercent = LocalizedNumbers.format(percent, locale),
+                taxes = emptyList()
+            )
+        }
+    }
+
+    fun selectVatTreatment(treatment: TaxTreatment, locale: Locale) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update {
+            val current = LocalizedNumbers.parse(it.ivaPercent, locale)
+            val rate = when (treatment) {
+                TaxTreatment.TAXABLE -> if (current == null || current <= 0.0) {
+                    LocalizedNumbers.format(21.0, locale)
+                } else {
+                    it.ivaPercent
+                }
+                TaxTreatment.ZERO_RATED -> "0"
+                else -> ""
+            }
+            it.copy(
+                vatTreatment = treatment.name,
+                ivaPercent = rate,
+                taxes = emptyList()
+            )
+        }
+    }
+
     fun updateIvaPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(ivaPercent = value, manualAmountAdjusted = false) } }
     fun updateIrpfPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(irpfPercent = value, manualAmountAdjusted = false) } }
     fun updateNotas(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(notas = value) } }
@@ -365,8 +423,8 @@ class EditIncomeViewModel @Inject constructor(
                     errors[field] = context.getString(R.string.validation_gross_net_positive)
             }
             if (errors.isNotEmpty()) { validationFailure(errors); return@launch }
-            val monto = LocalizedNumbers.parse(form.monto, locale)
-            if (monto == null || !monto.isFinite() || monto <= 0) {
+            val primaryAmount = LocalizedNumbers.parse(form.monto, locale)
+            if (primaryAmount == null || !primaryAmount.isFinite() || primaryAmount <= 0) {
                 _uiState.update { it.copy(saveState = SaveState.Error(context.getString(R.string.validation_amount_positive))) }
                 return@launch
             }
@@ -387,9 +445,35 @@ class EditIncomeViewModel @Inject constructor(
                 return@launch
             }
             val parsedTaxes: List<DocumentTax>? = TaxFormRow.parseAll(form.taxes, locale, form.moneda)
-            val base: Double? = LocalizedNumbers.parse(form.taxBase, locale)
-            val withholding: Double? = if (irpf == originalIncome?.irpfPercent) originalIncome?.evidence?.document?.withholdingAmount
-                else base?.times(irpf / 100.0)
+            // En autónomo nuevo, con base ya declarada o con desglose de impuestos el campo
+            // principal es la base sin IVA; el cobrado se calcula. Un ingreso antiguo sin base y
+            // sin clasificar conserva su semántica y queda marcado: no se adivina si «monto» era
+            // base o cobrado.
+            val businessScope = runCatching { FiscalActivity.valueOf(form.activityScope) }
+                .getOrDefault(FiscalActivity.UNKNOWN) == FiscalActivity.BUSINESS
+            val baseSemantics = _uiState.value.isAutonomo && !clearStaleFiscalInParticular &&
+                (form.amountIsBase || originalIncome == null ||
+                    (form.taxes.isNotEmpty() && businessScope && !_uiState.value.needsBaseReview))
+            fun round2(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
+            val fiscalBase = if (baseSemantics) primaryAmount else null
+            val computedVat = if (fiscalBase != null) round2(fiscalBase * ((iva ?: 0.0) / 100.0)) else null
+            val computedWithholding = if (fiscalBase != null) round2(fiscalBase * (irpf / 100.0)) else null
+            val breakdownCharges = parsedTaxes?.takeIf { it.isNotEmpty() }?.let { DocumentTaxes.total(it, TaxEffect.CHARGE) }
+            val breakdownWithholding = parsedTaxes?.takeIf { it.isNotEmpty() }
+                ?.let { DocumentTaxes.total(it, TaxEffect.WITHHOLDING) } ?: 0.0
+            val monto = when {
+                fiscalBase != null && breakdownCharges != null ->
+                    round2(fiscalBase + breakdownCharges - breakdownWithholding)
+                fiscalBase != null -> round2(fiscalBase + (computedVat ?: 0.0) - (computedWithholding ?: 0.0))
+                else -> primaryAmount
+            }
+            val parsedTaxBase: Double? = LocalizedNumbers.parse(form.taxBase, locale)
+            val base: Double? = parsedTaxBase ?: fiscalBase
+            val withholding: Double? = when {
+                computedWithholding != null -> computedWithholding
+                irpf == originalIncome?.irpfPercent -> originalIncome?.evidence?.document?.withholdingAmount
+                else -> base?.times(irpf / 100.0)
+            }
             val taxTotals = if (!parsedTaxes.isNullOrEmpty()) reconcileTaxForm(parsedTaxes, monto, base, withholding, form.moneda) else null
             if (parsedTaxes == null || (form.taxes.isNotEmpty() && ((taxTotals == null && !form.manualAmountAdjusted) || (form.taxBase.isNotBlank() && base == null)))) {
                 validationFailure(mapOf(ManualField.TAX_BREAKDOWN to context.getString(com.gastos.common.R.string.taxes_inconsistent)))
@@ -424,6 +508,7 @@ class EditIncomeViewModel @Inject constructor(
                             kind = form.documentKind.takeIf(String::isNotBlank),
                             number = form.documentNumber.takeIf(String::isNotBlank),
                             issuerTaxId = form.issuerTaxId.takeIf(String::isNotBlank),
+                            recipientTaxId = form.recipientTaxId.takeIf(String::isNotBlank),
                             issuer = form.fuente.takeIf(String::isNotBlank) ?: form.concepto,
                             workerId = form.workerId.takeIf(String::isNotBlank),
                             payPeriod = form.payPeriod.takeIf(String::isNotBlank),
@@ -435,13 +520,16 @@ class EditIncomeViewModel @Inject constructor(
                             country = form.paisCodigo.takeIf(String::isNotBlank), currency = currency, total = if (form.manualAmountAdjusted) original?.evidence?.document?.total else monto,
                             gross = if (form.manualAmountAdjusted) original?.evidence?.document?.gross else devengado, net = if (form.manualAmountAdjusted) original?.evidence?.document?.net else neto,
                             taxes = parsedTaxes, taxesComplete = if (parsedTaxes.isNotEmpty()) true else null,
-                            taxBase = if (clearStaleFiscalInParticular) null else (taxTotals?.base ?: original?.evidence?.document?.taxBase),
-                            vatAmount = if (clearStaleFiscalInParticular) null else (taxTotals?.charges ?: original?.evidence?.document?.vatAmount),
+                            taxBase = if (clearStaleFiscalInParticular) null
+                                else (taxTotals?.base ?: fiscalBase ?: parsedTaxBase ?: original?.evidence?.document?.taxBase),
+                            vatAmount = if (clearStaleFiscalInParticular) null
+                                else (taxTotals?.charges ?: computedVat ?: original?.evidence?.document?.vatAmount),
                             withholdingAmount = when {
                                 irpf <= 0.0 -> null
                                 taxTotals?.withholding != null -> taxTotals.withholding
+                                computedWithholding != null -> computedWithholding.takeIf { it > 0.0 }
                                 original?.irpfPercent == irpf -> original.evidence?.document?.withholdingAmount
-                                else -> withholding
+                                else -> withholding?.takeIf { it > 0.0 }
                             },
                             vatPercent = if (parsedTaxes.isNotEmpty()) DocumentTaxes.singleRate(parsedTaxes) else iva, withholdingPercent = irpf
                         )
@@ -467,6 +555,16 @@ class EditIncomeViewModel @Inject constructor(
                     subcategoria = TransactionCategories.normalizeCategory(form.subcategoria),
                     ivaPercent = if (parsedTaxes.isNotEmpty()) DocumentTaxes.singleRate(parsedTaxes) else iva,
                     irpfPercent = irpf,
+                    activityScope = runCatching { FiscalActivity.valueOf(form.activityScope) }.getOrDefault(FiscalActivity.UNKNOWN),
+                    vatTreatment = runCatching { TaxTreatment.valueOf(form.vatTreatment) }.getOrDefault(TaxTreatment.UNKNOWN),
+                    withholdingState = runCatching { WithholdingState.valueOf(form.withholdingState) }.getOrDefault(WithholdingState.UNKNOWN),
+                    needsBaseReview = when {
+                        original == null -> false
+                        baseSemantics -> false
+                        taxTotals?.base != null -> false
+                        parsedTaxBase != null -> false
+                        else -> original.needsBaseReview
+                    },
                     imagenUri = original?.imagenUri,
                     notas = form.notas.trim().takeIf { it.isNotBlank() },
                     createdAt = original?.createdAt ?: System.currentTimeMillis(),
@@ -481,7 +579,7 @@ class EditIncomeViewModel @Inject constructor(
                 }
                 originalIncome = saved
                 _form.update { it.copy(id = saved.id) }
-                _uiState.update { it.copy(saveState = SaveState.Success) }
+                _uiState.update { it.copy(saveState = SaveState.Success, needsBaseReview = saved.needsBaseReview) }
                 // Startup reconciliation recovers a commit interrupted before enqueue.
                 try {
                     sheetsSyncManager.upsertIncome(saved)

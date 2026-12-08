@@ -52,7 +52,8 @@ internal data class RestoreJournalSettings(
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),
     val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
-    val defaultCountryChosen: Boolean? = false
+    val defaultCountryChosen: Boolean? = false,
+    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup()
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
@@ -64,7 +65,8 @@ internal data class RestoreJournalSettings(
         dashboardHiddenWidgets = dashboardHiddenWidgets,
         floatingButtonPositions = floatingButtonPositions.mapNotNull { (id, position) ->
             position.toDomain()?.let { id to it }
-        }.toMap()
+        }.toMap(),
+        fiscalSetup = fiscalSetup
     )
 
     companion object {
@@ -78,7 +80,8 @@ internal data class RestoreJournalSettings(
             dashboardHiddenWidgets = settings.dashboardHiddenWidgets,
             floatingButtonPositions = settings.floatingButtonPositions.mapValues { (_, position) ->
                 FloatingButtonPositionDto.from(position)
-            }
+            },
+            fiscalSetup = settings.fiscalSetup
         )
     }
 }
