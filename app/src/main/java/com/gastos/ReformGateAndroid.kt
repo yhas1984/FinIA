@@ -54,7 +54,18 @@ object ReformGateAndroid {
         return null
     }
 
-    suspend fun resolve(context: Context, settings: AppSettings): CountryResolution.Decided {
+    suspend fun resolve(context: Context, settings: AppSettings): CountryResolution.Decided =
+        resolve(settings) { PlayCountryProvider.countryCode(context) }
+
+    /**
+     * [lookup] es la costura inyectable para tests. Solo se cachea un país no nulo: un null
+     * (Billing sin conectar, timeout, sin red…) es un fallo transitorio y un resolve posterior
+     * debe reintentar Play en vez de fijar el gate por perfil durante toda la sesión.
+     */
+    internal suspend fun resolve(
+        settings: AppSettings,
+        lookup: suspend () -> String?
+    ): CountryResolution.Decided {
         fromSettings(settings)?.let { return it }
         if (ReformGate.debugOverrideValue() != null) {
             return decide(settings, billingCountry = null, playResolved = false)
@@ -62,9 +73,11 @@ object ReformGateAndroid {
         val billingCountry = if (playLookupAttempted) {
             cachedPlayCountry
         } else {
-            PlayCountryProvider.countryCode(context).also {
-                cachedPlayCountry = it
-                playLookupAttempted = true
+            lookup().also { country ->
+                if (country != null) {
+                    cachedPlayCountry = country
+                    playLookupAttempted = true
+                }
             }
         }
         return decide(settings, billingCountry, playResolved = true)
