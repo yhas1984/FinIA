@@ -31,6 +31,7 @@ sealed interface FirstSaveEvent {
 @Composable
 fun SaveResultSheet(
     event: FirstSaveEvent,
+    isAutonomo: Boolean = true,
     onExportForAdvisor: (Long) -> Unit,
     onAddVat: (Long) -> Unit,
     onViewSummary: () -> Unit,
@@ -56,17 +57,31 @@ fun SaveResultSheet(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "${event.provider.ifBlank { "Sin proveedor" }} · ${formatMoney(event.total, event.currency, locale)} · $vatText",
+                        text = if (isAutonomo) {
+                            "${event.provider.ifBlank { "Sin proveedor" }} · ${formatMoney(event.total, event.currency, locale)} · $vatText"
+                        } else {
+                            "${event.provider.ifBlank { "Sin proveedor" }} · ${formatMoney(event.total, event.currency, locale)}"
+                        },
                         style = MaterialTheme.typography.titleMedium
                     )
                     Button(
                         onClick = {
                             onDismiss()
-                            if (hasVat) onExportForAdvisor(event.dateMillis) else onAddVat(event.invoiceId)
+                            when {
+                                !isAutonomo -> onViewSummary()
+                                hasVat -> onExportForAdvisor(event.dateMillis)
+                                else -> onAddVat(event.invoiceId)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Text(if (hasVat) "Exportar para gestoría" else "Añadir IVA")
+                        Text(
+                            when {
+                                !isAutonomo -> "Ver mi resumen"
+                                hasVat -> "Exportar para gestoría"
+                                else -> "Añadir IVA"
+                            }
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -78,7 +93,11 @@ fun SaveResultSheet(
                         Text("Seguir registrando")
                     }
                     Text(
-                        text = "Tu resumen está en este móvil. Puedes exportarlo cuando quieras.",
+                        text = if (isAutonomo) {
+                            "Tu resumen está en este móvil. Puedes exportarlo cuando quieras."
+                        } else {
+                            "Tu resumen está guardado en este móvil."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -90,7 +109,11 @@ fun SaveResultSheet(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "${event.concept} · ${formatMoney(event.amount, event.currency, locale)} · $irpfText",
+                        text = if (isAutonomo) {
+                            "${event.concept} · ${formatMoney(event.amount, event.currency, locale)} · $irpfText"
+                        } else {
+                            "${event.concept} · ${formatMoney(event.amount, event.currency, locale)}"
+                        },
                         style = MaterialTheme.typography.titleMedium
                     )
                     Button(

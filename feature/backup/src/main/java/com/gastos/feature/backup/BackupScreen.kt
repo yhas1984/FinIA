@@ -598,6 +598,7 @@ fun BackupScreen(
             }
 
             if (page == DataPage.REPORTS) {
+            if (uiState.isAutonomo) {
             // Resumen de IVA
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -774,6 +775,7 @@ fun BackupScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
             }
 
             // Exportar datos

@@ -42,6 +42,7 @@ data class EditInvoiceUiState(
     val invoice: Invoice? = null,
     val availableCategories: List<String> = TransactionCategories.defaultExpenseCategories,
     val availableSubcategories: List<String> = emptyList(),
+    val isAutonomo: Boolean = true,
     val error: String? = null,
     val lastSavedInvoiceId: Long? = null
 ) {
@@ -212,7 +213,8 @@ class EditInvoiceViewModel @Inject constructor(
     private val sheetsSyncManager: SheetsSyncManager,
     private val catalog: com.gastos.storage.CategoryCatalog? = null,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
-    private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null
+    private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null,
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(EditInvoiceUiState(defaultsReady = entryDefaults == null || savedStateHandle.get<Boolean>("defaultsReady") == true, fieldErrors = savedStateHandle.get<java.util.HashMap<String, String>>("fieldErrors").orEmpty().mapKeys { ManualField.valueOf(it.key) }, saveState = savedStateHandle.get<String>("saveError")?.let(SaveState::Error) ?: SaveState.Idle))
@@ -243,6 +245,13 @@ class EditInvoiceViewModel @Inject constructor(
         viewModelScope.launch { _form.collect { if (_uiState.value.defaultsReady || restoredDraft || it.id != 0L) savedStateHandle["draft"] = it } }
         viewModelScope.launch { _uiState.collect { savedStateHandle["saveError"] = it.saveResult; savedStateHandle["fieldErrors"] = java.util.HashMap(it.fieldErrors.mapKeys { entry -> entry.key.name }) } }
         catalog?.let { source -> viewModelScope.launch { source.initialize(); source.categories.collect { catalogValues = it; refreshCatalog() } } }
+        userProfileModePreference?.let { pref ->
+            viewModelScope.launch {
+                pref.userProfileMode.collect { mode ->
+                    _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                }
+            }
+        }
         if (_form.value.id > 0) observeProducts(_form.value.id)
         loadAvailableCategories()
     }
@@ -262,6 +271,7 @@ class EditInvoiceViewModel @Inject constructor(
             _uiState.update { it.copy(error = null) }
             try {
                 val defaults = entryDefaults?.manualEntryDefaults()
+                val isAutonomoMode = defaults?.profileMode != com.gastos.domain.model.ProfileMode.PERSONAL
                 if (!restoredDraft && _form.value.id == 0L && defaults != null) {
                     val isAutonomo = defaults.profileMode == ProfileMode.AUTONOMO
                     _form.update {
@@ -278,7 +288,13 @@ class EditInvoiceViewModel @Inject constructor(
                 }
                 savedStateHandle["draft"] = _form.value
                 savedStateHandle["defaultsReady"] = true
-                _uiState.update { it.copy(defaultsReady = true, error = null) }
+                _uiState.update {
+                    it.copy(
+                        defaultsReady = true,
+                        isAutonomo = userProfileModePreference?.userProfileMode?.value?.let { m -> m != com.gastos.domain.model.UserProfileMode.PARTICULAR } ?: isAutonomoMode,
+                        error = null
+                    )
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { _uiState.update { it.copy(error = failure.message) } }
         }
@@ -539,9 +555,27 @@ class EditInvoiceViewModel @Inject constructor(
         if (_uiState.value.saveState == SaveState.Saving || _uiState.value.saveState == SaveState.Success) return
         _uiState.update { it.copy(saveState = SaveState.Saving, duplicates = emptyList(), fieldErrors = emptyMap()) }
         viewModelScope.launch {
-            val form = _form.value
+            val rawForm = _form.value
             val errors = linkedMapOf<ManualField, String>()
-            val enteredAmount = LocalizedNumbers.parse(form.total, locale)
+            val enteredAmount = LocalizedNumbers.parse(rawForm.total, locale)
+            val clearStaleFiscalInParticular = !_uiState.value.isAutonomo &&
+                originalInvoice != null &&
+                enteredAmount != null &&
+                kotlin.math.abs(originalInvoice!!.total - enteredAmount) > 0.005
+            val form = if (clearStaleFiscalInParticular) {
+                rawForm.copy(
+                    taxes = emptyList(),
+                    baseImponible = "",
+                    cuotaIva = "",
+                    ivaPercent = "",
+                    irpfPercent = "0.0",
+                    withheldAmountRead = null,
+                    withheldRateRead = null,
+                    vatEnabled = false
+                )
+            } else {
+                rawForm
+            }
             if (enteredAmount == null || !enteredAmount.isFinite() || enteredAmount <= 0)
                 errors[ManualField.AMOUNT] = context.getString(R.string.validation_total_percentages)
             if (form.proveedor.isBlank()) errors[ManualField.CONCEPT] = context.getString(R.string.validation_provider_required)

@@ -271,4 +271,66 @@ class EditIncomeViewModelTest {
         assertEquals("12.50",model.form.value.monto)
         coVerify(exactly=1) { repo.insertIncome(any()) }
     }
+
+    @Test fun `editing Autonomo income amount in PARTICULAR mode clears stale fiscal breakdown`() = runTest(dispatcher) {
+        val context = mockContext()
+        val existing = com.gastos.domain.model.Income(
+            id = 77L,
+            fecha = 1_700_000_000_000L,
+            concepto = "Factura cliente",
+            categoria = "Servicios",
+            moneda = "EUR",
+            monto = 1000.0,
+            ivaPercent = 21.0,
+            irpfPercent = 15.0,
+            taxes = listOf(
+                com.gastos.domain.model.DocumentTax(
+                    name = "IVA",
+                    rate = 21.0,
+                    base = 1000.0,
+                    amount = 210.0,
+                    effect = com.gastos.domain.model.TaxEffect.CHARGE
+                )
+            ),
+            evidence = com.gastos.domain.model.DocumentEvidence(
+                com.gastos.domain.model.ScannedDocument(taxBase = 1000.0, vatAmount = 210.0, withholdingAmount = 150.0)
+            )
+        )
+        val repo = mockk<com.gastos.repository.IncomeRepository>(relaxed = true)
+        every { repo.getAllIncomes() } returns flowOf(listOf(existing))
+        coEvery { repo.getIncomeById(77L) } returns existing
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val modeFlow = kotlinx.coroutines.flow.MutableStateFlow<com.gastos.domain.model.UserProfileMode?>(
+            com.gastos.domain.model.UserProfileMode.PARTICULAR
+        )
+        val pref = object : com.gastos.repository.UserProfileModePreference {
+            override val userProfileMode = modeFlow
+        }
+        val model = EditIncomeViewModel(
+            context = context,
+            incomeRepository = repo,
+            sheetsSyncManager = sync,
+            userProfileModePreference = pref
+        )
+        val es = java.util.Locale.forLanguageTag("es-ES")
+        model.loadIncome(77L, es)
+        advanceUntilIdle()
+
+        model.updateMonto("1200")
+        model.saveIncome(es)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            repo.updateIncome(match {
+                it.id == 77L &&
+                    it.monto == 1200.0 &&
+                    it.taxes.isEmpty() &&
+                    it.ivaPercent == 0.0 &&
+                    it.irpfPercent == 0.0 &&
+                    it.evidence?.document?.taxBase == null &&
+                    it.evidence?.document?.vatAmount == null &&
+                    it.evidence?.document?.withholdingAmount == null
+            })
+        }
+    }
 }

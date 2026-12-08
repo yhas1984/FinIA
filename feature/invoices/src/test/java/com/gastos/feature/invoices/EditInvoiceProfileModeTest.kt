@@ -269,4 +269,101 @@ class EditInvoiceProfileModeTest {
             })
         }
     }
+
+    @Test
+    fun `UserProfileModePreference hides fiscal layer in PARTICULAR and restores it in AUTONOMO`() = runTest(dispatcher) {
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val defaultsProvider = mockk<ManualEntryDefaultsProvider>()
+        coEvery { defaultsProvider.manualEntryDefaults() } returns ManualEntryDefaults("EUR", "ES", ProfileMode.PERSONAL)
+        val modeFlow = kotlinx.coroutines.flow.MutableStateFlow<com.gastos.domain.model.UserProfileMode?>(
+            com.gastos.domain.model.UserProfileMode.PARTICULAR
+        )
+        val pref = object : com.gastos.repository.UserProfileModePreference {
+            override val userProfileMode = modeFlow
+        }
+
+        val vm = EditInvoiceViewModel(
+            context = mockk(relaxed = true),
+            invoiceRepository = repo,
+            productRepository = mockk(relaxed = true),
+            sheetsSyncManager = mockk(relaxed = true),
+            catalog = null,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(),
+            entryDefaults = defaultsProvider,
+            userProfileModePreference = pref
+        )
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isAutonomo)
+
+        modeFlow.value = com.gastos.domain.model.UserProfileMode.AUTONOMO
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isAutonomo)
+    }
+
+    @Test
+    fun `editing Autonomo invoice total in PARTICULAR mode clears stale fiscal breakdown`() = runTest(dispatcher) {
+        val existing = com.gastos.domain.model.Invoice(
+            id = 42L,
+            fecha = 1_700_000_000_000L,
+            proveedor = "Proveedor Autonomo",
+            tipo = com.gastos.domain.model.InvoiceType.GASTO,
+            categoria = "Servicios",
+            moneda = "EUR",
+            total = 121.0,
+            baseImponible = 100.0,
+            cuotaIva = 21.0,
+            ivaPercent = 21.0,
+            irpfPercent = 15.0,
+            taxes = listOf(
+                com.gastos.domain.model.DocumentTax(
+                    name = "IVA",
+                    rate = 21.0,
+                    base = 100.0,
+                    amount = 21.0,
+                    effect = com.gastos.domain.model.TaxEffect.CHARGE
+                )
+            )
+        )
+        val repo = mockk<InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(listOf(existing))
+        coEvery { repo.getInvoiceById(42L) } returns existing
+
+        val modeFlow = kotlinx.coroutines.flow.MutableStateFlow<com.gastos.domain.model.UserProfileMode?>(
+            com.gastos.domain.model.UserProfileMode.PARTICULAR
+        )
+        val pref = object : com.gastos.repository.UserProfileModePreference {
+            override val userProfileMode = modeFlow
+        }
+        val vm = EditInvoiceViewModel(
+            context = mockk(relaxed = true),
+            invoiceRepository = repo,
+            productRepository = mockk(relaxed = true),
+            sheetsSyncManager = mockk(relaxed = true),
+            catalog = null,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(),
+            entryDefaults = null,
+            userProfileModePreference = pref
+        )
+        val es = Locale.forLanguageTag("es-ES")
+        vm.loadInvoice(42L, es)
+        advanceUntilIdle()
+
+        // User changes only total while in PARTICULAR mode (IVA/IRPF hidden)
+        vm.updateTotal("150")
+        vm.saveInvoice(es)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            repo.updateInvoice(match {
+                it.id == 42L &&
+                    it.total == 150.0 &&
+                    it.taxes.isEmpty() &&
+                    it.baseImponible == null &&
+                    it.cuotaIva == null &&
+                    it.ivaPercent == null &&
+                    it.irpfPercent == 0.0
+            })
+        }
+    }
 }

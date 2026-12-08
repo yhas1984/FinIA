@@ -316,6 +316,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setPendingPaywall(pending) }
     }
 
+    fun updateUserProfileMode(mode: com.gastos.domain.model.UserProfileMode) {
+        viewModelScope.launch { settingsRepository.updateUserProfileMode(mode) }
+    }
+
     fun updateProfileMode(mode: com.gastos.domain.model.ProfileMode) {
         viewModelScope.launch { settingsRepository.updateProfileMode(mode) }
     }
