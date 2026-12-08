@@ -204,6 +204,7 @@ export class MockFetch {
   authDeleteStatus = 200;
   authDeleteMessage = "failed";
   voidedPurchases: Array<Record<string, unknown>> = [];
+  voidedResponses: Map<string, Record<string, unknown>> | null = null;
   jwksKeys: JsonWebKey[] | null = null;
   geminiHandler:
     | ((input: { model: string; body: Record<string, unknown>; index: number }) => {
@@ -249,6 +250,13 @@ export class MockFetch {
       return this.json({});
     }
     if (url.includes("/purchases/voidedpurchases")) {
+      const parsed = new URL(url);
+      const type = parsed.searchParams.get("type") ?? "";
+      const token = parsed.searchParams.get("token") ?? "";
+      const key = `${type}:${token}`;
+      if (this.voidedResponses?.has(key)) {
+        return this.json(this.voidedResponses.get(key) as Record<string, unknown>);
+      }
       return this.json({ voidedPurchases: this.voidedPurchases });
     }
     if (url.includes("/purchases/products/")) {
@@ -438,6 +446,27 @@ export function makePdf(pages: number, options: { encrypted?: boolean } = {}): U
       `2 0 obj\n<< /Type /Pages /Count ${pages} /Kids [] >>\nendobj\n` +
       `${objects}${trailer}%%EOF`,
   );
+}
+
+export async function makeCompressedPdf(pages: number): Promise<Uint8Array> {
+  const content = Array.from(
+    { length: pages },
+    (_, index) => `${index + 3} 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n`,
+  ).join("");
+  const compressed = new Uint8Array(
+    await new Response(
+      new Blob([content]).stream().pipeThrough(new CompressionStream("deflate")),
+    ).arrayBuffer(),
+  );
+  const header = new TextEncoder().encode(
+    `%PDF-1.7\n1 0 obj\n<< /Type /ObjStm /N ${pages} /First 0 /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n`,
+  );
+  const footer = new TextEncoder().encode("\nendstream\nendobj\n%%EOF");
+  const output = new Uint8Array(header.length + compressed.length + footer.length);
+  output.set(header, 0);
+  output.set(compressed, header.length);
+  output.set(footer, header.length + compressed.length);
+  return output;
 }
 
 export const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);

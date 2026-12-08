@@ -19,7 +19,7 @@ export interface ScheduledResult {
   voidedRevoked: number;
   quotasPurged: number;
   entitlementsPurged: number;
-  tombstonesPurged: number;
+  deletedAccountsPurged: number;
 }
 
 async function deleteAll(
@@ -199,7 +199,7 @@ export async function runScheduled(env: Env, deps: Deps): Promise<ScheduledResul
     op: "<",
     value: nowMs,
   });
-  const tombstonesPurged = await deleteAll(deps, "users", {
+  const deletedAccountsPurged = await deleteAll(deps, "deleted_accounts", {
     field: "tombstone_hasta_ms",
     op: "<",
     value: nowMs,
@@ -211,6 +211,6 @@ export async function runScheduled(env: Env, deps: Deps): Promise<ScheduledResul
     voidedRevoked,
     quotasPurged,
     entitlementsPurged,
-    tombstonesPurged,
+    deletedAccountsPurged,
   };
 }

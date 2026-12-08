@@ -55,7 +55,7 @@ describe("daily cron", () => {
       voidedRevoked: 0,
       quotasPurged: 0,
       entitlementsPurged: 0,
-      tombstonesPurged: 0,
+      deletedAccountsPurged: 0,
     });
     expect(db.docs.has("ai_idempotency/old")).toBe(false);
     expect(db.docs.has("ai_idempotency/fresh")).toBe(true);
@@ -125,6 +125,37 @@ describe("daily cron", () => {
     expect(db.docs.get(`entitlements/${hash}`)?.estado).toBe("REVOCADA");
   });
 
+  it("paginates voidedpurchases.list and revokes purchases from both pages", async () => {
+    const tokenOne = "purchase_token_voided_page1_abcdefghijklmnop";
+    const tokenTwo = "purchase_token_voided_page2_abcdefghijklmnop";
+    for (const token of [tokenOne, tokenTwo]) {
+      const hash = await sha256Base64Url(token);
+      db.docs.set(`entitlements/${hash}`, {
+        token_hash: hash,
+        tipo: "one_time",
+        estado: "ACTIVA",
+        status: "active",
+      });
+    }
+    mock.voidedResponses = new Map([
+      [
+        "0:",
+        {
+          voidedPurchases: [{ purchaseToken: tokenOne }],
+          tokenPagination: { nextPageToken: "page-2" },
+        },
+      ],
+      ["0:page-2", { voidedPurchases: [{ purchaseToken: tokenTwo }] }],
+      ["1:", { voidedPurchases: [] }],
+    ]);
+    const result = await runScheduled(env, deps);
+    expect(result.voidedRevoked).toBe(2);
+    for (const token of [tokenOne, tokenTwo]) {
+      const hash = await sha256Base64Url(token);
+      expect(db.docs.get(`entitlements/${hash}`)?.estado).toBe("REVOCADA");
+    }
+  });
+
   it("paginates idempotency cleanup and purges old quotas and retained entitlements", async () => {
     for (let index = 0; index < 501; index++) {
       db.docs.set(`ai_idempotency/old-${index}`, { expira_en_ms: NOW - 1 });
@@ -135,18 +166,21 @@ describe("daily cron", () => {
     db.docs.set("entitlements/retained-keep", { retener_hasta_ms: NOW + 86_400_000 });
     db.docs.set("users/old-tombstone", { tombstone_hasta_ms: NOW - 1 });
     db.docs.set("users/fresh-tombstone", { tombstone_hasta_ms: NOW + 86_400_000 });
+    db.docs.set("deleted_accounts/old", { tombstone_hasta_ms: NOW - 1 });
+    db.docs.set("deleted_accounts/fresh", { tombstone_hasta_ms: NOW + 86_400_000 });
 
     const result = await runScheduled(env, deps);
     expect(result.idempotencyDeleted).toBe(501);
     expect(result.quotasPurged).toBe(1);
     expect(result.entitlementsPurged).toBe(1);
-    expect(result.tombstonesPurged).toBe(1);
+    expect(result.deletedAccountsPurged).toBe(1);
     expect(db.docs.has("ai_idempotency/old-500")).toBe(false);
     expect(db.docs.has("ai_quotas/old")).toBe(false);
     expect(db.docs.has("ai_quotas/keep")).toBe(true);
     expect(db.docs.has("entitlements/retained-old")).toBe(false);
     expect(db.docs.has("entitlements/retained-keep")).toBe(true);
-    expect(db.docs.has("users/old-tombstone")).toBe(false);
-    expect(db.docs.has("users/fresh-tombstone")).toBe(true);
+    expect(db.docs.has("deleted_accounts/old")).toBe(false);
+    expect(db.docs.has("deleted_accounts/fresh")).toBe(true);
+    expect(db.docs.has("users/old-tombstone")).toBe(true);
   });
 });

@@ -37,6 +37,8 @@ import {
   isPlainObject,
   isoSeconds,
   jsonResponse,
+  readLimitedBytes,
+  readLimitedText,
   sha256Hex,
 } from "./util";
 
@@ -151,8 +153,16 @@ async function parseOcrForm(request: Request): Promise<OcrForm> {
   }
   let form: FormData;
   try {
-    form = await request.formData();
-  } catch {
+    // Read with a hard cap even when Content-Length is absent (chunked bodies).
+    const bodyBytes = await readLimitedBytes(request, 12 * 1024 * 1024);
+    const replay = new Request("https://finai.local/ocr", {
+      method: "POST",
+      headers: { "content-type": contentType },
+      body: bodyBytes as unknown as BodyInit,
+    });
+    form = await replay.formData();
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError(400, "ENTRADA_INVALIDA", "El cuerpo debe ser multipart/form-data.");
   }
   const file = form.get("archivo");
@@ -177,7 +187,7 @@ async function parseOcrForm(request: Request): Promise<OcrForm> {
   }
   let pages = 1;
   if (isPdf) {
-    const pdf = inspectPdf(bytes);
+    const pdf = await inspectPdf(bytes);
     if (pdf.encrypted) {
       throw new ApiError(422, "ENTRADA_INVALIDA", "Los PDF cifrados no están permitidos.");
     }
@@ -555,10 +565,16 @@ function parseChatBody(raw: string): ChatInput {
   const moneda = typeof parsed.moneda_defecto === "string" ? parsed.moneda_defecto.slice(0, 8) : "EUR";
   let contexto: string | null = null;
   if (parsed.contexto_resumen !== undefined && parsed.contexto_resumen !== null) {
-    if (!isPlainObject(parsed.contexto_resumen)) {
-      throw new ApiError(400, "ENTRADA_INVALIDA", "contexto_resumen debe ser un objeto JSON.");
+    if (typeof parsed.contexto_resumen === "string") {
+      if (parsed.contexto_resumen.length > 4000) {
+        throw new ApiError(400, "ENTRADA_INVALIDA", "contexto_resumen supera los 4.000 caracteres.");
+      }
+      contexto = parsed.contexto_resumen;
+    } else if (isPlainObject(parsed.contexto_resumen)) {
+      contexto = JSON.stringify(parsed.contexto_resumen).slice(0, 4000);
+    } else {
+      throw new ApiError(400, "ENTRADA_INVALIDA", "contexto_resumen debe ser un objeto o un string.");
     }
-    contexto = JSON.stringify(parsed.contexto_resumen).slice(0, 4000);
   }
   return { modo, mensajes: normalized, paisFiscal, moneda, contexto };
 }
@@ -569,14 +585,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
   ensureAppMatchesSession(request, env, session.pkg);
   checkRateLimit(session.sub, env, deps.now());
 
-  const contentLength = Number(request.headers.get("content-length") ?? 0);
-  if (contentLength > 20_000) {
-    throw new ApiError(422, "ENTRADA_INVALIDA", "La petición supera el tamaño permitido.");
-  }
-  const raw = await request.text();
-  if (raw.length > 20_000) {
-    throw new ApiError(422, "ENTRADA_INVALIDA", "La petición supera el tamaño permitido.");
-  }
+  const raw = await readLimitedText(request, 20_000);
   const input = parseChatBody(raw);
   const context = await loadAiContext(session.th, session.sub, deps);
   const requestHash = await sha256Hex(`chat:${raw}`);

@@ -1,5 +1,6 @@
 import { beforeEach, beforeAll, describe, expect, it } from "vitest";
 import { handleRequest } from "../src/index";
+import { deletedAccountPath } from "../src/account-state";
 import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
@@ -282,10 +283,14 @@ describe("health, account profile and account deletion", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
     expect(await response.json()).toEqual({ ok: true, status: "deleted" });
 
-    const tombstone = db.docs.get("users/uid-del");
+    const tombstonePath = await deletedAccountPath("uid-del");
+    const tombstone = db.docs.get(tombstonePath);
     expect(tombstone?.deleted_at).toBeTruthy();
+    expect(tombstone?.uid).toBeUndefined();
     expect(tombstone?.email).toBeUndefined();
     expect(tombstone?.auth_providers).toBeUndefined();
+    expect(Number(tombstone?.tombstone_hasta_ms)).toBeLessThanOrEqual(NOW + 48 * 60 * 60 * 1000);
+    expect(db.docs.has("users/uid-del")).toBe(false);
 
     const retained = db.docs.get("entitlements/t1");
     expect(retained?.token_hash).toBe("t1");
@@ -313,7 +318,35 @@ describe("health, account profile and account deletion", () => {
     );
     expect(profile.status).toBe(410);
     expect(((await profile.json()) as Record<string, unknown>).codigo).toBe("CUENTA_ELIMINADA");
-    expect(db.docs.get("users/uid-del")?.deleted_at).toBeTruthy();
+    expect(db.docs.has("users/uid-del")).toBe(false);
+    expect(db.docs.get(tombstonePath)?.deleted_at).toBeTruthy();
+  });
+
+  it("keeps a 30-day tombstone when Firebase Auth deletion fails, then shrinks it on retry", async () => {
+    const token = await signFirebaseToken(env, keys, { uid: "uid-auth-fail", authTime: NOW });
+    db.docs.set("users/uid-auth-fail", { uid: "uid-auth-fail", email: "fail@example.com" });
+    mock.authDeleteStatus = 503;
+    const failed = await handleRequest(
+      request("/v2/account", { method: "DELETE", token }),
+      env,
+      deps,
+    );
+    expect(failed.status).toBe(502);
+    const tombstonePath = await deletedAccountPath("uid-auth-fail");
+    const pending = db.docs.get(tombstonePath);
+    expect(Number(pending?.tombstone_hasta_ms) - NOW).toBeGreaterThan(29 * 24 * 60 * 60 * 1000);
+    expect(db.docs.has("users/uid-auth-fail")).toBe(false);
+
+    mock.authDeleteStatus = 200;
+    const retried = await handleRequest(
+      request("/v2/account", { method: "DELETE", token }),
+      env,
+      deps,
+    );
+    expect(retried.status).toBe(200);
+    const confirmed = db.docs.get(tombstonePath);
+    expect(Number(confirmed?.tombstone_hasta_ms) - NOW).toBeLessThanOrEqual(48 * 60 * 60 * 1000);
+    expect(confirmed?.uid).toBeUndefined();
   });
 
   it("treats a 400 USER_NOT_FOUND from Firebase Auth as an idempotent deletion", async () => {
@@ -344,6 +377,30 @@ describe("health, account profile and account deletion", () => {
     );
     expect(response.status).toBe(413);
     expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+  });
+
+  it("rejects a chunked profile body without Content-Length", async () => {
+    const token = await signFirebaseToken(env, keys, { uid: "uid-chunked" });
+    const payload = new TextEncoder().encode(
+      JSON.stringify({ profile_type: "particular", pad: "x".repeat(9 * 1024) }),
+    );
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(payload);
+        controller.close();
+      },
+    });
+    const chunked = new Request("https://worker.test/v2/account/profile", {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const response = await handleRequest(chunked, env, deps);
+    expect(response.status).toBe(413);
   });
 
   it("rate limits account endpoints per user", async () => {

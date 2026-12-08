@@ -11,6 +11,7 @@ import type { Env } from "../src/env";
 import {
   JPEG_BYTES,
   jsonBody,
+  makeCompressedPdf,
   makeDeps,
   makeEnv,
   makeKeys,
@@ -330,12 +331,16 @@ describe("managed AI proxy", () => {
   });
 
   it("accepts a valid PDF whose page objects are compressed", async () => {
-    const compressed = new TextEncoder().encode(
-      "%PDF-1.7\n1 0 obj\n<< /Type /ObjStm /N 2 /First 10 /Length 20 >>\nstream\n...\nendstream\nendobj\n%%EOF",
-    );
-    const response = await ocr(uuid(), compressed, "application/pdf");
+    const response = await ocr(uuid(), await makeCompressedPdf(2), "application/pdf");
     expect(response.status).toBe(200);
-    expect(((await response.json()) as Record<string, unknown>).paginas_detectadas).toBe(1);
+    expect(((await response.json()) as Record<string, unknown>).paginas_detectadas).toBe(2);
+  });
+
+  it("rejects a compressed PDF with more than twenty pages instead of assuming one", async () => {
+    const response = await ocr(uuid(), await makeCompressedPdf(21), "application/pdf");
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+    expect(mock.geminiCalls).toHaveLength(0);
   });
 
   it("rejects forged magic bytes and missing idempotency keys", async () => {
@@ -405,6 +410,29 @@ describe("managed AI proxy", () => {
       env,
       deps,
     );
+    expect(response.status).toBe(413);
+    expect(mock.geminiCalls).toHaveLength(0);
+  });
+
+  it("rejects a chunked OCR body without Content-Length", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(12 * 1024 * 1024 + 1));
+        controller.close();
+      },
+    });
+    const chunked = new Request("https://worker.test/v2/ai/ocr", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${session}`,
+        "x-idempotency-key": uuid(),
+        "x-app-package": env.PLAY_PACKAGE_NAME,
+        "content-type": "multipart/form-data; boundary=----finai",
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const response = await handleRequest(chunked, env, deps);
     expect(response.status).toBe(413);
     expect(mock.geminiCalls).toHaveLength(0);
   });
@@ -537,6 +565,29 @@ describe("managed AI proxy", () => {
     });
     expect(response.status).toBe(200);
     expect(((await response.json()) as Record<string, unknown>).unidades_consumidas).toBe(1);
+  });
+
+  it("accepts contexto_resumen as a string or an object", async () => {
+    const asString = await chat(uuid(), {
+      modo: "chat",
+      mensajes: ["hola"],
+      contexto_resumen: "El usuario tiene 3 movimientos este mes.",
+    });
+    expect(asString.status).toBe(200);
+
+    const asObject = await chat(uuid(), {
+      modo: "chat",
+      mensajes: ["hola"],
+      contexto_resumen: { hoy: "2026-12-08", perfil: "autonomo" },
+    });
+    expect(asObject.status).toBe(200);
+
+    const tooLong = await chat(uuid(), {
+      modo: "chat",
+      mensajes: ["hola"],
+      contexto_resumen: "x".repeat(4001),
+    });
+    expect(tooLong.status).toBe(400);
   });
 
   it("enforces chat message and size limits", async () => {

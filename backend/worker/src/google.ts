@@ -224,13 +224,29 @@ export async function playListVoidedPurchases(
   endMs: number,
   type: 0 | 1,
 ): Promise<VoidedPurchase[]> {
-  const url =
-    `${playBase(env)}/applications/${encoded(packageName)}/purchases/voidedpurchases` +
-    `?startTime=${Math.floor(startMs)}&endTime=${Math.floor(endMs)}&type=${type}&maxResults=1000`;
-  const response = await googleFetch(env, fetchImpl, url);
-  if (!response.ok) throw new GoogleApiError(response.status, "Play voided purchases lookup failed");
-  const body = (await response.json()) as { voidedPurchases?: VoidedPurchase[] };
-  return body.voidedPurchases ?? [];
+  const items: VoidedPurchase[] = [];
+  let pageToken: string | null = null;
+  for (let page = 0; page < 20; page++) {
+    const query =
+      `?startTime=${Math.floor(startMs)}&endTime=${Math.floor(endMs)}` +
+      `&type=${type}&maxResults=1000` +
+      (pageToken ? `&token=${encodeURIComponent(pageToken)}` : "");
+    const response = await googleFetch(
+      env,
+      fetchImpl,
+      `${playBase(env)}/applications/${encoded(packageName)}/purchases/voidedpurchases${query}`,
+    );
+    if (!response.ok) throw new GoogleApiError(response.status, "Play voided purchases lookup failed");
+    const body = (await response.json()) as {
+      voidedPurchases?: VoidedPurchase[];
+      tokenPagination?: { nextPageToken?: string | null };
+      nextPageToken?: string | null;
+    };
+    items.push(...(body.voidedPurchases ?? []));
+    pageToken = body.tokenPagination?.nextPageToken ?? body.nextPageToken ?? null;
+    if (!pageToken) break;
+  }
+  return items;
 }
 
 export async function playGetProduct(

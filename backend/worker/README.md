@@ -75,16 +75,18 @@ Base configurable con `FIRESTORE_DATABASE_ID` (`finai` o `(default)`).
    completada devuelve `409 CONFLICTO_IDEMPOTENCIA` sin volver a cobrar; una reserva `en_vuelo`
    huérfana se libera tras un lease de 2 minutos.
 
-El borrado de cuenta deja un tombstone en `users/{uid}` (`deleted_at`) para que un token antiguo
-no recree el perfil; limpia `uid`, `vinculado_uid`, `orderId` y dispositivos de los entitlements,
-y quita `uid` de `ai_quotas`/`ai_idempotency`. El tombstone se conserva 30 días y el registro
-mínimo de compra (`token_hash`, producto, estado, fechas) 5 años.
+El borrado de cuenta guarda una marca de revocación en `deleted_accounts/{sha256(uid)}` (SHA-256
+en base64url, sin `uid` ni correo en claro), elimina `users/{uid}` cuando Auth confirma el borrado y limpia `uid`,
+`vinculado_uid`, `orderId` y dispositivos de los entitlements. También quita `uid` de
+`ai_quotas`/`ai_idempotency`. La marca dura 48 h tras confirmar Auth y 30 días solo si Auth
+falló y hay que reintentar; el Cron la purga al vencer. El registro mínimo de compra
+(`token_hash`, producto, estado, fechas) se conserva 5 años.
 
 Las operaciones de cuota usan una transacción de Firestore (`beginTransaction` + `batchGet` +
 `commit`) y reintentan ante `ABORTED`. El Cron diario (`03:00 UTC`) pagina la limpieza de
 idempotencia, expira suscripciones, revoca compras anuladas con `voidedpurchases.list` y purga
-cuotas de más de 60 días, entitlements desvinculados cuyo `retener_hasta_ms` venció y tombstones
-de cuenta de más de 30 días. No puede revalidar el estado individual de una suscripción sin el
+cuotas de más de 60 días, entitlements desvinculados cuyo `retener_hasta_ms` venció y marcas
+`deleted_accounts` vencidas. No puede revalidar el estado individual de una suscripción sin el
 `purchaseToken`; para eso están `verify` y `status?refrescar=true`.
 
 ## Secretos y configuración

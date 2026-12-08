@@ -1,10 +1,14 @@
 import type { FirebaseUser } from "./env";
 import { ApiError } from "./errors";
 import type { Firestore } from "./firestore";
-import { isoSeconds } from "./util";
+import { isoSeconds, sha256Base64Url } from "./util";
 
 export function isDeletedProfile(doc: Record<string, unknown> | null): boolean {
   return Boolean(doc && typeof doc.deleted_at === "string" && doc.deleted_at.length > 0);
+}
+
+export async function deletedAccountPath(uid: string): Promise<string> {
+  return `deleted_accounts/${await sha256Base64Url(uid)}`;
 }
 
 export async function ensureUserProfile(
@@ -13,11 +17,13 @@ export async function ensureUserProfile(
   nowMs: number,
 ): Promise<Record<string, unknown>> {
   const path = `users/${user.uid}`;
+  const tombstonePath = await deletedAccountPath(user.uid);
   return firestore.runTransaction(async (tx) => {
-    const existing = await tx.get(path);
-    if (isDeletedProfile(existing)) {
+    const tombstone = await tx.get(tombstonePath);
+    if (isDeletedProfile(tombstone)) {
       throw new ApiError(403, "SIN_SUSCRIPCION", "La cuenta está eliminada.");
     }
+    const existing = await tx.get(path);
     if (existing) return existing;
     const nowIso = isoSeconds(nowMs);
     const fresh = {
@@ -34,8 +40,11 @@ export async function ensureUserProfile(
 }
 
 export async function assertActiveUser(firestore: Firestore, uid: string): Promise<void> {
-  const doc = await firestore.get(`users/${uid}`);
-  if (!doc || isDeletedProfile(doc)) {
+  const [tombstone, user] = await Promise.all([
+    firestore.get(await deletedAccountPath(uid)),
+    firestore.get(`users/${uid}`),
+  ]);
+  if (isDeletedProfile(tombstone) || !user) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "La cuenta no está activa.");
   }
 }

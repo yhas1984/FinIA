@@ -117,14 +117,46 @@ export function parseJsonBody(raw: string): unknown {
   }
 }
 
-export async function readLimitedText(request: Request, maxBytes: number): Promise<string> {
+export async function readLimitedBytes(request: Request, maxBytes: number): Promise<Uint8Array> {
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > maxBytes) {
     throw new ApiError(413, "ENTRADA_INVALIDA", "El cuerpo de la petición es demasiado grande.");
   }
-  const text = await request.text();
-  if (utf8.encode(text).length > maxBytes) {
-    throw new ApiError(413, "ENTRADA_INVALIDA", "El cuerpo de la petición es demasiado grande.");
+  if (!request.body) {
+    const text = await request.text();
+    const bytes = utf8.encode(text);
+    if (bytes.byteLength > maxBytes) {
+      throw new ApiError(413, "ENTRADA_INVALIDA", "El cuerpo de la petición es demasiado grande.");
+    }
+    return bytes;
   }
-  return text;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new ApiError(413, "ENTRADA_INVALIDA", "El cuerpo de la petición es demasiado grande.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
+}
+
+export async function readLimitedText(request: Request, maxBytes: number): Promise<string> {
+  return utf8Decoder.decode(await readLimitedBytes(request, maxBytes));
 }

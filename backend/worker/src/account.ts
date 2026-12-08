@@ -1,6 +1,9 @@
 import type { Deps } from "./deps";
 import type { Env, FirebaseUser } from "./env";
-import { isDeletedProfile } from "./account-state";
+import {
+  deletedAccountPath,
+  isDeletedProfile,
+} from "./account-state";
 import { entitlementsForUid, normalizeEntitlement, summarizeEntitlements } from "./entitlements";
 import { ApiError } from "./errors";
 import { requireFirebaseUser } from "./auth";
@@ -9,7 +12,8 @@ import { checkRateLimit } from "./rate-limit";
 import { isPlainObject, isoSeconds, jsonResponse, parseJsonBody, readLimitedText } from "./util";
 
 const FIVE_YEARS_MS = 5 * 365 * 24 * 60 * 60 * 1000;
-const TOMBSTONE_MS = 30 * 24 * 60 * 60 * 1000;
+const PENDING_TOMBSTONE_MS = 30 * 24 * 60 * 60 * 1000;
+const CONFIRMED_TOMBSTONE_MS = 48 * 60 * 60 * 1000;
 
 interface ProfileDoc {
   uid: string;
@@ -53,11 +57,12 @@ async function profilePayload(deps: Deps, user: FirebaseUser, doc: ProfileDoc) {
 export async function getProfile(request: Request, env: Env, deps: Deps): Promise<Response> {
   const user = await requireFirebaseUser(request, env, deps);
   checkRateLimit(user.uid, env, deps.now());
-  const path = `users/${user.uid}`;
-  let current = await deps.firestore.get(path);
-  if (isDeletedProfile(current)) {
+  const tombstonePath = await deletedAccountPath(user.uid);
+  if (isDeletedProfile(await deps.firestore.get(tombstonePath))) {
     throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
   }
+  const path = `users/${user.uid}`;
+  let current = await deps.firestore.get(path);
   if (!current) {
     const nowIso = isoSeconds(deps.now());
     const fresh: ProfileDoc = {
@@ -69,6 +74,9 @@ export async function getProfile(request: Request, env: Env, deps: Deps): Promis
       updated_at: nowIso,
     };
     current = await deps.firestore.runTransaction(async (tx) => {
+      if (isDeletedProfile(await tx.get(tombstonePath))) {
+        throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
+      }
       const existing = await tx.get(path);
       if (isDeletedProfile(existing)) {
         throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
@@ -95,8 +103,15 @@ export async function putProfile(request: Request, env: Env, deps: Deps): Promis
   }
 
   const path = `users/${user.uid}`;
+  const tombstonePath = await deletedAccountPath(user.uid);
+  if (isDeletedProfile(await deps.firestore.get(tombstonePath))) {
+    throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
+  }
   const nowIso = isoSeconds(deps.now());
   const saved = await deps.firestore.runTransaction(async (tx) => {
+    if (isDeletedProfile(await tx.get(tombstonePath))) {
+      throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
+    }
     const existing = await tx.get(path);
     if (isDeletedProfile(existing)) {
       throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
@@ -133,14 +148,15 @@ export async function deleteAccount(request: Request, env: Env, deps: Deps): Pro
 
   const nowMs = deps.now();
   const nowIso = isoSeconds(nowMs);
+  const tombstonePath = await deletedAccountPath(user.uid);
   await deps.firestore.runTransaction(async (tx) => {
-    // Tombstone first: a stale Firebase ID token must never recreate the account.
-    tx.set(`users/${user.uid}`, {
-      uid: user.uid,
+    // Hash-only tombstone: no uid/email/provider stays in clear after deletion.
+    tx.set(tombstonePath, {
       deleted_at: nowIso,
       updated_at: nowIso,
-      tombstone_hasta_ms: nowMs + TOMBSTONE_MS,
+      tombstone_hasta_ms: nowMs + PENDING_TOMBSTONE_MS,
     });
+    tx.delete(`users/${user.uid}`);
 
     const linked = await tx.query("entitlements", { field: "uid", op: "==", value: user.uid }, 500);
     for (const row of linked) {
@@ -187,6 +203,23 @@ export async function deleteAccount(request: Request, env: Env, deps: Deps): Pro
       );
     }
     throw error;
+  }
+
+  // Auth is confirmed: shrink the revocation tombstone from the 30-day retry
+  // window to 48 h. If this best-effort update fails, the longer window is safe.
+  try {
+    await deps.firestore.runTransaction(async (tx) => {
+      const current = await tx.get(tombstonePath);
+      if (current) {
+        tx.set(tombstonePath, {
+          ...current,
+          updated_at: nowIso,
+          tombstone_hasta_ms: nowMs + CONFIRMED_TOMBSTONE_MS,
+        });
+      }
+    });
+  } catch {
+    // Keep the pending 30-day tombstone; the account is already deleted in Auth.
   }
 
   return jsonResponse({ ok: true, status: "deleted" });
