@@ -90,6 +90,7 @@
   <div class="aviso" id="borrado-no-disponible">
     <strong>El borrado directo con inicio de sesión todavía no está activado en esta página.</strong>
     Estamos terminando de vincular el acceso web con Firebase. Mientras tanto, usa la <a href="#correo">solicitud por correo verificado</a>: la atendemos en un plazo máximo de 15 días.
+    <p id="aviso-error" hidden><strong>No se pudo cargar el inicio de sesión.</strong> Comprueba tu conexión y recarga la página, o usa la solicitud por correo.</p>
   </div>
 
   <noscript>
@@ -242,6 +243,7 @@
     let auth = null;
     let fb = null;
     let borrada = false;
+    let esperandoReauth = false;
 
     function setStatus(texto, tipo) {
       statusEl.textContent = texto;
@@ -295,6 +297,7 @@
 
         if (res.ok && body && body.ok) {
           borrada = true;
+          esperandoReauth = false;
           hide(sesion);
           hide(reauth);
           hide(anon);
@@ -328,6 +331,7 @@
     }
 
     function mostrarReauth(user) {
+      esperandoReauth = true;
       hide(sesion);
       show(reauth);
       $("reauth-user").value = user.email || "";
@@ -343,17 +347,19 @@
 
     function pintarSesion(user) {
       if (borrada) return;
-      if (user) {
-        hide(anon);
-        hide(reauth);
-        show(sesion);
-        $("cuenta-email").textContent = user.email || "tu cuenta";
-      } else {
+      if (!user) {
+        esperandoReauth = false;
         show(anon);
         hide(sesion);
         hide(reauth);
         confirmo.checked = false;
+        return;
       }
+      if (esperandoReauth) return;
+      hide(anon);
+      hide(reauth);
+      show(sesion);
+      $("cuenta-email").textContent = user.email || "tu cuenta";
     }
 
     async function arrancar() {
@@ -418,6 +424,7 @@
         });
 
         $("btn-salir").addEventListener("click", async () => {
+          esperandoReauth = false;
           try { await authMod.signOut(auth); } catch (e) {}
           setStatus("Sesión cerrada.", "info");
         });
@@ -459,6 +466,7 @@
         });
 
         $("btn-reauth-cancel").addEventListener("click", () => {
+          esperandoReauth = false;
           hide(reauth);
           show(sesion);
           setStatus("Borrado cancelado. Tu cuenta sigue activa.", "info");
@@ -471,7 +479,7 @@
       } catch (err) {
         hide(panel);
         show(aviso);
-        setStatus("No se pudo cargar el inicio de sesión. Usa la vía por correo.", "error");
+        $("aviso-error").hidden = false;
       }
     }
 
