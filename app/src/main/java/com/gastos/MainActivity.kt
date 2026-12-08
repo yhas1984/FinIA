@@ -125,6 +125,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // 1.9.14: textos aún no migrados a resources en selector/Pro; forzamos español para no
+    // mezclar idiomas. Documentado como temporal hasta completar values-en en Fase B.
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        val locale = java.util.Locale("es")
+        config.setLocale(locale)
+        config.setLocales(android.os.LocaleList(locale))
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch {
@@ -320,12 +330,7 @@ fun FinAIApp(
     LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
     val floatingButton = when (currentDestination?.route) {
-        Screen.Dashboard.route -> FloatingButtonSpec(
-            id = FloatingButtonIds.DASHBOARD_AI,
-            icon = Icons.Filled.SmartToy,
-            contentDescription = stringResource(R.string.open_ai_assistant),
-            onClick = { navController.navigate(Routes.CHATBOT) }
-        )
+        // Inicio usa una fila «Asistente IA» dentro del contenido (v4.4); sin FAB que tape tarjetas.
         Screen.Invoices.route -> FloatingButtonSpec(
             id = FloatingButtonIds.EXPENSES_ADD,
             icon = Icons.Filled.Add,
@@ -424,7 +429,7 @@ fun FinAIApp(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.navigationBarsPadding()) },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar {

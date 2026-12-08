@@ -21,6 +21,15 @@ class GastosApp : Application(), Configuration.Provider {
     @Inject lateinit var startup: dagger.Lazy<AppStartup>
     @Inject lateinit var workerFactory: dagger.Lazy<HiltWorkerFactory>
 
+    // 1.9.14: fuerza español mientras selector/Pro no estén en values-en (ver PR #90).
+    override fun attachBaseContext(base: android.content.Context) {
+        val config = android.content.res.Configuration(base.resources.configuration)
+        val locale = java.util.Locale("es")
+        config.setLocale(locale)
+        config.setLocales(android.os.LocaleList(locale))
+        super.attachBaseContext(base.createConfigurationContext(config))
+    }
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory.get()).build()
 

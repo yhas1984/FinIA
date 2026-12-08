@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -86,9 +87,7 @@ fun DashboardScreen(
     var showQuarterPicker by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    // A 200 % el FAB del asistente crece y tapaba el final del contenido: damos más aire.
-    val largeFontScale = LocalDensity.current.fontScale > 1.5f
-    val fabClearance = fabClearanceDp(LocalDensity.current.fontScale)
+    // Sin FAB en Inicio (v4.4): el asistente es una fila del contenido.
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
@@ -134,7 +133,7 @@ fun DashboardScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.navigationBarsPadding()) },
         topBar = { EssentialHeader(stringResource(if (customizationOnly) com.gastos.common.R.string.essential_personalize else R.string.dashboard_header),
             if (customizationOnly) onNavigateBack else null) {
                 if (!customizationOnly) {
@@ -150,13 +149,10 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                // A 200 % el FAB tapaba el texto que quedaba al final del viewport: reservamos
-                // una banda inferior real para que el contenido nunca se dibuje debajo.
-                .padding(bottom = fabClearance.dp)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            stickyHeader {
+            item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -218,8 +214,10 @@ fun DashboardScreen(
             // El IVA/trimestre va primero en Autónomo; la ayuda de primeros pasos queda debajo
             // para que el bloque fiscal se vea sin scroll en 360x804 y 390x844.
             if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
-                Text(stringResource(R.string.dashboard_first_steps), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+                EmptyHomeActions(
+                    onScanTicket = onNavigateToChat,
+                    onAddExpense = onRegisterExpense
+                )
             }
 
             items(
@@ -288,6 +286,12 @@ fun DashboardScreen(
                 }
             }
 
+            if (!customizationOnly && !uiState.isEditMode) {
+                item(key = "assistant_row") {
+                    AssistantRow(onClick = onNavigateToChat)
+                }
+            }
+
             if (!customizationOnly && !isPro && !uiState.isEditMode) {
                 item(key = "pro_card") {
                     HomeProCard(onOpenPro = onOpenPro)
@@ -295,7 +299,7 @@ fun DashboardScreen(
             }
 
             item {
-                Spacer(modifier = Modifier.height(if (largeFontScale) 180.dp else 80.dp)) // Space for FAB
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
@@ -415,12 +419,67 @@ fun DashboardScreen(
     }
 }
 
-/**
- * Banda inferior reservada al FAB del asistente. Con fuentes grandes el texto de los widgets
- * quedaba debajo del botón; esta franja mantiene el contenido siempre por encima. A 100 % no
- * cambia el diseño.
- */
-internal fun fabClearanceDp(fontScale: Float): Float = if (fontScale > 1.5f) 96f else 0f
+/** Acciones reales del Inicio vacío, sin párrafos que mencionen botones inexistentes. */
+@Composable
+private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Empieza en dos toques",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+            )
+            Text(
+                "Escanea un ticket con el asistente o apunta el gasto a mano. Tus movimientos se quedan en el móvil; la IA solo envía lo que elijas.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onScanTicket,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) { Text("Escanear ticket") }
+                OutlinedButton(
+                    onClick = onAddExpense,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) { Text("Añadir gasto") }
+            }
+        }
+    }
+}
+
+/** Fila secundaria del asistente IA (v4.4), sin FAB flotante. */
+@Composable
+private fun AssistantRow(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(Icons.Default.SmartToy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(
+                "Asistente IA · Opcional",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        }
+    }
+}
 
 /** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
 @Composable
@@ -513,7 +572,7 @@ private fun DashboardWidgetContent(
             onNextMonth = onNextMonth,
             formatAmount = fmt
         )
-        DashboardWidget.WEEKLY_CHART.id -> WeeklyChartWidget(uiState = uiState)
+        DashboardWidget.WEEKLY_CHART.id -> WeeklyChartWidget(uiState = uiState, fmt = fmt)
         DashboardWidget.WEEKLY_TOTALS.id -> WeeklyTotalsWidget(uiState = uiState, fmt = fmt)
         DashboardWidget.TODAY.id -> TodayWidget(uiState = uiState, fmt = fmt)
         DashboardWidget.CONVERSION.id -> {
@@ -554,7 +613,7 @@ private fun BalanceWidget(
 }
 
 @Composable
-private fun WeeklyChartWidget(uiState: DashboardUiState) {
+private fun WeeklyChartWidget(uiState: DashboardUiState, fmt: (Double) -> String) {
     GlassCard {
         Text(
             text = stringResource(R.string.last_7_days),
@@ -566,6 +625,26 @@ private fun WeeklyChartWidget(uiState: DashboardUiState) {
         )
         if (uiState.dailyData.isNotEmpty()) {
             WeeklyBarChart(dailyData = uiState.dailyData)
+            Spacer(modifier = Modifier.height(10.dp))
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
+            uiState.dailyData.forEach { day ->
+                if (largeFont) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(day.dayLabel, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(fmt(day.gastos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            Text(fmt(day.ingresos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(day.dayLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        Text(fmt(day.gastos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(fmt(day.ingresos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
         } else {
             Text(
             text = stringResource(R.string.no_data_this_week),
@@ -721,7 +800,31 @@ fun CashflowCard(totalGastos: String, totalIngresos: String) {
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
+            if (largeFont) {
+                // A 200 % se apilan etiqueta + importe para no perder el significado
+                // que antes solo daba el color (regresión de la ronda anterior).
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.expenses),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        AutoSizeMonetaryText(text = totalGastos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.income),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        AutoSizeMonetaryText(text = totalIngresos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                    }
+                }
+            } else Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically

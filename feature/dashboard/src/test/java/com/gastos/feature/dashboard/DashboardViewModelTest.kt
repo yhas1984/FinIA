@@ -396,7 +396,9 @@ class DashboardViewModelTest {
             awaitStable { it.selectedDay == 5 }
 
             vm.previousMonth()
-            val state = awaitStable { it.selectedMonth == MonthRef(2026, 7) }
+            // combine puede emitir un estado intermedio con el mes nuevo y el día antiguo;
+            // esperamos el estado estable (mes nuevo y detalle cerrado).
+            val state = awaitStable { it.selectedMonth == MonthRef(2026, 7) && it.selectedDay == null }
             assertNull(state.selectedDay)
             assertTrue(state.calendarDays.isEmpty())
             assertTrue(state.dayMovements.isEmpty())

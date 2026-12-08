@@ -36,6 +36,7 @@ fun FinancialCalendarCard(
     onNextMonth: () -> Unit,
     formatAmount: (Double) -> String
 ) {
+    val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
     val dayDataByNumber = days.associateBy { it.day }
     val gridDays = calendarGridDays(month)
     val weekdays = listOf(
@@ -111,6 +112,7 @@ fun FinancialCalendarCard(
                         isSelected = day != null && day == selectedDay,
                         isToday = day != null && day == todayDay,
                         isFuture = day != null && todayDay != null && day > todayDay,
+                        tallCell = largeFont,
                         formatAmount = formatAmount,
                         onClick = { day?.let(onDayClick) }
                     )
@@ -147,6 +149,7 @@ private fun RowScope.CalendarDayCell(
     isSelected: Boolean,
     isToday: Boolean,
     isFuture: Boolean,
+    tallCell: Boolean,
     formatAmount: (Double) -> String,
     onClick: () -> Unit
 ) {
@@ -167,7 +170,7 @@ private fun RowScope.CalendarDayCell(
     Box(
         modifier = Modifier
             .weight(1f)
-            .aspectRatio(0.82f)
+            .aspectRatio(if (tallCell) 0.62f else 0.82f)
             .padding(2.dp)
             .clip(shape)
             .background(background)
@@ -189,7 +192,7 @@ private fun RowScope.CalendarDayCell(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = contentColor
                 )
-                if (data != null) {
+                if (data != null && !tallCell) {
                     Row(
                         modifier = Modifier.padding(top = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)

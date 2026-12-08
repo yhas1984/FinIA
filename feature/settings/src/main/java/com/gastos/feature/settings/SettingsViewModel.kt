@@ -216,6 +216,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun saveProWaitlistEmail(email: String) {
+        viewModelScope.launch { settingsRepository.updateProWaitlistEmail(email) }
+    }
+
     fun withdrawGeminiConsent() {
         viewModelScope.launch { settingsRepository.setConsent(false) }
     }

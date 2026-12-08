@@ -33,19 +33,11 @@ fun PremiumScreen(
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
     var forcedAccountMode by remember { mutableStateOf<ProAccountMode?>(null) }
     var showLegacyPreview by remember { mutableStateOf(false) }
+    var showWaitlist by remember { mutableStateOf(false) }
     var previewState by remember { mutableStateOf<ProPurchaseState?>(null) }
     var showLegacyProBanner by remember { mutableStateOf(true) }
 
     // Estados reales de Play Billing (BillingManager) mapeados a la hoja estática v4.4.
-    if (uiState.isDebug && !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
-        LaunchedEffect(uiState.purchaseError) {
-            proPurchaseStateFromBilling(uiState.purchaseError, uiState.hasPendingPurchase)
-                ?.let { previewState = it }
-        }
-        LaunchedEffect(uiState.hasPendingPurchase) {
-            if (uiState.hasPendingPurchase) previewState = ProPurchaseState.PENDING
-        }
-    }
 
     Scaffold(
         topBar = { com.gastos.common.design.EssentialHeader(stringResource(R.string.settings_premium_title), onNavigateBack) }
@@ -146,6 +138,7 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
+                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -242,6 +235,7 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("CSV del resumen de IVA")
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
+                ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -331,13 +325,23 @@ fun PremiumScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
-                if (uiState.isDebug) ProStatesPreview(
-                    onPick = { previewState = it },
-                    onShowLegacyBanner = {
-                        showLegacyPreview = true
-                        showLegacyProBanner = true
-                    }
-                )
+                if (staticPro) {
+                    // Nota antes del CTA para que se lea incluso a 200 % sin depender del scroll.
+                    Text(
+                        PRO_WAITLIST_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { showWaitlist = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .minimumInteractiveComponentSize()
+                    ) { Text(PRO_WAITLIST_CTA) }
+                }
             }
 
             // Bloque IA Incluida (solo visible cuando el feature flag está activo)
@@ -352,6 +356,47 @@ fun PremiumScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    if (showWaitlist) {
+        var waitlistEmail by remember { mutableStateOf(uiState.settings.proWaitlistEmail.orEmpty()) }
+        var waitlistSaved by remember { mutableStateOf(!uiState.settings.proWaitlistEmail.isNullOrBlank()) }
+        AlertDialog(
+            onDismissRequest = { showWaitlist = false },
+            title = { Text(PRO_WAITLIST_CTA) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(PRO_WAITLIST_DIALOG_HELP)
+                    OutlinedTextField(
+                        value = waitlistEmail,
+                        onValueChange = { waitlistEmail = it; waitlistSaved = false },
+                        label = { Text("Correo") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    )
+                    if (waitlistSaved) {
+                        Text(PRO_WAITLIST_SAVED, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = waitlistSaved || waitlistEmail.contains("@"),
+                    onClick = {
+                        if (waitlistSaved && waitlistEmail.trim() == uiState.settings.proWaitlistEmail) {
+                            showWaitlist = false
+                        } else if (waitlistEmail.contains("@")) {
+                            viewModel.saveProWaitlistEmail(waitlistEmail.trim())
+                            waitlistSaved = true
+                        }
+                    }
+                ) { Text(if (waitlistSaved) "Cerrar" else "Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWaitlist = false }) { Text("Ahora no") }
+            }
+        )
     }
 
     val accountAction = showAccountFor
@@ -436,14 +481,15 @@ private fun ProIncludedFeatureRow(text: String) {
             .fillMaxWidth()
             .heightIn(min = 36.dp)
             .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        // A 200 % el texto ocupa varias líneas: el check se alinea con la primera, no con el centro.
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
             imageVector = Icons.Default.Check,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.padding(top = 2.dp).size(20.dp)
         )
         Text(text = text, style = MaterialTheme.typography.bodyMedium)
     }

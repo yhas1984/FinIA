@@ -84,7 +84,7 @@ fun AutomationScreen(
     }
     Scaffold(
         topBar = { com.gastos.common.design.EssentialHeader(stringResource(R.string.automation_title), onBack) },
-        snackbarHost = { SnackbarHost(snackbar) }
+        snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.navigationBarsPadding()) }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
