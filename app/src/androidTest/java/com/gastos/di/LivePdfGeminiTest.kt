@@ -33,7 +33,7 @@ class LivePdfGeminiTest {
         assumeTrue("No Gemini key configured in FinAI Dev", key.isNotBlank())
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val reader = AIService(context, CountryFiscalConfigRepositoryImpl(db.countryFiscalConfigDao()), GeminiRestClient(),
-            object : CurrencyPreference { override val defaultCurrency = MutableStateFlow("EUR") })
+            object : CurrencyPreference { override val defaultCurrency = MutableStateFlow("EUR") }, TestAiConsentProvider)
         val source = File(context.cacheDir, "report_exports/qa-gemini-two-pages.pdf").apply { parentFile!!.mkdirs() }
         try {
             val pdf = PdfDocument()

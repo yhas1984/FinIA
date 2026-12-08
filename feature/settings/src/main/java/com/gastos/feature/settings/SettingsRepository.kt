@@ -47,7 +47,9 @@ data class AppSettings(
     val pendingPaywall: Boolean = false,
     val paywallShown: Boolean = false,
     val firstExportCompleted: Boolean = false,
-    val calendarRowEnabled: Boolean = true
+    val calendarRowEnabled: Boolean = true,
+    val geminiConsentV1: Boolean = false,
+    val geminiConsentAcceptedAt: String? = null
 )
 
 @Singleton
@@ -59,7 +61,8 @@ class SettingsRepository @Inject constructor(
     BackupSettingsProvider,
     DashboardLayoutPreference,
     FloatingButtonPositionPreference,
-    com.gastos.repository.UserProfileModePreference {
+    com.gastos.repository.UserProfileModePreference,
+    com.gastos.repository.AiConsentProvider {
 
     override suspend fun manualEntryDefaults(): com.gastos.repository.ManualEntryDefaults {
         val preferences = context.dataStore.data.first()
@@ -93,6 +96,8 @@ class SettingsRepository @Inject constructor(
         val PAYWALL_SHOWN = booleanPreferencesKey("paywall_shown")
         val FIRST_EXPORT_COMPLETED = booleanPreferencesKey("first_export_completed")
         val CALENDAR_ROW_ENABLED = booleanPreferencesKey("calendar_row_enabled")
+        val GEMINI_CONSENT_V1 = booleanPreferencesKey("gemini_consent_v1")
+        val GEMINI_CONSENT_ACCEPTED_AT = stringPreferencesKey("gemini_consent_accepted_at")
     }
 
     /**
@@ -126,7 +131,9 @@ class SettingsRepository @Inject constructor(
             pendingPaywall = preferences[Keys.PENDING_PAYWALL] ?: false,
             paywallShown = preferences[Keys.PAYWALL_SHOWN] ?: false,
             firstExportCompleted = preferences[Keys.FIRST_EXPORT_COMPLETED] ?: false,
-            calendarRowEnabled = preferences[Keys.CALENDAR_ROW_ENABLED] ?: calendarVisibleDefault
+            calendarRowEnabled = preferences[Keys.CALENDAR_ROW_ENABLED] ?: calendarVisibleDefault,
+            geminiConsentV1 = preferences[Keys.GEMINI_CONSENT_V1] ?: false,
+            geminiConsentAcceptedAt = preferences[Keys.GEMINI_CONSENT_ACCEPTED_AT]
         )
     }
 
@@ -150,6 +157,21 @@ class SettingsRepository @Inject constructor(
     override val userProfileMode: kotlinx.coroutines.flow.StateFlow<UserProfileMode?> =
         settings.map { it.userProfileMode }
             .stateIn(repoScope, SharingStarted.Eagerly, null)
+
+    override suspend fun hasConsent(): Boolean =
+        context.dataStore.data.first()[Keys.GEMINI_CONSENT_V1] ?: false
+
+    override suspend fun setConsent(accepted: Boolean) {
+        context.dataStore.edit { preferences ->
+            if (accepted) {
+                preferences[Keys.GEMINI_CONSENT_V1] = true
+                preferences[Keys.GEMINI_CONSENT_ACCEPTED_AT] = java.time.Instant.now().toString()
+            } else {
+                preferences.remove(Keys.GEMINI_CONSENT_V1)
+                preferences.remove(Keys.GEMINI_CONSENT_ACCEPTED_AT)
+            }
+        }
+    }
 
     suspend fun updateGeminiApiKey(apiKey: String) {
         secureStorage.putString(SecureStorage.KEY_GEMINI_API_KEY, apiKey)

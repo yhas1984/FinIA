@@ -113,13 +113,13 @@ fun ExportAdvisorSheet(
                 ExportDocOptionCard(
                     title = "Resumen de IVA",
                     subtitle = "Mismo cálculo que la tarjeta",
-                    badge = "PDF gratis; CSV en Pro",
+                    badge = "PDF gratis; CSV próximamente",
                     selected = selectedDoc == AdvisorExportDocument.VAT_SUMMARY,
                     onClick = { selectedDoc = AdvisorExportDocument.VAT_SUMMARY }
                 )
                 ExportDocOptionCard(
                     title = "Libro de facturas recibidas",
-                    subtitle = "Solo gastos; CSV en Pro",
+                    subtitle = "Solo gastos; CSV próximamente",
                     badge = "Los excluidos se listan aparte y no suman",
                     selected = selectedDoc == AdvisorExportDocument.EXPENSE_LEDGER,
                     onClick = { selectedDoc = AdvisorExportDocument.EXPENSE_LEDGER }
@@ -215,7 +215,7 @@ fun ExportAdvisorSheet(
                     val needsPro = selectedFormat == ReportFormat.CSV && !isPro
                     val ctaLabel = when {
                         isLedgerPdf -> "El libro solo está disponible en CSV."
-                        needsPro -> "Ver Pro para CSV"
+                        needsPro -> "CSV · próximamente"
                         selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.PDF -> "Exportar PDF"
                         selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.CSV -> "Exportar CSV"
                         else -> "Exportar libro CSV"
