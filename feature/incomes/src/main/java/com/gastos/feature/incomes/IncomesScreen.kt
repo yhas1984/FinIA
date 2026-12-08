@@ -34,6 +34,7 @@ fun IncomesScreen(
     onOpenMovement: ((MovementReference) -> Unit)? = null,
     onExportForAdvisor: (Long?) -> Unit = {},
     isAutonomo: Boolean = true,
+    showHeader: Boolean = true,
     viewModel: IncomesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -59,8 +60,9 @@ fun IncomesScreen(
     ).size
 
     Scaffold(
+        contentWindowInsets = if (showHeader) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
         topBar = {
-            EssentialHeader(stringResource(R.string.incomes_title)) {
+            if (showHeader) EssentialHeader(stringResource(R.string.incomes_title)) {
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Search, contentDescription = "Buscar")
                 }

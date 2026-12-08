@@ -55,6 +55,7 @@ fun SettingsScreen(
     onNavigateToPersonalize: () -> Unit = {},
     onNavigateToWelcome: () -> Unit = {},
     onReformActivated: () -> Unit = {},
+    showBack: Boolean = true,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -107,7 +108,7 @@ fun SettingsScreen(
             SettingsPage.PREFERENCES -> com.gastos.common.R.string.essential_preferences
             SettingsPage.ACCOUNT -> R.string.account_title
             SettingsPage.HELP -> com.gastos.common.R.string.essential_help
-        }), onNavigateBack) }
+        }), if (showBack) onNavigateBack else null) }
     ) { padding ->
         Column(
             modifier = Modifier

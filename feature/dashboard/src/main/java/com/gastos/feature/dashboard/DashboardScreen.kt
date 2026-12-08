@@ -148,7 +148,9 @@ fun DashboardScreen(
                     IconButton(onClick = { showAccountInfo = true }) {
                         Icon(Icons.Default.AccountCircle, stringResource(R.string.account_entry))
                     }
-                    IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    if (!reformEnabled) {
+                        IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    }
                 }
             } }
     ) { innerPadding ->
@@ -159,6 +161,7 @@ fun DashboardScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
                 .testTag("dashboard_list"),
+            contentPadding = PaddingValues(bottom = if (reformEnabled) 88.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -254,7 +257,15 @@ fun DashboardScreen(
                         viewModel.onDragEnd()
                     },
                     onLongPressEdit = { viewModel.setEditMode(true) },
-                    modifier = Modifier.animateItem()
+                    modifier = Modifier
+                        .animateItem()
+                        .then(
+                            if (reformEnabled && index == visibleWidgets.lastIndex) {
+                                Modifier.padding(end = 64.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     DashboardWidgetContent(
                         widgetId = widgetId,
@@ -307,12 +318,17 @@ fun DashboardScreen(
 
             if (!customizationOnly && !isPro && !uiState.isEditMode) {
                 item(key = "pro_card") {
-                    HomeProCard(onOpenPro = onOpenPro)
+                    HomeProCard(
+                        onOpenPro = onOpenPro,
+                        modifier = Modifier.padding(end = if (reformEnabled) 64.dp else 0.dp)
+                    )
                 }
             }
 
-            item {
-                Spacer(modifier = Modifier.height(88.dp))
+            if (!reformEnabled) {
+                item {
+                    Spacer(modifier = Modifier.height(88.dp))
+                }
             }
         }
     }
@@ -488,7 +504,7 @@ private fun AssistantRow(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(end = if (legacyEndInset) 80.dp else 0.dp),
+            .padding(end = if (legacyEndInset) 80.dp else 64.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
         )
@@ -509,10 +525,7 @@ private fun AssistantRow(
             )
             Text(
                 stringResource(R.string.assistant_row_label),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = if (largeFont) 28.sp else 14.sp,
-                    lineHeight = if (largeFont) 40.sp else 20.sp
-                ),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f)
             )
@@ -527,9 +540,9 @@ private fun AssistantRow(
 
 /** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
 @Composable
-private fun HomeProCard(onOpenPro: () -> Unit) {
+private fun HomeProCard(onOpenPro: () -> Unit, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
         )
