@@ -138,4 +138,22 @@ describe("Firestore REST adapter", () => {
       ],
     });
   });
+
+  it("keeps the literal (default) database id in the REST path", async () => {
+    const defaultEnv = makeEnv({
+      FIRESTORE_API_BASE: "https://fs.test/v1",
+      FIRESTORE_DATABASE_ID: "(default)",
+    });
+    let seen = "";
+    const db = new RestFirestore(
+      defaultEnv,
+      async (input: RequestInfo | URL): Promise<Response> => {
+        seen = String(input);
+        return json({ fields: { uid: { stringValue: "u1" } } });
+      },
+      async () => "token",
+    );
+    expect(await db.get("users/u1")).toEqual({ uid: "u1" });
+    expect(seen).toContain("/databases/(default)/documents/users/u1");
+  });
 });
