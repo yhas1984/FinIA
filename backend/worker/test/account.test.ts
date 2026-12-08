@@ -3,7 +3,7 @@ import { handleRequest } from "../src/index";
 import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
-import { resetRateLimiter } from "../src/ai";
+import { resetRateLimiter } from "../src/rate-limit";
 import {
   jsonBody,
   makeDeps,
@@ -58,6 +58,7 @@ describe("health, account profile and account deletion", () => {
     );
     expect(health.status).toBe(200);
     expect(health.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
+    expect(health.headers.get("cache-control")).toBe("no-store");
     expect(await health.json()).toEqual({ status: "ok" });
 
     const preflight = await handleRequest(
@@ -182,6 +183,54 @@ describe("health, account profile and account deletion", () => {
     expect(body.subscription_status).toBeNull();
   });
 
+  it("updates email and auth providers from the current Firebase token", async () => {
+    db.docs.set("users/uid-refresh", {
+      uid: "uid-refresh",
+      email: "old@example.com",
+      auth_providers: ["password"],
+      profile_type: "particular",
+      created_at: "2026-12-01T00:00:00Z",
+      updated_at: "2026-12-01T00:00:00Z",
+    });
+    const token = await signFirebaseToken(env, keys, {
+      uid: "uid-refresh",
+      email: "new@example.com",
+    });
+    const response = await handleRequest(
+      request("/v2/account/profile", {
+        method: "PUT",
+        token,
+        ...jsonBody({ profile_type: "autonomo" }),
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.email).toBe("new@example.com");
+    expect(body.auth_providers).toContain("google.com");
+    expect(db.docs.get("users/uid-refresh")?.email).toBe("new@example.com");
+  });
+
+  it("refreshes JWKS when Firebase rotates a key with the same kid", async () => {
+    const keyOne = await makeKeys();
+    const keyTwo = await makeKeys();
+    mock.jwksKeys = [keyOne.jwk];
+    const tokenOne = await signFirebaseToken(env, keyOne, { uid: "uid-rotate" });
+    expect((await handleRequest(request("/v2/account/profile", { token: tokenOne }), env, deps)).status).toBe(
+      200,
+    );
+
+    mock.jwksKeys = [keyTwo.jwk];
+    const tokenTwo = await signFirebaseToken(env, keyTwo, { uid: "uid-rotate" });
+    const rotated = await handleRequest(
+      request("/v2/account/profile", { token: tokenTwo }),
+      env,
+      deps,
+    );
+    expect(rotated.status).toBe(200);
+  });
+
   it("requires a recent reauthentication to delete the account", async () => {
     const token = await signFirebaseToken(env, keys, {
       uid: "uid-reauth",
@@ -198,10 +247,26 @@ describe("health, account profile and account deletion", () => {
     expect(body.periodo).toBeNull();
   });
 
-  it("deletes the Firestore document, unlinks entitlements and deletes the Auth user", async () => {
-    db.docs.set("users/uid-del", { uid: "uid-del", created_at: "2026-12-01T00:00:00Z" });
-    db.docs.set("entitlements/t1", { uid: "uid-del", token_hash: "t1", tipo: "subscription" });
+  it("deletes the profile into a tombstone, anonymises entitlements and cleans uid from quota/idempotency", async () => {
+    db.docs.set("users/uid-del", {
+      uid: "uid-del",
+      email: "user@example.com",
+      auth_providers: ["google.com"],
+      created_at: "2026-12-01T00:00:00Z",
+    });
+    db.docs.set("entitlements/t1", {
+      uid: "uid-del",
+      vinculado_uid: "uid-del",
+      token_hash: "t1",
+      tipo: "subscription",
+      product_id: "finai_ai_150",
+      estado: "ACTIVA",
+      orderId: "GPA.1",
+      dispositivos: [{ id_hash: "device-1", visto_en_ms: NOW }],
+    });
     db.docs.set("entitlements/t2", { uid: null, token_hash: "t2", tipo: "one_time" });
+    db.docs.set("ai_quotas/q1", { uid: "uid-del", token_hash: "t1", escaneos_usados: 1 });
+    db.docs.set("ai_idempotency/i1", { uid: "uid-del", token_hash: "t1", estado: "completado" });
     const token = await signFirebaseToken(env, keys, { uid: "uid-del", authTime: NOW });
 
     const response = await handleRequest(
@@ -216,14 +281,69 @@ describe("health, account profile and account deletion", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
     expect(await response.json()).toEqual({ ok: true, status: "deleted" });
-    expect(db.docs.has("users/uid-del")).toBe(false);
-    expect(db.docs.get("entitlements/t1")?.uid).toBeNull();
-    expect(db.docs.get("entitlements/t1")?.token_hash).toBe("t1");
+
+    const tombstone = db.docs.get("users/uid-del");
+    expect(tombstone?.deleted_at).toBeTruthy();
+    expect(tombstone?.email).toBeUndefined();
+    expect(tombstone?.auth_providers).toBeUndefined();
+
+    const retained = db.docs.get("entitlements/t1");
+    expect(retained?.token_hash).toBe("t1");
+    expect(retained?.product_id).toBe("finai_ai_150");
+    expect(retained?.tipo).toBe("subscription");
+    expect(retained?.estado).toBe("ACTIVA");
+    expect(retained?.retener_hasta_ms).toBeGreaterThan(NOW);
+    for (const field of ["uid", "vinculado_uid", "orderId", "order_id", "dispositivos"]) {
+      expect(retained?.[field]).toBeUndefined();
+    }
     expect(db.docs.get("entitlements/t2")?.uid).toBeNull();
+    expect(db.docs.get("ai_quotas/q1")?.uid).toBeUndefined();
+    expect(db.docs.get("ai_idempotency/i1")?.uid).toBeUndefined();
 
     const deleteCall = mock.calls.find((call) => call.url.includes("/accounts:delete"));
     expect(deleteCall).toBeTruthy();
     expect(JSON.parse(String(deleteCall?.init?.body))).toEqual({ localId: "uid-del" });
+
+    const profile = await handleRequest(
+      request("/v2/account/profile", {
+        token: await signFirebaseToken(env, keys, { uid: "uid-del" }),
+      }),
+      env,
+      deps,
+    );
+    expect(profile.status).toBe(410);
+    expect(((await profile.json()) as Record<string, unknown>).codigo).toBe("CUENTA_ELIMINADA");
+    expect(db.docs.get("users/uid-del")?.deleted_at).toBeTruthy();
+  });
+
+  it("treats a 400 USER_NOT_FOUND from Firebase Auth as an idempotent deletion", async () => {
+    const token = await signFirebaseToken(env, keys, { uid: "uid-auth-gone", authTime: NOW });
+    mock.authDeleteStatus = 400;
+    mock.authDeleteMessage = "USER_NOT_FOUND";
+    const response = await handleRequest(
+      request("/v2/account", { method: "DELETE", token }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, status: "deleted" });
+  });
+
+  it("rejects an oversized profile body before parsing it", async () => {
+    const token = await signFirebaseToken(env, keys, { uid: "uid-big" });
+    const payload = JSON.stringify({ profile_type: "particular", pad: "x".repeat(9 * 1024) });
+    const response = await handleRequest(
+      request("/v2/account/profile", {
+        method: "PUT",
+        token,
+        headers: { "content-type": "application/json" },
+        body: payload,
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(413);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
   });
 
   it("handles CORS preflight only for allowed origins", async () => {

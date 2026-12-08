@@ -53,6 +53,9 @@ describe("daily cron", () => {
       idempotencyDeleted: 1,
       entitlementsExpired: 2,
       voidedRevoked: 0,
+      quotasPurged: 0,
+      entitlementsPurged: 0,
+      tombstonesPurged: 0,
     });
     expect(db.docs.has("ai_idempotency/old")).toBe(false);
     expect(db.docs.has("ai_idempotency/fresh")).toBe(true);
@@ -103,5 +106,47 @@ describe("daily cron", () => {
     const result = await runScheduled(env, deps);
     expect(result.voidedRevoked).toBe(0);
     expect(db.docs.get(`entitlements/${hash}`)?.estado).toBe("ACTIVA");
+  });
+
+  it("revokes a subscription when Play no longer recognises it", async () => {
+    const token = "purchase_token_sub_404_abcdefghijklmnop";
+    const hash = await sha256Base64Url(token);
+    db.docs.set(`entitlements/${hash}`, {
+      token_hash: hash,
+      tipo: "subscription",
+      estado: "ACTIVA",
+      ai_incluida: true,
+      fin_periodo_ms: NOW + 86_400_000,
+    });
+    mock.voidedPurchases = [{ purchaseToken: token }];
+    mock.playSubscription = null;
+    const result = await runScheduled(env, deps);
+    expect(result.voidedRevoked).toBe(1);
+    expect(db.docs.get(`entitlements/${hash}`)?.estado).toBe("REVOCADA");
+  });
+
+  it("paginates idempotency cleanup and purges old quotas and retained entitlements", async () => {
+    for (let index = 0; index < 501; index++) {
+      db.docs.set(`ai_idempotency/old-${index}`, { expira_en_ms: NOW - 1 });
+    }
+    db.docs.set("ai_quotas/old", { reinicia_en_ms: NOW - 61 * 86_400_000 });
+    db.docs.set("ai_quotas/keep", { reinicia_en_ms: NOW - 10 * 86_400_000 });
+    db.docs.set("entitlements/retained-old", { retener_hasta_ms: NOW - 1 });
+    db.docs.set("entitlements/retained-keep", { retener_hasta_ms: NOW + 86_400_000 });
+    db.docs.set("users/old-tombstone", { tombstone_hasta_ms: NOW - 1 });
+    db.docs.set("users/fresh-tombstone", { tombstone_hasta_ms: NOW + 86_400_000 });
+
+    const result = await runScheduled(env, deps);
+    expect(result.idempotencyDeleted).toBe(501);
+    expect(result.quotasPurged).toBe(1);
+    expect(result.entitlementsPurged).toBe(1);
+    expect(result.tombstonesPurged).toBe(1);
+    expect(db.docs.has("ai_idempotency/old-500")).toBe(false);
+    expect(db.docs.has("ai_quotas/old")).toBe(false);
+    expect(db.docs.has("ai_quotas/keep")).toBe(true);
+    expect(db.docs.has("entitlements/retained-old")).toBe(false);
+    expect(db.docs.has("entitlements/retained-keep")).toBe(true);
+    expect(db.docs.has("users/old-tombstone")).toBe(false);
+    expect(db.docs.has("users/fresh-tombstone")).toBe(true);
   });
 });

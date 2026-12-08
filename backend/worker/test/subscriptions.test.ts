@@ -3,7 +3,7 @@ import { handleRequest } from "../src/index";
 import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
-import { resetRateLimiter } from "../src/ai";
+import { resetRateLimiter } from "../src/rate-limit";
 import { sha256Base64Url } from "../src/util";
 import type { Deps } from "../src/deps";
 import type { Env } from "../src/env";
@@ -172,6 +172,21 @@ describe("subscription verification and status", () => {
     },
   );
 
+  it("rejects an invalid subscription body over 8 KiB before parsing it", async () => {
+    const response = await handleRequest(
+      request("/v2/subscriptions/verify", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ purchase_token: PURCHASE, pad: "x".repeat(9 * 1024) }),
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(413);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+  });
+
   it("rejects an unknown Play purchase", async () => {
     mock.playSubscription = null;
     const response = await verify({
@@ -275,6 +290,110 @@ describe("subscription verification and status", () => {
     expect(db.docs.get(`entitlements/${newHash}`)?.linked_from_token_hash).toBe(oldHash);
   });
 
+  it("rejects a linkedPurchaseToken that belongs to another account", async () => {
+    const oldToken = "purchase_token_old_owner_abcdefghijklmnop";
+    mock.playSubscription = subscriptionPlay();
+    expect(
+      (
+        await verify({
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: oldToken,
+        })
+      ).status,
+    ).toBe(200);
+
+    const secondUserToken = await signFirebaseToken(env, keys, { uid: "uid-other" });
+    mock.playSubscription = subscriptionPlay({ linkedPurchaseToken: oldToken });
+    const response = await handleRequest(
+      request("/v2/subscriptions/verify", {
+        method: "POST",
+        token: secondUserToken,
+        ...jsonBody({
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: "purchase_token_new_owner_abcdefghijklmnop",
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+  });
+
+  it("does not reactivate a REEMPLAZADA entitlement with the old token", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const oldToken = "purchase_token_replaced_old_abcdefghijklmnop";
+    expect(
+      (
+        await verify({
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: oldToken,
+        })
+      ).status,
+    ).toBe(200);
+
+    mock.playSubscription = subscriptionPlay({ linkedPurchaseToken: oldToken });
+    expect(
+      (
+        await verify({
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: "purchase_token_replaced_new_abcdefghijklmnop",
+        })
+      ).status,
+    ).toBe(200);
+
+    mock.playSubscription = subscriptionPlay();
+    const reused = await verify({
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: oldToken,
+    });
+    expect(reused.status).toBe(403);
+    expect(((await reused.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+  });
+
+  it("enforces three active devices and allows the same device to refresh", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    for (const device of ["device-0001", "device-0002", "device-0003"]) {
+      const response = await verify(body, { "x-device-instance-id": device });
+      expect(response.status).toBe(200);
+    }
+    const fourth = await verify(body, { "x-device-instance-id": "device-0004" });
+    expect(fourth.status).toBe(403);
+    expect(((await fourth.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+
+    const same = await verify(body, { "x-device-instance-id": "device-0002" });
+    expect(same.status).toBe(200);
+  });
+
+  it("rejects a base plan outside mensual/anual", async () => {
+    mock.playSubscription = subscriptionPlay({
+      lineItems: [
+        {
+          productId: "finai_ai_150",
+          expiryTime: PERIOD_END,
+          offerDetails: { basePlanId: "semanal" },
+        },
+      ],
+    });
+    const response = await verify({
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+  });
+
   it("enforces Play Integrity when enabled", async () => {
     env = { ...env, REQUIRE_PLAY_INTEGRITY: "true" };
     deps = makeDeps(env, db, mock);
@@ -335,7 +454,29 @@ describe("subscription verification and status", () => {
     expect(response.headers.get("x-finai-consultas-restantes")).toBe("150");
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.estado).toBe("ACTIVA");
+    expect(body.suscripcion).toEqual({
+      product_id: "finai_ai_150",
+      base_plan_id: "mensual",
+      estado: "ACTIVA",
+    });
     expect(body.fallback).toEqual({ modo_manual_disponible: true, byok_disponible: true });
+  });
+
+  it("rate limits subscription verification per account", async () => {
+    env = { ...env, RATE_LIMIT_PER_MINUTE: "1" };
+    deps = makeDeps(env, db, mock);
+    firebaseToken = await signFirebaseToken(env, keys, { uid: UID });
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    expect((await verify(body)).status).toBe(200);
+    const limited = await verify(body);
+    expect(limited.status).toBe(429);
+    expect(((await limited.json()) as Record<string, unknown>).codigo).toBe("RATE_LIMITED");
+    expect(limited.headers.get("retry-after")).toBeTruthy();
   });
 
   it("refreshes status against Play only with the session purchase token", async () => {
@@ -368,6 +509,16 @@ describe("subscription verification and status", () => {
       deps,
     );
     expect(invalid.status).toBe(401);
+
+    const malformedSignature = await handleRequest(
+      request("/v2/subscriptions/status", { token: "eyJhbGciOiJIUzI1NiJ9.e30.%%%" }),
+      env,
+      deps,
+    );
+    expect(malformedSignature.status).toBe(401);
+    expect(((await malformedSignature.json()) as Record<string, unknown>).codigo).toBe(
+      "TOKEN_INVALIDO",
+    );
 
     const { session } = await subscribe();
     const hash = await sha256Base64Url(PURCHASE);

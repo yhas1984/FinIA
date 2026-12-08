@@ -18,12 +18,13 @@ export interface Transaction {
   get(path: string): Promise<DocData | null>;
   set(path: string, data: DocData, options?: { createOnly?: boolean }): void;
   delete(path: string): void;
-  query(collection: string, filter: QueryFilter, limit?: number): Promise<QueryResult[]>;
+  query(collection: string, filter: QueryFilter, limit?: number, offset?: number): Promise<QueryResult[]>;
 }
 
 export interface Firestore {
   get(path: string): Promise<DocData | null>;
-  query(collection: string, filter: QueryFilter, limit?: number): Promise<QueryResult[]>;
+  getMany(paths: string[]): Promise<Array<DocData | null>>;
+  query(collection: string, filter: QueryFilter, limit?: number, offset?: number): Promise<QueryResult[]>;
   runTransaction<T>(fn: (tx: Transaction) => Promise<T>): Promise<T>;
   batchDelete(paths: string[]): Promise<void>;
   batchSet(items: Array<{ path: string; data: DocData }>): Promise<void>;
@@ -66,7 +67,8 @@ export class RestFirestore implements Firestore {
   }
 
   private name(path: string): string {
-    return `projects/${this.projectId}/databases/${this.databaseId}/documents/${path}`;
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    return `projects/${this.projectId}/databases/${this.databaseId}/documents/${encodedPath}`;
   }
 
   private url(path: string): string {
@@ -103,29 +105,48 @@ export class RestFirestore implements Firestore {
     return fromFsFields(json.fields);
   }
 
-  async query(collection: string, filter: QueryFilter, limit = 100): Promise<QueryResult[]> {
-    return this.runQuery(collection, filter, limit);
+  async getMany(paths: string[]): Promise<Array<DocData | null>> {
+    if (paths.length === 0) return [];
+    const response = await this.request(`${this.base}:batchGet`, {
+      method: "POST",
+      body: JSON.stringify({ documents: paths.map((path) => this.name(path)) }),
+    });
+    const rows = (await response.json()) as Array<{
+      found?: { fields?: Record<string, unknown> };
+      missing?: string;
+    }>;
+    return rows.map((row) => (row.found ? fromFsFields(row.found.fields) : null));
+  }
+
+  async query(
+    collection: string,
+    filter: QueryFilter,
+    limit = 100,
+    offset = 0,
+  ): Promise<QueryResult[]> {
+    return this.runQuery(collection, filter, limit, offset);
   }
 
   async runQuery(
     collection: string,
     filter: QueryFilter,
     limit: number,
+    offset = 0,
     transaction?: string,
   ): Promise<QueryResult[]> {
-    const body: Record<string, unknown> = {
-      structuredQuery: {
-        from: [{ collectionId: collection }],
-        where: {
-          fieldFilter: {
-            field: { fieldPath: filter.field },
-            op: filter.op === "==" ? "EQUAL" : "LESS_THAN",
-            value: toFsValue(filter.value),
-          },
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId: collection }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: filter.field },
+          op: filter.op === "==" ? "EQUAL" : "LESS_THAN",
+          value: toFsValue(filter.value),
         },
-        limit,
       },
+      limit,
     };
+    if (offset > 0) structuredQuery.offset = offset;
+    const body: Record<string, unknown> = { structuredQuery };
     if (transaction) body.transaction = transaction;
     const response = await this.request(`${this.base}:runQuery`, {
       method: "POST",
@@ -244,8 +265,13 @@ class RestTransaction implements Transaction {
     this.writes.push({ kind: "delete", path });
   }
 
-  async query(collection: string, filter: QueryFilter, limit = 100): Promise<QueryResult[]> {
-    return this.db.runQuery(collection, filter, limit, this.transactionId);
+  async query(
+    collection: string,
+    filter: QueryFilter,
+    limit = 100,
+    offset = 0,
+  ): Promise<QueryResult[]> {
+    return this.db.runQuery(collection, filter, limit, offset, this.transactionId);
   }
 
   async commit(): Promise<void> {

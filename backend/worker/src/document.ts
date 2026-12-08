@@ -41,5 +41,10 @@ export function inspectPdf(bytes: Uint8Array): { encrypted: boolean; pages: numb
     const counts = [...text.matchAll(/\/Count\s+(\d+)/g)].map((match) => Number(match[1]));
     pages = counts.length > 0 ? Math.max(...counts) : 0;
   }
+  if (!encrypted && pages === 0) {
+    // Modern PDFs may keep page objects inside compressed object streams.
+    // Accept one unit rather than rejecting a valid document outright.
+    pages = 1;
+  }
   return { encrypted, pages };
 }

@@ -1,5 +1,6 @@
 import type { Deps } from "./deps";
 import type { EntitlementDoc, Env, QuotaDoc } from "./env";
+import { assertActiveUser } from "./account-state";
 import { hasManagedAiAccess, readEntitlement } from "./entitlements";
 import { ApiError, errorEnvelope } from "./errors";
 import { requireAppPackage, requireSession } from "./auth";
@@ -22,7 +23,6 @@ import {
   readQuota,
   refundReservation,
   reserveUnits,
-  type ReservationResult,
 } from "./quota-store";
 import {
   LIMITS,
@@ -40,25 +40,7 @@ import {
   sha256Hex,
 } from "./util";
 
-const rateBuckets = new Map<string, number[]>();
-
-export function resetRateLimiter(): void {
-  rateBuckets.clear();
-}
-
-function checkRateLimit(uid: string, env: Env, nowMs: number): void {
-  const limit = Number(env.RATE_LIMIT_PER_MINUTE ?? 60) || 60;
-  const cutoff = nowMs - 60_000;
-  const bucket = (rateBuckets.get(uid) ?? []).filter((timestamp) => timestamp > cutoff);
-  if (bucket.length >= limit) {
-    const retryAfterSec = Math.max(1, Math.ceil((bucket[0] + 60_000 - nowMs) / 1000));
-    throw new ApiError(429, "RATE_LIMITED", "Demasiadas peticiones seguidas. Espera unos segundos.", {
-      retryAfterSec,
-    });
-  }
-  bucket.push(nowMs);
-  rateBuckets.set(uid, bucket);
-}
+import { checkRateLimit } from "./rate-limit";
 
 function requireIdempotencyKey(request: Request): string {
   const key = request.headers.get("x-idempotency-key");
@@ -88,9 +70,10 @@ async function loadAiContext(
   deps: Deps,
 ): Promise<AiContext> {
   const ent = await readEntitlement(deps.firestore, tokenHash);
-  if (!ent || (ent.uid && ent.uid !== uid)) {
+  if (!ent || ent.uid !== uid) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
   }
+  await assertActiveUser(deps.firestore, uid);
   const nowMs = deps.now();
   if (!hasManagedAiAccess(ent, nowMs)) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción IA no está activa.");
@@ -102,30 +85,26 @@ async function loadAiContext(
   return { ent, period, quota };
 }
 
-const IDEMPOTENCY_CACHE_TTL_SEC = 15 * 60;
+const IDEMPOTENCY_REPLAY_MESSAGE =
+  "La operación ya se completó. Usa una clave de idempotencia nueva si necesitas repetirla.";
 
-async function replayResponse(
-  replay: Extract<ReservationResult, { kind: "replay" }>,
-  deps: Deps,
+function replayConflict(): never {
+  throw new ApiError(409, "CONFLICTO_IDEMPOTENCIA", IDEMPOTENCY_REPLAY_MESSAGE);
+}
+
+async function safeComplete(
+  firestore: Deps["firestore"],
   key: string,
-): Promise<Response> {
-  const cached = replay.body
-    ? { status: replay.status, body: replay.body, headers: replay.headers }
-    : await deps.cache.get(key);
-  if (!cached) {
-    throw new ApiError(
-      409,
-      "CONFLICTO_IDEMPOTENCIA",
-      "La operación ya se completó y su resultado efímero caducó. Usa una clave nueva si necesitas repetirla.",
-    );
+  status: number,
+  headers: Record<string, string>,
+): Promise<void> {
+  try {
+    await completeReservation(firestore, key, status, headers);
+  } catch {
+    // The Gemini response is already generated; losing the idempotency marker
+    // must not turn a successful request into a 500. The 2-minute lease lets
+    // a retry recover the quota if the marker stays orphaned.
   }
-  return new Response(cached.body, {
-    status: cached.status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      ...cached.headers,
-    },
-  });
 }
 
 interface OcrForm {
@@ -162,6 +141,14 @@ async function metadataPart(part: FormDataEntryValue | null): Promise<Record<str
 }
 
 async function parseOcrForm(request: Request): Promise<OcrForm> {
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (contentLength > 12 * 1024 * 1024) {
+    throw new ApiError(413, "ENTRADA_INVALIDA", "El cuerpo multipart supera los 12 MiB permitidos.");
+  }
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "El cuerpo debe ser multipart/form-data.");
+  }
   let form: FormData;
   try {
     form = await request.formData();
@@ -290,12 +277,7 @@ async function succeedOcr(
     cuota_restante: { escaneos: view.escaneosRestantes, consultas: view.consultasRestantes },
     aviso_80_por_ciento: view.aviso80,
   };
-  await completeReservation(deps.firestore, input.key, 200, headers);
-  await deps.cache.put(
-    input.key,
-    { status: 200, body: JSON.stringify(body), headers },
-    IDEMPOTENCY_CACHE_TTL_SEC,
-  );
+  await safeComplete(deps.firestore, input.key, 200, headers);
   return jsonResponse(body, 200, headers);
 }
 
@@ -309,12 +291,7 @@ async function unreadableOcr(
     "No se pudo leer el documento. Prueba con una foto más nítida o usa el modo manual/BYOK.",
     quotaContext(input.period, input.quota.escaneos_usados, input.quota.consultas_usadas),
   );
-  await completeReservation(deps.firestore, input.key, 422, headers);
-  await deps.cache.put(
-    input.key,
-    { status: 422, body: JSON.stringify(body), headers },
-    IDEMPOTENCY_CACHE_TTL_SEC,
-  );
+  await safeComplete(deps.firestore, input.key, 422, headers);
   return jsonResponse(body, 422, headers);
 }
 
@@ -358,11 +335,6 @@ async function providerFailure(
     status: input.status,
     headers,
   });
-  await deps.cache.put(
-    input.key,
-    { status: input.status, body: JSON.stringify(body), headers },
-    IDEMPOTENCY_CACHE_TTL_SEC,
-  );
   return jsonResponse(body, input.status, headers);
 }
 
@@ -386,7 +358,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
     period: context.period,
     ent: context.ent,
   });
-  if (reservation.kind === "replay") return replayResponse(reservation, deps, key);
+  if (reservation.kind === "replay") replayConflict();
 
   const quota = reservation.quota;
   let uploaded: GeminiFile | null = null;
@@ -553,6 +525,14 @@ function parseChatBody(raw: string): ChatInput {
   const normalized: ChatMessage[] = [];
   let total = 0;
   for (const item of mensajes) {
+    if (typeof item === "string") {
+      if (!item.trim() || item.length > LIMITS.maxCharsMensaje) {
+        throw new ApiError(422, "ENTRADA_INVALIDA", "Cada mensaje debe tener entre 1 y 2.000 caracteres.");
+      }
+      total += item.length;
+      normalized.push({ rol: "user", texto: item });
+      continue;
+    }
     if (!isPlainObject(item) || (item.rol !== "user" && item.rol !== "model") || typeof item.texto !== "string") {
       throw new ApiError(422, "ENTRADA_INVALIDA", "Cada mensaje necesita rol y texto válidos.");
     }
@@ -612,7 +592,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
     period: context.period,
     ent: context.ent,
   });
-  if (reservation.kind === "replay") return replayResponse(reservation, deps, key);
+  if (reservation.kind === "replay") replayConflict();
   const quota = reservation.quota;
 
   const isQuery = input.modo === "query" || input.modo === "voice_command";
@@ -674,11 +654,6 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
     cuota_restante: payload.cuota_restante,
     aviso_80_por_ciento: payload.aviso_80_por_ciento,
   };
-  await completeReservation(deps.firestore, key, 200, headers);
-  await deps.cache.put(
-    key,
-    { status: 200, body: JSON.stringify(body), headers },
-    IDEMPOTENCY_CACHE_TTL_SEC,
-  );
+  await safeComplete(deps.firestore, key, 200, headers);
   return jsonResponse(body, 200, headers);
 }

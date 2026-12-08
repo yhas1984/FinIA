@@ -11,8 +11,8 @@ export function resetSessionKeyCache(): void {
 }
 
 async function getHmacKey(secret: string): Promise<CryptoKey> {
-  if (!secret || secret.length < 16) {
-    throw new Error("SESSION_TOKEN_SECRET is missing or too short");
+  if (!secret || secret.length < 32) {
+    throw new Error("SESSION_TOKEN_SECRET must be at least 32 characters");
   }
   const cached = keyCache.get(secret);
   if (cached) return cached;
@@ -82,10 +82,16 @@ export async function verifySessionToken(
   if (header.alg !== "HS256") {
     throw new ApiError(401, "TOKEN_INVALIDO", "Algoritmo de sesión no admitido.");
   }
+  let signature: Uint8Array;
+  try {
+    signature = base64UrlToBytes(parts[2]);
+  } catch {
+    throw new ApiError(401, "TOKEN_INVALIDO", "Sesión malformada.");
+  }
   const valid = await crypto.subtle.verify(
     "HMAC",
     await getHmacKey(env.SESSION_TOKEN_SECRET),
-    base64UrlToBytes(parts[2]) as BufferSource,
+    signature as BufferSource,
     new TextEncoder().encode(`${parts[0]}.${parts[1]}`) as BufferSource,
   );
   if (!valid) throw new ApiError(401, "TOKEN_INVALIDO", "Firma de sesión inválida.");

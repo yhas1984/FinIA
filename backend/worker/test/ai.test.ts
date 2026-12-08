@@ -3,8 +3,9 @@ import { handleRequest } from "../src/index";
 import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
-import { resetRateLimiter } from "../src/ai";
-import { sha256Base64Url } from "../src/util";
+import { resetRateLimiter } from "../src/rate-limit";
+import { sha256Base64Url, sha256Hex } from "../src/util";
+import { ocrResponseSchema } from "../src/gemini-schema";
 import type { Deps } from "../src/deps";
 import type { Env } from "../src/env";
 import {
@@ -148,6 +149,162 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls).toHaveLength(1);
   });
 
+  it("sends the full Android OCR schema, including payroll, NIF and tax detail", async () => {
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const schema = (mock.geminiCalls[0].body as {
+      generationConfig: { responseSchema: Record<string, unknown> };
+    }).generationConfig.responseSchema;
+    const properties = schema.properties as Record<string, unknown>;
+    for (const field of [
+      "detalle_nomina",
+      "nif_emisor",
+      "nif_receptor",
+      "tipo_iva",
+      "devengado",
+      "liquido",
+      "base_cotizacion",
+      "seguridad_social",
+      "referencia_nomina",
+      "identificador_trabajador",
+      "periodo_liquidacion",
+      "tipo_pago",
+      "precios_impuestos",
+      "impuestos_completos",
+      "productos_completos",
+      "impuestos",
+    ]) {
+      expect(properties[field]).toBeTruthy();
+    }
+    const product = (properties.productos as { items: { properties: Record<string, unknown> } }).items;
+    expect(product.properties.impuestos).toBeTruthy();
+    const tax = (properties.impuestos as { items: { properties: Record<string, unknown> } }).items;
+    expect(tax.properties.tratamiento).toBeTruthy();
+    expect(
+      (ocrResponseSchema(false) as { properties: Record<string, unknown> }).properties.detalle_nomina,
+    ).toBeTruthy();
+  });
+
+  it("returns payroll detail from a managed OCR response", async () => {
+    const payroll = {
+      tipo_documento: "nomina",
+      pais: "ES",
+      moneda: "EUR",
+      fecha: "2026-11-30",
+      empresa: "ACME SL",
+      proveedor: "",
+      categoria: "Ingresos",
+      subcategoria: "Nómina",
+      nif_emisor: "B12345678",
+      nif_receptor: "12345678Z",
+      total: 1500,
+      devengado: 1800,
+      liquido: 1500,
+      base_cotizacion: 1700,
+      seguridad_social: 120,
+      referencia_nomina: "NOM-2026-11",
+      identificador_trabajador: "TR-1",
+      periodo_liquidacion: "2026-11-01..2026-11-30",
+      tipo_pago: "ordinaria",
+      detalle_nomina: {
+        fecha_pago: "2026-11-30",
+        conceptos_completos: true,
+        conceptos: [
+          {
+            descripcion: "Salario base",
+            tipo: "EARNING",
+            tipo_deduccion: "UNKNOWN",
+            importe: 1800,
+            unidades: null,
+            valor_base: null,
+          },
+        ],
+      },
+    };
+    mock.geminiHandler = () => ({ text: JSON.stringify(payroll) });
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const result = ((await response.json()) as Record<string, unknown>).resultado_json as Record<
+      string,
+      unknown
+    >;
+    expect(result.detalle_nomina).toBeTruthy();
+    expect(result.devengado).toBe(1800);
+    expect(result.liquido).toBe(1500);
+    expect(result.seguridad_social).toBe(120);
+    expect(result.referencia_nomina).toBe("NOM-2026-11");
+    expect(result.identificador_trabajador).toBe("TR-1");
+    expect(result.periodo_liquidacion).toBe("2026-11-01..2026-11-30");
+    expect(result.tipo_pago).toBe("ordinaria");
+  });
+
+  it("returns NIF and tax detail from a managed invoice response", async () => {
+    const invoice = {
+      tipo_documento: "factura_recibida",
+      pais: "ES",
+      moneda: "EUR",
+      fecha: "2026-12-01",
+      numero_factura: "F-2026-1",
+      empresa: "Proveedor SL",
+      proveedor: "Proveedor SL",
+      categoria: "Suministros",
+      subcategoria: "Material",
+      nif_emisor: "B12345678",
+      nif_receptor: "12345678Z",
+      base_imponible: 100,
+      tipo_iva: 21,
+      cuota_iva: 21,
+      total: 121,
+      precios_impuestos: "tax_included",
+      impuestos_completos: true,
+      productos_completos: true,
+      impuestos: [
+        {
+          nombre: "IVA",
+          porcentaje: 21,
+          base: 100,
+          importe: 21,
+          tratamiento: "TAXABLE",
+          efecto: "CHARGE",
+        },
+      ],
+      productos: [
+        {
+          descripcion: "Material",
+          cantidad: 1,
+          precio_unitario: 100,
+          subtotal: 100,
+          iva_percent: 21,
+          impuestos: [
+            {
+              nombre: "IVA",
+              porcentaje: 21,
+              base: 100,
+              importe: 21,
+              tratamiento: "TAXABLE",
+              efecto: "CHARGE",
+            },
+          ],
+        },
+      ],
+    };
+    mock.geminiHandler = () => ({ text: JSON.stringify(invoice) });
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const result = ((await response.json()) as Record<string, unknown>).resultado_json as Record<
+      string,
+      unknown
+    >;
+    expect(result.nif_emisor).toBe("B12345678");
+    expect(result.nif_receptor).toBe("12345678Z");
+    expect(result.tipo_iva).toBe(21);
+    expect(result.cuota_iva).toBe(21);
+    expect((result.impuestos as Array<Record<string, unknown>>)[0].tratamiento).toBe("TAXABLE");
+    expect(
+      (result.productos as Array<Record<string, unknown>>)[0].impuestos,
+    ).toBeTruthy();
+  });
+
   it("charges one scan per five PDF pages", async () => {
     const response = await ocr(uuid(), makePdf(6), "application/pdf");
     expect(response.status).toBe(200);
@@ -170,6 +327,15 @@ describe("managed AI proxy", () => {
     expect(response.status).toBe(422);
     expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
     expect(mock.geminiCalls).toHaveLength(0);
+  });
+
+  it("accepts a valid PDF whose page objects are compressed", async () => {
+    const compressed = new TextEncoder().encode(
+      "%PDF-1.7\n1 0 obj\n<< /Type /ObjStm /N 2 /First 10 /Length 20 >>\nstream\n...\nendstream\nendobj\n%%EOF",
+    );
+    const response = await ocr(uuid(), compressed, "application/pdf");
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as Record<string, unknown>).paginas_detectadas).toBe(1);
   });
 
   it("rejects forged magic bytes and missing idempotency keys", async () => {
@@ -222,13 +388,34 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls).toHaveLength(0);
   });
 
-  it("replays a completed idempotent request without charging twice", async () => {
+  it("rejects an OCR body over 12 MiB before parsing the multipart", async () => {
+    const oversized = new Uint8Array(12 * 1024 * 1024 + 1);
+    const response = await handleRequest(
+      request("/v2/ai/ocr", {
+        method: "POST",
+        token: session,
+        headers: {
+          "x-idempotency-key": uuid(),
+          "x-app-package": env.PLAY_PACKAGE_NAME,
+          "content-type": "multipart/form-data; boundary=----finai",
+          "content-length": String(oversized.length),
+        },
+        body: oversized,
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(413);
+    expect(mock.geminiCalls).toHaveLength(0);
+  });
+
+  it("rejects a completed idempotent request without charging twice", async () => {
     const key = uuid();
     const first = await ocr(key);
     expect(first.status).toBe(200);
     const second = await ocr(key);
-    expect(second.status).toBe(200);
-    expect(await second.json()).toEqual(await first.json());
+    expect(second.status).toBe(409);
+    expect(((await second.json()) as Record<string, unknown>).codigo).toBe("CONFLICTO_IDEMPOTENCIA");
     expect(mock.geminiCalls).toHaveLength(1);
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
     expect(db.docs.get(`ai_idempotency/${key}`)?.respuesta_body).toBeUndefined();
@@ -329,6 +516,29 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls[0].model).toBe("gemini-3.5-flash-lite");
   });
 
+  it("accepts string messages from the legacy Android client", async () => {
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: ["hola", "¿y ayer?"],
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as Record<string, unknown>).respuesta_texto).toBe(
+      "Respuesta de FinAI",
+    );
+    const sent = mock.geminiCalls[0].body as { contents: Array<{ parts: Array<{ text: string }> }> };
+    expect(sent.contents[0].parts[0].text).toContain("user: hola");
+    expect(sent.contents[0].parts[0].text).toContain("user: ¿y ayer?");
+  });
+
+  it("accepts mixed string and canonical message objects", async () => {
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: ["hola", { rol: "model", texto: "¿En qué te ayudo?" }],
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as Record<string, unknown>).unidades_consumidas).toBe(1);
+  });
+
   it("enforces chat message and size limits", async () => {
     const tooMany = await chat(uuid(), {
       modo: "chat",
@@ -358,6 +568,125 @@ describe("managed AI proxy", () => {
     });
     expect(response.status).toBe(502);
     expect(db.docs.get(quotaPath())?.consultas_usadas).toBe(0);
+  });
+
+  it("rejects a session whose entitlement was unlinked", async () => {
+    const ent = db.docs.get(`entitlements/${tokenHash}`);
+    db.docs.set(`entitlements/${tokenHash}`, { ...ent, uid: null });
+    const response = await ocr(uuid());
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+    expect(mock.geminiCalls).toHaveLength(0);
+  });
+
+  it("rejects a session after the account was deleted", async () => {
+    const firebaseToken = await signFirebaseToken(env, keys, { uid: UID, authTime: NOW });
+    const deleted = await handleRequest(
+      request("/v2/account", { method: "DELETE", token: firebaseToken }),
+      env,
+      deps,
+    );
+    expect(deleted.status).toBe(200);
+    const response = await ocr(uuid());
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+  });
+
+  it("rejects an idempotency key owned by another account", async () => {
+    const key = uuid();
+    expect((await ocr(key)).status).toBe(200);
+
+    const otherUid = "uid-other-ai";
+    const otherToken = "purchase_token_other_ai_abcdefghijklmnop";
+    const otherFirebase = await signFirebaseToken(env, keys, { uid: otherUid });
+    mock.playSubscription = subscriptionPlay();
+    const verified = await handleRequest(
+      request("/v2/subscriptions/verify", {
+        method: "POST",
+        token: otherFirebase,
+        ...jsonBody({
+          package_name: "com.gastos.ingresos",
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: otherToken,
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(verified.status).toBe(200);
+    const otherSession = String(((await verified.json()) as Record<string, unknown>).session_token);
+
+    const form = new FormData();
+    form.append("archivo", new File([JPEG_BYTES.buffer as ArrayBuffer], "documento", { type: "image/jpeg" }));
+    form.append("metadata", JSON.stringify({ pais_fiscal: "ES" }));
+    const conflict = await handleRequest(
+      request("/v2/ai/ocr", {
+        method: "POST",
+        token: otherSession,
+        headers: { "x-idempotency-key": key, "x-app-package": env.PLAY_PACKAGE_NAME },
+        body: form,
+      }),
+      env,
+      deps,
+    );
+    expect(conflict.status).toBe(409);
+    expect(((await conflict.json()) as Record<string, unknown>).codigo).toBe("CONFLICTO_IDEMPOTENCIA");
+  });
+
+  it("recovers an orphaned in-flight lease without double charging", async () => {
+    const key = uuid();
+    setUsed(1);
+    const fileHash = await sha256Hex(JPEG_BYTES);
+    const requestHash = await sha256Hex(
+      `ocr:${fileHash}:${JSON.stringify({ pais_fiscal: "ES" })}`,
+    );
+    db.docs.set(`ai_idempotency/${key}`, {
+      idempotency_key: key,
+      uid: UID,
+      token_hash: tokenHash,
+      recurso: "ocr",
+      unidades: 1,
+      estado: "en_vuelo",
+      request_hash: requestHash,
+      expira_en_ms: Date.now() + 86_400_000,
+      creado_en_ms: Date.now() - 3 * 60 * 1000,
+      quota_path: quotaPath(),
+      periodo,
+      kind: "escaneos",
+    });
+    const response = await ocr(key);
+    expect(response.status).toBe(200);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
+    expect(mock.geminiCalls).toHaveLength(1);
+  });
+
+  it("returns the Gemini response even if marking idempotency completion fails", async () => {
+    const original = db.runTransaction.bind(db);
+    let calls = 0;
+    db.runTransaction = async (fn) => {
+      calls++;
+      if (calls === 2) throw new Error("completion store unavailable");
+      return original(fn);
+    };
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as Record<string, unknown>).ok).toBe(true);
+    db.runTransaction = original;
+  });
+
+  it("rejects an upload URL pointing outside Gemini before sending the API key", async () => {
+    env = { ...env, GEMINI_UPLOAD_THRESHOLD_BYTES: "1" };
+    deps = makeDeps(env, db, mock);
+    mock.uploadStart = () =>
+      new Response(JSON.stringify({ file: { name: "files/x" } }), {
+        status: 200,
+        headers: { "x-goog-upload-url": "https://evil.example/upload" },
+      });
+    const response = await ocr(uuid(), makePdf(2), "application/pdf");
+    expect(response.status).toBe(502);
+    expect(mock.calls.some((call) => call.url.startsWith("https://evil.example"))).toBe(false);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
   });
 
   it("rejects a package mismatch", async () => {

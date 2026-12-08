@@ -156,4 +156,15 @@ describe("Firestore REST adapter", () => {
     expect(await db.get("users/u1")).toEqual({ uid: "u1" });
     expect(seen).toContain("/databases/(default)/documents/users/u1");
   });
+
+  it("drops prototype-polluting field names from Firestore documents", async () => {
+    const fields = JSON.parse(
+      '{"uid":{"stringValue":"u1"},"__proto__":{"stringValue":"polluted"},"constructor":{"stringValue":"polluted"},"prototype":{"stringValue":"polluted"}}',
+    ) as Record<string, unknown>;
+    const fetchImpl = async (): Promise<Response> => json({ fields });
+    const db = new RestFirestore(env, fetchImpl, async () => "token");
+    const doc = await db.get("users/u1");
+    expect(doc).toEqual({ uid: "u1" });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
 });

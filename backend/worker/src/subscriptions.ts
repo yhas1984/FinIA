@@ -1,8 +1,10 @@
 import type { Deps } from "./deps";
 import type { EntitlementDoc, Env, FirebaseUser } from "./env";
+import { assertActiveUser, ensureUserProfile } from "./account-state";
 import { hasManagedAiAccess, normalizeEntitlement, readEntitlement } from "./entitlements";
 import { ApiError } from "./errors";
 import { requireFirebaseUser, requireSession } from "./auth";
+import { checkRateLimit } from "./rate-limit";
 import {
   decodePlayIntegrity,
   GoogleApiError,
@@ -37,6 +39,7 @@ import {
   isoSeconds,
   jsonResponse,
   parseJsonBody,
+  readLimitedText,
   sha256Base64Url,
   sha256Hex,
 } from "./util";
@@ -159,17 +162,36 @@ function ensureEntitlementOwner(ent: EntitlementDoc | null, uid: string): void {
   }
 }
 
+function activeDevices(
+  existing: EntitlementDoc | null,
+  nowMs: number,
+): Array<{ id_hash: string; visto_en_ms: number }> {
+  const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
+  return Array.isArray(existing?.dispositivos)
+    ? existing.dispositivos.filter(
+        (item) => item && typeof item.id_hash === "string" && Number(item.visto_en_ms) >= cutoff,
+      )
+    : [];
+}
+
+function assertDeviceSlot(
+  existing: EntitlementDoc | null,
+  deviceHash: string | null,
+  nowMs: number,
+): void {
+  if (!deviceHash) return;
+  const devices = activeDevices(existing, nowMs);
+  if (!devices.some((item) => item.id_hash === deviceHash) && devices.length >= 3) {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "Esta suscripción ya está activa en 3 dispositivos.");
+  }
+}
+
 function mergeDevices(
   existing: EntitlementDoc | null,
   deviceHash: string | null,
   nowMs: number,
 ): Array<{ id_hash: string; visto_en_ms: number }> {
-  const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
-  let devices = Array.isArray(existing?.dispositivos)
-    ? existing.dispositivos.filter(
-        (item) => item && typeof item.id_hash === "string" && Number(item.visto_en_ms) >= cutoff,
-      )
-    : [];
+  let devices = activeDevices(existing, nowMs);
   if (deviceHash) {
     devices = devices.filter((item) => item.id_hash !== deviceHash);
     devices.push({ id_hash: deviceHash, visto_en_ms: nowMs });
@@ -204,7 +226,9 @@ export async function verifySubscription(
   deps: Deps,
 ): Promise<Response> {
   const user = await requireFirebaseUser(request, env, deps);
-  const body = parseVerifyBody(await request.text());
+  checkRateLimit(user.uid, env, deps.now());
+  const body = parseVerifyBody(await readLimitedText(request, 8 * 1024));
+  await ensureUserProfile(deps.firestore, user, deps.now());
 
   if ((body.product_type ?? "subs") === "inapp") {
     return verifyInApp(env, deps, user, body);
@@ -258,6 +282,13 @@ export async function verifySubscription(
   const startMs = play.startTime ? Date.parse(play.startTime) : nowMs;
   const safeStartMs = Number.isFinite(startMs) ? startMs : nowMs;
   const basePlanId = lineItem.offerDetails?.basePlanId ?? body.base_plan_id ?? null;
+  const allowedBasePlans = (env.PLAY_BASE_PLAN_IDS ?? "mensual,anual")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (!basePlanId || !allowedBasePlans.includes(basePlanId)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "base_plan_id no permitido.");
+  }
   const annual = isAnnualPlan(basePlanId, safeStartMs, expiryMs);
   const period: PeriodInfo = computePeriod(safeStartMs, expiryMs, nowMs, annual);
   const tokenHash = await sha256Base64Url(body.purchase_token);
@@ -273,6 +304,10 @@ export async function verifySubscription(
     if (currentEnt?.estado === "REVOCADA") {
       throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue revocada y no se puede reactivar.");
     }
+    if (currentEnt?.estado === "REEMPLAZADA") {
+      throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue reemplazada por otra.");
+    }
+    assertDeviceSlot(currentEnt, deviceHash, nowMs);
 
     let inheritedEscaneos = 0;
     let inheritedConsultas = 0;
@@ -286,23 +321,33 @@ export async function verifySubscription(
       const oldData = await tx.get(`entitlements/${linkedHash}`);
       const oldEnt = normalizeEntitlement(oldData);
       if (oldData && oldEnt) {
-        const sameOwner = !oldEnt.uid || oldEnt.uid === user.uid;
-        if (sameOwner) {
-          const oldPeriod = periodForEntitlement(oldEnt, nowMs);
-          if (oldPeriod.periodo === period.periodo) {
-            const oldQuota = await tx.get(quotaPath(linkedHash, oldPeriod.periodo));
-            if (oldQuota) {
-              inheritedEscaneos = Math.max(inheritedEscaneos, Number(oldQuota.escaneos_usados ?? 0));
-              inheritedConsultas = Math.max(inheritedConsultas, Number(oldQuota.consultas_usadas ?? 0));
-            }
-          }
-          tx.set(`entitlements/${linkedHash}`, {
-            ...oldData,
-            estado: "REEMPLAZADA",
-            reemplazada_por_token_hash: tokenHash,
-            updated_at: nowIso,
-          });
+        if (oldEnt.uid && oldEnt.uid !== user.uid) {
+          throw new ApiError(
+            403,
+            "SIN_SUSCRIPCION",
+            "La compra anterior pertenece a otra cuenta y no se puede migrar.",
+          );
         }
+        if (
+          oldEnt.estado === "REEMPLAZADA" &&
+          oldEnt.reemplazada_por_token_hash !== tokenHash
+        ) {
+          throw new ApiError(403, "SIN_SUSCRIPCION", "La compra anterior ya fue reemplazada.");
+        }
+        const oldPeriod = periodForEntitlement(oldEnt, nowMs);
+        if (oldPeriod.periodo === period.periodo) {
+          const oldQuota = await tx.get(quotaPath(linkedHash, oldPeriod.periodo));
+          if (oldQuota) {
+            inheritedEscaneos = Math.max(inheritedEscaneos, Number(oldQuota.escaneos_usados ?? 0));
+            inheritedConsultas = Math.max(inheritedConsultas, Number(oldQuota.consultas_usadas ?? 0));
+          }
+        }
+        tx.set(`entitlements/${linkedHash}`, {
+          ...oldData,
+          estado: "REEMPLAZADA",
+          reemplazada_por_token_hash: tokenHash,
+          updated_at: nowIso,
+        });
       }
     }
 
@@ -472,9 +517,10 @@ export async function subscriptionStatus(
 ): Promise<Response> {
   const session = await requireSession(request, env, deps);
   let ent = await readEntitlement(deps.firestore, session.th);
-  if (!ent || (ent.uid && ent.uid !== session.sub)) {
+  if (!ent || ent.uid !== session.sub) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
   }
+  await assertActiveUser(deps.firestore, session.sub);
 
   const url = new URL(request.url);
   const wantsRefresh = url.searchParams.get("refrescar") === "true";
@@ -555,6 +601,11 @@ export async function subscriptionStatus(
     {
       ok: true,
       estado: ent.estado,
+      suscripcion: {
+        product_id: ent.product_id,
+        base_plan_id: ent.base_plan_id,
+        estado: ent.estado,
+      },
       periodo: quota.periodo,
       ...quotaPayload(quota),
       limites: limitesPayload(),

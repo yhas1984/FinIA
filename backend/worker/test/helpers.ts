@@ -1,6 +1,5 @@
 import type { Deps } from "../src/deps";
 import type { Env } from "../src/env";
-import { MemoryResponseCache } from "../src/cache";
 import type { DocData, Firestore, QueryFilter, QueryResult, Transaction } from "../src/firestore";
 
 export const NOW = Date.parse("2026-12-08T12:00:00Z");
@@ -54,6 +53,7 @@ export function makeEnv(overrides: Partial<Env> = {}): Env {
     PLAY_PACKAGE_NAME: "com.gastos.ingresos",
     PLAY_SUBSCRIPTION_IDS: "finai_ai_150",
     PLAY_LEGACY_INAPP_ID: "finai_premium",
+    PLAY_BASE_PLAN_IDS: "mensual,anual",
     REQUIRE_PLAY_INTEGRITY: "false",
     ALLOWED_CORS_ORIGINS: "https://finai.leadpilot.es",
     GEMINI_API_KEY: "test-gemini-key",
@@ -107,7 +107,6 @@ class MemoryTransaction implements Transaction {
   async query(collection: string, filter: QueryFilter, limit = 100): Promise<QueryResult[]> {
     return this.db.query(collection, filter, limit);
   }
-
   commit(): void {
     for (const write of this.writes) {
       if (write.kind === "delete") {
@@ -134,11 +133,25 @@ export class MemoryFirestore implements Firestore {
     return clone(this.docs.get(path) ?? null);
   }
 
-  async query(collection: string, filter: QueryFilter, limit = 100): Promise<QueryResult[]> {
+  async getMany(paths: string[]): Promise<Array<DocData | null>> {
+    return paths.map((path) => clone(this.docs.get(path) ?? null));
+  }
+
+  async query(
+    collection: string,
+    filter: QueryFilter,
+    limit = 100,
+    offset = 0,
+  ): Promise<QueryResult[]> {
     const rows: QueryResult[] = [];
+    let skipped = 0;
     for (const [path, data] of this.docs) {
       if (!path.startsWith(`${collection}/`)) continue;
       if (!matches(data, filter)) continue;
+      if (skipped < offset) {
+        skipped++;
+        continue;
+      }
       rows.push({ path, data: clone(data) });
       if (rows.length >= limit) break;
     }
@@ -189,7 +202,9 @@ export class MockFetch {
   playProduct: Record<string, unknown> | null = null;
   integrityPayload: Record<string, unknown> | null = null;
   authDeleteStatus = 200;
+  authDeleteMessage = "failed";
   voidedPurchases: Array<Record<string, unknown>> = [];
+  jwksKeys: JsonWebKey[] | null = null;
   geminiHandler:
     | ((input: { model: string; body: Record<string, unknown>; index: number }) => {
         status?: number;
@@ -220,7 +235,9 @@ export class MockFetch {
     this.calls.push({ url, init });
     const { env, keys } = this.options;
 
-    if (url === env.FIREBASE_JWKS_URL) return this.json({ keys: [keys.jwk] });
+    if (url === env.FIREBASE_JWKS_URL) {
+      return this.json({ keys: this.jwksKeys ?? [keys.jwk] });
+    }
     if (url === env.OAUTH_TOKEN_URL) {
       return this.json({ access_token: "test-access-token", expires_in: 3600 });
     }
@@ -243,7 +260,9 @@ export class MockFetch {
       return this.json({ tokenPayloadExternal: this.integrityPayload });
     }
     if (url.includes("/accounts:delete")) {
-      if (this.authDeleteStatus >= 400) return this.json({ error: { message: "failed" } }, this.authDeleteStatus);
+      if (this.authDeleteStatus >= 400) {
+        return this.json({ error: { message: this.authDeleteMessage } }, this.authDeleteStatus);
+      }
       return this.json({ kind: "identitytoolkit#DeleteAccountResponse" });
     }
     if (url === `${env.GEMINI_UPLOAD_BASE}/files`) {
@@ -302,7 +321,7 @@ export function makeDeps(
   mock: MockFetch,
   now: () => number = () => NOW,
 ): Deps {
-  return { fetch: mock.fetch.bind(mock), now, firestore: db, cache: new MemoryResponseCache() };
+  return { fetch: mock.fetch.bind(mock), now, firestore: db };
 }
 
 export async function signFirebaseToken(

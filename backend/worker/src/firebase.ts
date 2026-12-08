@@ -19,19 +19,32 @@ interface KeyCacheEntry {
 
 let jwksCache: JwkCache | null = null;
 const keyCache = new Map<string, KeyCacheEntry>();
+const missingKidCache = new Map<string, number>();
 const JWKS_TTL_MS = 60 * 60 * 1000;
+const MISSING_KID_TTL_MS = 30 * 1000;
 
 export function resetFirebaseCaches(): void {
   jwksCache = null;
   keyCache.clear();
+  missingKidCache.clear();
 }
 
-async function loadJwks(env: Env, fetchImpl: typeof fetch): Promise<Map<string, Jwk>> {
+async function loadJwks(
+  env: Env,
+  fetchImpl: typeof fetch,
+  force = false,
+): Promise<Map<string, Jwk>> {
   const url =
     env.FIREBASE_JWKS_URL ||
     "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
   const now = Date.now();
-  if (jwksCache && jwksCache.url === url && jwksCache.expiresAt > now) return jwksCache.keys;
+  if (!force && jwksCache && jwksCache.url === url && jwksCache.expiresAt > now) {
+    return jwksCache.keys;
+  }
+  if (force) {
+    jwksCache = null;
+    keyCache.clear();
+  }
 
   const response = await fetchImpl(url);
   if (!response.ok) throw new ApiError(401, "TOKEN_INVALIDO", "No se pudo validar el token de Firebase.");
@@ -54,14 +67,22 @@ async function getVerificationKey(
   const now = Date.now();
   const cachedKey = keyCache.get(kid);
   if (!forceRefresh && cachedKey && cachedKey.expiresAt > now) return cachedKey.key;
+  const missingUntil = missingKidCache.get(kid) ?? 0;
+  if (!forceRefresh && missingUntil > now) {
+    throw new ApiError(401, "TOKEN_INVALIDO", "Token de Firebase con clave desconocida.");
+  }
 
-  const keys = await loadJwks(env, fetchImpl);
+  let keys = await loadJwks(env, fetchImpl, forceRefresh);
   let jwk = keys.get(kid);
   if (!jwk && !forceRefresh) {
-    jwksCache = null;
-    jwk = (await loadJwks(env, fetchImpl)).get(kid);
+    keys = await loadJwks(env, fetchImpl, true);
+    jwk = keys.get(kid);
   }
-  if (!jwk) throw new ApiError(401, "TOKEN_INVALIDO", "Token de Firebase con clave desconocida.");
+  if (!jwk) {
+    missingKidCache.set(kid, now + MISSING_KID_TTL_MS);
+    throw new ApiError(401, "TOKEN_INVALIDO", "Token de Firebase con clave desconocida.");
+  }
+  missingKidCache.delete(kid);
 
   const key = await crypto.subtle.importKey(
     "jwk",
@@ -107,11 +128,16 @@ export async function verifyFirebaseIdToken(
 
   const key = await getVerificationKey(env, fetchImpl, header.kid, false);
   const signed = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
-  const signature = base64UrlToBytes(parts[2]) as BufferSource;
+  let signature: Uint8Array;
+  try {
+    signature = base64UrlToBytes(parts[2]);
+  } catch {
+    throw new ApiError(401, "TOKEN_INVALIDO", "Firma del token de Firebase malformada.");
+  }
   let valid = await crypto.subtle.verify(
     "RSASSA-PKCS1-v1_5",
     key,
-    signature,
+    signature as BufferSource,
     signed as BufferSource,
   );
   if (!valid) {
@@ -120,7 +146,7 @@ export async function verifyFirebaseIdToken(
     valid = await crypto.subtle.verify(
       "RSASSA-PKCS1-v1_5",
       refreshed,
-      signature,
+      signature as BufferSource,
       signed as BufferSource,
     );
   }

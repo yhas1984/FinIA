@@ -6,6 +6,7 @@ export interface Env {
   PLAY_PACKAGE_NAME_DEV?: string;
   PLAY_SUBSCRIPTION_IDS: string;
   PLAY_LEGACY_INAPP_ID: string;
+  PLAY_BASE_PLAN_IDS?: string;
   REQUIRE_PLAY_INTEGRITY?: string;
 
   ALLOWED_CORS_ORIGINS?: string;
@@ -99,6 +100,9 @@ export interface IdempotencyDoc {
   creado_en_ms: number;
   completado_en_ms?: number;
   respuesta_status?: number;
-  respuesta_body?: string;
   respuesta_headers?: string;
+  /** Path of the quota document touched by this reservation (for orphan leases). */
+  quota_path?: string;
+  periodo?: string;
+  kind?: "escaneos" | "consultas";
 }

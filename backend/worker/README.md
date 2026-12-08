@@ -9,8 +9,8 @@ Worker de Cloudflare para FinAI. Sustituye el proxy de IA planteado sobre Cloud 
 - **Proxy IA:** OCR de tickets/facturas/nóminas/PDF y chat, con cuota mensual atómica, idempotencia,
   reembolso ante fallos del proveedor y enrutado de modelos en servidor.
 - **Local-first:** los movimientos, tickets, PDFs, NIFs e importes **no se guardan** en Firestore,
-  D1, KV ni R2. Solo viven en RAM durante la petición, en la Cache API 15 min para reintentos de
-  red y en Room en el dispositivo.
+  D1, KV, R2 ni en la caché de Cloudflare. Solo viven en RAM durante la petición y en Room en el
+  dispositivo. La idempotencia guarda estado/hash, nunca el cuerpo de la respuesta.
 
 ## Endpoints
 
@@ -22,7 +22,7 @@ Worker de Cloudflare para FinAI. Sustituye el proxy de IA planteado sobre Cloud 
 | `PUT` | `/v2/account/profile` | Firebase ID token | `profile_type`: `particular` \| `autonomo` |
 | `DELETE` | `/v2/account` | Firebase ID token + `auth_time <= 300 s` | Borra perfil, desvincula compras y borra el usuario de Firebase Auth |
 | `POST` | `/v2/subscriptions/verify` | Firebase ID token | Verifica `subs` o `inapp`, reconoce la compra y emite `session_token` |
-| `GET` | `/v2/subscriptions/status` | `session_token` | Estado y cuota; `?refrescar=true` + `X-Purchase-Token` revalida contra Play |
+| `GET` | `/v2/subscriptions/status` | `session_token` | Estado, `suscripcion` (`product_id`, `base_plan_id`, `estado`) y cuota; `?refrescar=true` + `X-Purchase-Token` revalida contra Play |
 | `POST` | `/v2/ai/ocr` | `session_token` | `multipart/form-data` con `archivo` y `metadata` |
 | `POST` | `/v2/ai/chat` | `session_token` | Consultas, comandos de voz o chat |
 
@@ -54,9 +54,11 @@ no clasificables; el cliente debe tratarlo como error temporal.
 - OCR: `gemini-3.5-flash-lite` y escalado a `gemini-3.6-flash` **solo** si la respuesta no valida.
   `gemini-3.8-flash` está prohibido en el servidor, incluso si se configura por error.
 - Chat: `gemini-3.5-flash-lite`, máximo 6 turnos / 12 mensajes, 2.000 caracteres por mensaje y
-  16.000 totales.
+  16.000 totales. Acepta el formato canónico `{ rol, texto }` y, defensivamente, strings
+  (`["hola"]` → `{ rol: "user", texto: "hola" }`).
 - Los PDFs grandes (> 1,5 MiB por defecto) se suben a la Files API de Gemini para no convertir
-  10 MiB a Base64 en el Worker; se borran al terminar.
+  10 MiB a Base64 en el Worker; se borran al terminar. La URL de subida se valida contra el
+  origen oficial de Gemini antes de enviar la API key.
 
 ## Firestore
 
@@ -69,15 +71,21 @@ Base configurable con `FIRESTORE_DATABASE_ID` (`finai` o `(default)`).
    `backend/billing`, para conservar a los compradores previos de `finai_premium`).
 3. `ai_quotas/{token_hash}_{periodo}`: contadores atómicos y fechas del ciclo.
 4. `ai_idempotency/{idempotency_key}`: estado `en_vuelo`/`completado`, hash de la petición,
-   unidades y código HTTP. **No guarda el cuerpo** con datos del ticket/factura: la respuesta se
-   cachea 15 min en la Cache API de Cloudflare para reintentos de red y luego desaparece.
+   unidades y código HTTP. **No guarda el cuerpo** con datos del ticket/factura. Una clave ya
+   completada devuelve `409 CONFLICTO_IDEMPOTENCIA` sin volver a cobrar; una reserva `en_vuelo`
+   huérfana se libera tras un lease de 2 minutos.
+
+El borrado de cuenta deja un tombstone en `users/{uid}` (`deleted_at`) para que un token antiguo
+no recree el perfil; limpia `uid`, `vinculado_uid`, `orderId` y dispositivos de los entitlements,
+y quita `uid` de `ai_quotas`/`ai_idempotency`. El tombstone se conserva 30 días y el registro
+mínimo de compra (`token_hash`, producto, estado, fechas) 5 años.
 
 Las operaciones de cuota usan una transacción de Firestore (`beginTransaction` + `batchGet` +
-`commit`) y reintentan ante `ABORTED`. El Cron diario (`03:00 UTC`) borra idempotencia caducada,
-marca `EXPIRADA` las suscripciones cuyo periodo terminó y revoca las compras que aparecen en
-`purchases.voidedpurchases` de Play (in-app y suscripciones) durante los últimos 30 días.
-No puede revalidar el estado individual de una suscripción sin el `purchaseToken`; para eso están
-`verify` y `status?refrescar=true`.
+`commit`) y reintentan ante `ABORTED`. El Cron diario (`03:00 UTC`) pagina la limpieza de
+idempotencia, expira suscripciones, revoca compras anuladas con `voidedpurchases.list` y purga
+cuotas de más de 60 días, entitlements desvinculados cuyo `retener_hasta_ms` venció y tombstones
+de cuenta de más de 30 días. No puede revalidar el estado individual de una suscripción sin el
+`purchaseToken`; para eso están `verify` y `status?refrescar=true`.
 
 ## Secretos y configuración
 
@@ -88,6 +96,10 @@ npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON
 npx wrangler secret put SESSION_TOKEN_SECRET
 ```
+
+`SESSION_TOKEN_SECRET` debe tener al menos 32 caracteres aleatorios. `PLAY_BASE_PLAN_IDS`
+(`mensual,anual`) limita los planes base aceptados; el valor de Play tiene prioridad sobre el
+`base_plan_id` que envíe el cliente.
 
 La cuenta de servicio necesita acceso a Android Publisher, Firestore, Firebase Authentication
 (Identity Toolkit) y Play Integrity. `GOOGLE_SERVICE_ACCOUNT_JSON` es el JSON completo con
@@ -101,7 +113,7 @@ un `timestampMillis` de menos de 5 minutos.
 
 ```bash
 cd backend/worker
-npm install
+npm ci --no-audit --no-fund
 npm run typecheck
 npm test
 npx wrangler deploy --dry-run
@@ -127,7 +139,8 @@ cuenta de servicio, confirmar la base Firestore (`finai` o `(default)`) y cargar
 ## Limitaciones conocidas
 
 - El rate limit por usuario/minuto es en memoria del isolate (best-effort en Workers Free).
-  Para un límite global estricto haría falta Durable Objects o Firestore, con coste adicional.
+  Cubre `/v2/ai/*`, `/v2/subscriptions/verify` y `/v2/account/*`. Para un límite global estricto
+  haría falta Durable Objects o Firestore, con coste adicional.
 - El Cron revoca compras anuladas con `voidedpurchases.list` y expira suscripciones por fecha,
   pero no revalida el estado individual de cada suscripción contra Play sin su `purchaseToken`.
   Esa revalidación explícita está en `verify` y `status?refrescar=true`.

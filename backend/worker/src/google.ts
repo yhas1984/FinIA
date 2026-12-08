@@ -304,6 +304,8 @@ export async function deleteFirebaseAuthUser(
       body: JSON.stringify({ localId: uid }),
     },
   );
-  if (response.status === 404) return;
-  if (!response.ok) throw new GoogleApiError(response.status, "Firebase Auth accounts:delete failed");
+  if (response.ok || response.status === 404) return;
+  const raw = await response.text();
+  if (response.status === 400 && /USER_NOT_FOUND|EMAIL_NOT_FOUND/.test(raw)) return;
+  throw new GoogleApiError(response.status, "Firebase Auth accounts:delete failed");
 }

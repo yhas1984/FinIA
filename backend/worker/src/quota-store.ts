@@ -5,6 +5,7 @@ import { LIMITS, quotaContext, quotaView, type PeriodInfo } from "./quota";
 import { isoSeconds } from "./util";
 
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+export const IDEMPOTENCY_LEASE_MS = 2 * 60 * 1000;
 
 export function quotaPath(tokenHash: string, periodo: string): string {
   return `ai_quotas/${tokenHash}_${periodo}`;
@@ -75,7 +76,7 @@ export interface ReservationInput {
 
 export type ReservationResult =
   | { kind: "reserved"; quota: QuotaDoc }
-  | { kind: "replay"; status: number; body: string | null; headers: Record<string, string> };
+  | { kind: "replay"; status: number; headers: Record<string, string> };
 
 function readUsed(quota: Record<string, unknown> | null, field: "escaneos_usados" | "consultas_usadas"): number {
   const value = Number(quota?.[field] ?? 0);
@@ -91,28 +92,45 @@ export async function reserveUnits(
 
   return firestore.runTransaction(async (tx) => {
     const idem = await tx.get(idemKey);
+    let orphanLease = false;
     if (idem) {
       const doc = idem as unknown as IdempotencyDoc;
+      if (doc.uid !== input.uid || doc.token_hash !== input.tokenHash) {
+        throw new ApiError(409, "CONFLICTO_IDEMPOTENCIA", "La clave de idempotencia pertenece a otra cuenta.");
+      }
       if (doc.recurso !== input.operation || doc.request_hash !== input.requestHash) {
         throw new ApiError(409, "CONFLICTO_IDEMPOTENCIA", "La clave de idempotencia ya se usó con otra petición.");
       }
       if (doc.estado === "en_vuelo") {
-        throw new ApiError(409, "CONFLICTO_IDEMPOTENCIA", "Hay una petición simultánea en curso con esta clave.");
+        const age = Date.now() - Number(doc.creado_en_ms ?? 0);
+        if (age < IDEMPOTENCY_LEASE_MS) {
+          throw new ApiError(409, "CONFLICTO_IDEMPOTENCIA", "Hay una petición simultánea en curso con esta clave.");
+        }
+        orphanLease = true;
+      } else {
+        const headers = doc.respuesta_headers ? (JSON.parse(doc.respuesta_headers) as Record<string, string>) : {};
+        return {
+          kind: "replay" as const,
+          status: Number(doc.respuesta_status ?? 502),
+          headers,
+        };
       }
-      const headers = doc.respuesta_headers ? (JSON.parse(doc.respuesta_headers) as Record<string, string>) : {};
-      return {
-        kind: "replay" as const,
-        status: Number(doc.respuesta_status ?? 502),
-        // New records do not persist response bodies (they may contain ticket data).
-        // Older deployments may still have one; keep the fallback for compatibility.
-        body: typeof doc.respuesta_body === "string" ? doc.respuesta_body : null,
-        headers,
-      };
     }
 
     const existing = await tx.get(quotaKey);
-    const escaneosUsados = readUsed(existing, "escaneos_usados");
-    const consultasUsadas = readUsed(existing, "consultas_usadas");
+    let escaneosUsados = readUsed(existing, "escaneos_usados");
+    let consultasUsadas = readUsed(existing, "consultas_usadas");
+    if (orphanLease && idem) {
+      const orphan = idem as unknown as IdempotencyDoc;
+      if (orphan.quota_path === quotaKey) {
+        const units = Math.max(0, Number(orphan.unidades ?? 0));
+        if (orphan.kind === "consultas" || input.kind === "consultas") {
+          consultasUsadas = Math.max(0, consultasUsadas - units);
+        } else {
+          escaneosUsados = Math.max(0, escaneosUsados - units);
+        }
+      }
+    }
     const used = input.kind === "escaneos" ? escaneosUsados : consultasUsadas;
     const limit = input.kind === "escaneos" ? LIMITS.escaneosMes : LIMITS.consultasMes;
 
@@ -144,10 +162,13 @@ export async function reserveUnits(
       request_hash: input.requestHash,
       expira_en_ms: Date.now() + IDEMPOTENCY_TTL_MS,
       creado_en_ms: Date.now(),
+      quota_path: quotaKey,
+      periodo: input.period.periodo,
+      kind: input.kind,
     };
 
     tx.set(quotaKey, next as unknown as Record<string, unknown>);
-    tx.set(idemKey, idemDoc as unknown as Record<string, unknown>, { createOnly: true });
+    tx.set(idemKey, idemDoc as unknown as Record<string, unknown>, { createOnly: !idem });
     return { kind: "reserved" as const, quota: next };
   });
 }

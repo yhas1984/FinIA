@@ -1,7 +1,9 @@
+const FORBIDDEN_FIELDS = new Set(["__proto__", "constructor", "prototype"]);
+
 export function toFsFields(data: Record<string, unknown>): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(data)) {
-    if (value === undefined) continue;
+    if (value === undefined || FORBIDDEN_FIELDS.has(key)) continue;
     fields[key] = toFsValue(value);
   }
   return fields;
@@ -26,6 +28,7 @@ export function fromFsFields(fields: Record<string, unknown> | undefined): Recor
   const data: Record<string, unknown> = {};
   if (!fields) return data;
   for (const [key, value] of Object.entries(fields)) {
+    if (FORBIDDEN_FIELDS.has(key)) continue;
     data[key] = fromFsValue(value as Record<string, unknown>);
   }
   return data;

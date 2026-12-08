@@ -1,10 +1,15 @@
 import type { Deps } from "./deps";
 import type { Env, FirebaseUser } from "./env";
-import { entitlementsForUid, summarizeEntitlements } from "./entitlements";
+import { isDeletedProfile } from "./account-state";
+import { entitlementsForUid, normalizeEntitlement, summarizeEntitlements } from "./entitlements";
 import { ApiError } from "./errors";
 import { requireFirebaseUser } from "./auth";
 import { deleteFirebaseAuthUser, GoogleApiError } from "./google";
-import { isPlainObject, isoSeconds, jsonResponse, parseJsonBody } from "./util";
+import { checkRateLimit } from "./rate-limit";
+import { isPlainObject, isoSeconds, jsonResponse, parseJsonBody, readLimitedText } from "./util";
+
+const FIVE_YEARS_MS = 5 * 365 * 24 * 60 * 60 * 1000;
+const TOMBSTONE_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface ProfileDoc {
   uid: string;
@@ -47,8 +52,12 @@ async function profilePayload(deps: Deps, user: FirebaseUser, doc: ProfileDoc) {
 
 export async function getProfile(request: Request, env: Env, deps: Deps): Promise<Response> {
   const user = await requireFirebaseUser(request, env, deps);
+  checkRateLimit(user.uid, env, deps.now());
   const path = `users/${user.uid}`;
   let current = await deps.firestore.get(path);
+  if (isDeletedProfile(current)) {
+    throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
+  }
   if (!current) {
     const nowIso = isoSeconds(deps.now());
     const fresh: ProfileDoc = {
@@ -61,6 +70,9 @@ export async function getProfile(request: Request, env: Env, deps: Deps): Promis
     };
     current = await deps.firestore.runTransaction(async (tx) => {
       const existing = await tx.get(path);
+      if (isDeletedProfile(existing)) {
+        throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
+      }
       if (existing) return existing;
       tx.set(path, fresh as unknown as Record<string, unknown>);
       return fresh as unknown as Record<string, unknown>;
@@ -71,7 +83,8 @@ export async function getProfile(request: Request, env: Env, deps: Deps): Promis
 
 export async function putProfile(request: Request, env: Env, deps: Deps): Promise<Response> {
   const user = await requireFirebaseUser(request, env, deps);
-  const raw = await request.text();
+  checkRateLimit(user.uid, env, deps.now());
+  const raw = await readLimitedText(request, 8 * 1024);
   const body = parseJsonBody(raw);
   if (!isPlainObject(body)) {
     throw new ApiError(400, "ENTRADA_INVALIDA", "El cuerpo debe ser un objeto JSON.");
@@ -85,9 +98,14 @@ export async function putProfile(request: Request, env: Env, deps: Deps): Promis
   const nowIso = isoSeconds(deps.now());
   const saved = await deps.firestore.runTransaction(async (tx) => {
     const existing = await tx.get(path);
+    if (isDeletedProfile(existing)) {
+      throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
+    }
     const next: ProfileDoc = existing
       ? {
           ...profileFromDoc(existing, user),
+          email: user.email,
+          auth_providers: user.providers,
           profile_type: profileType,
           updated_at: nowIso,
         }
@@ -107,18 +125,55 @@ export async function putProfile(request: Request, env: Env, deps: Deps): Promis
 
 export async function deleteAccount(request: Request, env: Env, deps: Deps): Promise<Response> {
   const user = await requireFirebaseUser(request, env, deps);
+  checkRateLimit(user.uid, env, deps.now());
   const nowSec = Math.floor(deps.now() / 1000);
   if (user.authTime === null || nowSec - user.authTime > 300) {
     throw new ApiError(401, "REAUTH_REQUIRED", "Vuelve a iniciar sesión para confirmar el borrado.");
   }
 
-  const nowIso = isoSeconds(deps.now());
+  const nowMs = deps.now();
+  const nowIso = isoSeconds(nowMs);
   await deps.firestore.runTransaction(async (tx) => {
+    // Tombstone first: a stale Firebase ID token must never recreate the account.
+    tx.set(`users/${user.uid}`, {
+      uid: user.uid,
+      deleted_at: nowIso,
+      updated_at: nowIso,
+      tombstone_hasta_ms: nowMs + TOMBSTONE_MS,
+    });
+
     const linked = await tx.query("entitlements", { field: "uid", op: "==", value: user.uid }, 500);
     for (const row of linked) {
-      tx.set(row.path, { ...row.data, uid: null, updated_at: nowIso });
+      const ent = normalizeEntitlement(row.data);
+      const tokenHash = ent?.token_hash || row.path.split("/").pop() || "";
+      tx.set(row.path, {
+        token_hash: tokenHash,
+        product_id: ent?.product_id ?? "",
+        tipo: ent?.tipo ?? "one_time",
+        estado: ent?.estado ?? "INACTIVA",
+        created_at: ent?.created_at || nowIso,
+        updated_at: nowIso,
+        retener_hasta_ms: nowMs + FIVE_YEARS_MS,
+      });
     }
-    tx.delete(`users/${user.uid}`);
+
+    const quotas = await tx.query("ai_quotas", { field: "uid", op: "==", value: user.uid }, 500);
+    for (const row of quotas) {
+      const rest = { ...row.data };
+      delete rest.uid;
+      tx.set(row.path, rest);
+    }
+
+    const idempotency = await tx.query(
+      "ai_idempotency",
+      { field: "uid", op: "==", value: user.uid },
+      500,
+    );
+    for (const row of idempotency) {
+      const rest = { ...row.data };
+      delete rest.uid;
+      tx.set(row.path, rest);
+    }
   });
 
   try {
@@ -128,7 +183,7 @@ export async function deleteAccount(request: Request, env: Env, deps: Deps): Pro
       throw new ApiError(
         502,
         "ERROR_INTERNO",
-        "Los datos de la cuenta se borraron, pero Firebase Auth no confirmó el borrado. Reintenta.",
+        "La cuenta quedó marcada para borrado, pero Firebase Auth no confirmó el borrado. Reintenta.",
       );
     }
     throw error;

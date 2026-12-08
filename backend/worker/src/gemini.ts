@@ -131,6 +131,17 @@ export async function uploadGeminiFile(
     }
     const uploadUrl = startResponse.headers.get("x-goog-upload-url");
     if (!uploadUrl) return null;
+    let uploadOrigin: string;
+    try {
+      uploadOrigin = new URL(uploadUrl).origin;
+    } catch {
+      return null;
+    }
+    const allowedOrigins = new Set([
+      new URL(uploadBase(env)).origin,
+      "https://generativelanguage.googleapis.com",
+    ]);
+    if (!allowedOrigins.has(uploadOrigin)) return null;
 
     const uploadResponse = await deps.fetch(uploadUrl, {
       method: "POST",

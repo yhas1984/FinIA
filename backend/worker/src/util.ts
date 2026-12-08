@@ -1,3 +1,5 @@
+import { ApiError } from "./errors";
+
 const utf8 = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
@@ -93,7 +95,11 @@ export const DEVICE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 export function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", ...headers },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...headers,
+    },
   });
 }
 
@@ -109,4 +115,16 @@ export function parseJsonBody(raw: string): unknown {
   } catch {
     return null;
   }
+}
+
+export async function readLimitedText(request: Request, maxBytes: number): Promise<string> {
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (contentLength > maxBytes) {
+    throw new ApiError(413, "ENTRADA_INVALIDA", "El cuerpo de la petición es demasiado grande.");
+  }
+  const text = await request.text();
+  if (utf8.encode(text).length > maxBytes) {
+    throw new ApiError(413, "ENTRADA_INVALIDA", "El cuerpo de la petición es demasiado grande.");
+  }
+  return text;
 }
