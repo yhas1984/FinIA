@@ -18,13 +18,11 @@ export function idempotencyPath(key: string): string {
 export function buildQuotaDoc(
   ent: EntitlementDoc,
   tokenHash: string,
-  uid: string,
   period: PeriodInfo,
   used: { escaneos: number; consultas: number } = { escaneos: 0, consultas: 0 },
 ): QuotaDoc {
   return {
     token_hash: tokenHash,
-    uid,
     periodo: period.periodo,
     inicio_ms: period.inicioMs,
     reinicia_en_ms: period.reiniciaMs,
@@ -49,14 +47,13 @@ export async function ensureQuota(
   firestore: Firestore,
   ent: EntitlementDoc,
   tokenHash: string,
-  uid: string,
   period: PeriodInfo,
 ): Promise<QuotaDoc> {
   const path = quotaPath(tokenHash, period.periodo);
   return firestore.runTransaction(async (tx) => {
     const existing = await tx.get(path);
     if (existing) return existing as unknown as QuotaDoc;
-    const fresh = buildQuotaDoc(ent, tokenHash, uid, period);
+    const fresh = buildQuotaDoc(ent, tokenHash, period);
     tx.set(path, fresh as unknown as Record<string, unknown>);
     return fresh;
   });
@@ -142,7 +139,6 @@ export async function reserveUnits(
 
     const next: QuotaDoc = {
       token_hash: input.tokenHash,
-      uid: input.uid,
       periodo: input.period.periodo,
       inicio_ms: input.period.inicioMs,
       reinicia_en_ms: input.period.reiniciaMs,

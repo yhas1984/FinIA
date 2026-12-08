@@ -148,6 +148,26 @@ describe("managed AI proxy", () => {
     expect(body.paginas_detectadas).toBe(1);
     expect((body.resultado_json as Record<string, unknown>).tipo_documento).toBe("ticket");
     expect(mock.geminiCalls).toHaveLength(1);
+    expect(db.docs.get(quotaPath())?.uid).toBeUndefined();
+  });
+
+  it("never stores uid in ai_quotas", async () => {
+    expect((await ocr(uuid())).status).toBe(200);
+    expect(db.docs.get(quotaPath())?.uid).toBeUndefined();
+    expect(db.docs.get(quotaPath())?.token_hash).toBe(tokenHash);
+    expect(db.docs.get(quotaPath())?.periodo).toBe(periodo);
+
+    expect(
+      (
+        await chat(uuid(), {
+          modo: "chat",
+          mensajes: ["hola"],
+        })
+      ).status,
+    ).toBe(200);
+    const quota = db.docs.get(quotaPath());
+    expect(quota?.uid).toBeUndefined();
+    expect(quota?.token_hash).toBe(tokenHash);
   });
 
   it("sends the full Android OCR schema, including payroll, NIF and tax detail", async () => {

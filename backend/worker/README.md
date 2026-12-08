@@ -69,7 +69,8 @@ Base configurable con `FIRESTORE_DATABASE_ID` (`finai` o `(default)`).
    estado, fin de periodo, `ai_incluida`, dispositivos recientes. **Nunca** guarda el
    `purchaseToken`; solo su SHA-256 en base64url (el mismo `token_hash` que usa
    `backend/billing`, para conservar a los compradores previos de `finai_premium`).
-3. `ai_quotas/{token_hash}_{periodo}`: contadores atómicos y fechas del ciclo.
+3. `ai_quotas/{token_hash}_{periodo}`: contadores atómicos y fechas del ciclo. Solo
+   `token_hash`/periodo; **nunca** guarda `uid`.
 4. `ai_idempotency/{idempotency_key}`: estado `en_vuelo`/`completado`, hash de la petición,
    unidades y código HTTP. **No guarda el cuerpo** con datos del ticket/factura. Una clave ya
    completada devuelve `409 CONFLICTO_IDEMPOTENCIA` sin volver a cobrar; una reserva `en_vuelo`
@@ -77,8 +78,9 @@ Base configurable con `FIRESTORE_DATABASE_ID` (`finai` o `(default)`).
 
 El borrado de cuenta guarda una marca de revocación en `deleted_accounts/{sha256(uid)}` (SHA-256
 en base64url, sin `uid` ni correo en claro), elimina `users/{uid}` cuando Auth confirma el borrado y limpia `uid`,
-`vinculado_uid`, `orderId` y dispositivos de los entitlements. También quita `uid` de
-`ai_quotas`/`ai_idempotency`. La marca dura 48 h tras confirmar Auth y 30 días solo si Auth
+`vinculado_uid`, `orderId` y dispositivos de los entitlements. `ai_quotas` no escribe `uid`
+(la limpieza defensiva elimina el campo en documentos legacy) y `ai_idempotency` conserva `uid`
+solo para el aislamiento 409, quitándolo al borrar. La marca dura 48 h tras confirmar Auth y 30 días solo si Auth
 falló y hay que reintentar; el Cron la purga al vencer. El registro mínimo de compra
 (`token_hash`, producto, estado, fechas) se conserva 5 años.
 

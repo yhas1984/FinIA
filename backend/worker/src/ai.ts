@@ -83,7 +83,7 @@ async function loadAiContext(
   const period = periodForEntitlement(ent, nowMs);
   const quota =
     (await readQuota(deps.firestore, tokenHash, period.periodo)) ??
-    buildQuotaDoc(ent, tokenHash, uid, period);
+    buildQuotaDoc(ent, tokenHash, period);
   return { ent, period, quota };
 }
 

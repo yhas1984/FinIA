@@ -373,7 +373,7 @@ export async function verifySubscription(
     };
     tx.set(`entitlements/${tokenHash}`, { ...(currentRaw ?? {}), ...ent });
 
-    const freshQuota = buildQuotaDoc(ent, tokenHash, user.uid, period, {
+    const freshQuota = buildQuotaDoc(ent, tokenHash, period, {
       escaneos: inheritedEscaneos,
       consultas: inheritedConsultas,
     });
@@ -580,7 +580,7 @@ export async function subscriptionStatus(
       if (!quota) {
         tx.set(
           quotaPath(session.th, period.periodo),
-          buildQuotaDoc(updated, session.th, session.sub, period) as unknown as Record<string, unknown>,
+          buildQuotaDoc(updated, session.th, period) as unknown as Record<string, unknown>,
         );
       }
       return updated;
@@ -596,7 +596,7 @@ export async function subscriptionStatus(
       : undefined;
     throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción no está activa.", { context });
   }
-  const quota = await ensureQuota(deps.firestore, ent, session.th, session.sub, period);
+  const quota = await ensureQuota(deps.firestore, ent, session.th, period);
   return jsonResponse(
     {
       ok: true,

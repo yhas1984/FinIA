@@ -77,7 +77,6 @@ export interface EntitlementDoc {
 
 export interface QuotaDoc {
   token_hash: string;
-  uid: string;
   periodo: string;
   inicio_ms: number;
   reinicia_en_ms: number;
