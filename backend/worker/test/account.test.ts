@@ -50,6 +50,39 @@ describe("health, account profile and account deletion", () => {
     }
   });
 
+  it("adds CORS headers to health responses and preflight", async () => {
+    const health = await handleRequest(
+      request("/healthz", { headers: { Origin: "https://finai.leadpilot.es" } }),
+      env,
+      deps,
+    );
+    expect(health.status).toBe(200);
+    expect(health.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
+    expect(await health.json()).toEqual({ status: "ok" });
+
+    const preflight = await handleRequest(
+      request("/healthz", {
+        method: "OPTIONS",
+        headers: {
+          Origin: "https://finai.leadpilot.es",
+          "Access-Control-Request-Method": "GET",
+        },
+      }),
+      env,
+      deps,
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
+    expect(preflight.headers.get("access-control-allow-methods")).toContain("GET");
+
+    const denied = await handleRequest(
+      request("/healthz", { headers: { Origin: "https://evil.example" } }),
+      env,
+      deps,
+    );
+    expect(denied.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
   it("creates the minimal profile on first access", async () => {
     const token = await signFirebaseToken(env, keys, { uid: "uid-profile", email: "user@example.com" });
     const response = await handleRequest(request("/v2/account/profile", { token }), env, deps);
