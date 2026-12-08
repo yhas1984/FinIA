@@ -16,8 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.annotation.StringRes
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -242,7 +245,8 @@ class MainActivity : ComponentActivity() {
                 CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
             val accountSession by aiSessionProvider.state.collectAsStateWithLifecycle()
-            val hasManagedAiSubscription = accountSession.sessionToken != null
+            val hasManagedAiSubscription =
+                accountSession.sessionToken != null && accountSession.managedAiEnabled
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled
@@ -286,13 +290,34 @@ sealed class Screen(@StringRes val titleRes: Int, val route: String, val selecte
     )
 }
 
+internal data class DashboardFabStyle(
+    val containerColor: Color,
+    val contentColor: Color,
+    val borderColor: Color,
+    val borderWidth: Dp,
+    val elevation: Dp
+)
+
+/** Contrato de color B+ para el FAB de Inicio; evita volver a los defaults primary/onPrimary. */
+internal fun dashboardFabStyle(colors: ColorScheme): DashboardFabStyle = DashboardFabStyle(
+    containerColor = colors.primaryContainer,
+    contentColor = colors.onPrimaryContainer,
+    borderColor = colors.primary,
+    borderWidth = 2.dp,
+    elevation = 4.dp
+)
+
 private data class FloatingButtonSpec(
     val id: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val icon: ImageVector,
     val contentDescription: String,
     val onClick: () -> Unit,
-    val shape: androidx.compose.ui.graphics.Shape? = null,
-    val border: BorderStroke? = null
+    val shape: Shape,
+    val border: BorderStroke?,
+    val elevation: Dp,
+    val containerColor: Color,
+    val contentColor: Color,
+    val pressedOverlayColor: Color
 )
 
 // Rutas sin bottom bar
@@ -414,9 +439,9 @@ fun FinAIApp(
     LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
     val floatingButton = when (currentDestination?.route) {
-        // FAB del asistente en Inicio · Orbe violeta 2.0.
+        // FAB del asistente en Inicio · Cristal tonal B+ (primaryContainer + aro primary).
         Screen.Dashboard.route -> {
-            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val style = dashboardFabStyle(MaterialTheme.colorScheme)
             FloatingButtonSpec(
                 id = FloatingButtonIds.DASHBOARD_AI,
                 icon = Icons.Rounded.AutoAwesome,
@@ -433,23 +458,36 @@ fun FinAIApp(
                     }
                 },
                 shape = CircleShape,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = if (isDark) 0.16f else 0.18f)
-                )
+                border = BorderStroke(style.borderWidth, style.borderColor),
+                elevation = style.elevation,
+                containerColor = style.containerColor,
+                contentColor = style.contentColor,
+                pressedOverlayColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.06f)
             )
         }
         Screen.Invoices.route -> FloatingButtonSpec(
             id = FloatingButtonIds.EXPENSES_ADD,
             icon = Icons.Filled.Add,
             contentDescription = stringResource(R.string.new_expense),
-            onClick = { navController.navigate("edit_invoice/0") { launchSingleTop = true } }
+            onClick = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
+            shape = MaterialTheme.shapes.large,
+            border = null,
+            elevation = 3.dp,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            pressedOverlayColor = Color.Black.copy(alpha = 0.10f)
         )
         Screen.Incomes.route -> FloatingButtonSpec(
             id = FloatingButtonIds.INCOMES_ADD,
             icon = Icons.Filled.Add,
             contentDescription = stringResource(R.string.new_income),
-            onClick = { navController.navigate("edit_income/0") { launchSingleTop = true } }
+            onClick = { navController.navigate("edit_income/0") { launchSingleTop = true } },
+            shape = MaterialTheme.shapes.large,
+            border = null,
+            elevation = 3.dp,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            pressedOverlayColor = Color.Black.copy(alpha = 0.10f)
         )
         else -> null
     }
@@ -537,7 +575,13 @@ fun FinAIApp(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.navigationBarsPadding()) },
+        snackbarHost = {
+            // Base a 160 dp: 80 dp de nav + 80 dp de aire sobre los dos flotantes.
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 80.dp)
+            )
+        },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar {
@@ -872,8 +916,12 @@ fun FinAIApp(
                     onPositionChanged = { position ->
                         onFloatingButtonPositionChanged(spec.id, position)
                     },
-                    shape = spec.shape ?: MaterialTheme.shapes.large,
-                    border = spec.border
+                    shape = spec.shape,
+                    border = spec.border,
+                    elevation = spec.elevation,
+                    containerColor = spec.containerColor,
+                    contentColor = spec.contentColor,
+                    pressedOverlayColor = spec.pressedOverlayColor
                 )
             }
         }

@@ -555,6 +555,33 @@ private fun ProIncludedFeatureRow(text: String) {
     }
 }
 
+internal data class AiIncludedPurchaseState(
+    val showLink: Boolean,
+    val showPurchaseButtons: Boolean,
+    val monthlyEnabled: Boolean,
+    val annualEnabled: Boolean
+)
+
+/**
+ * Con una suscripción activa en Play pero sin vincular solo se ofrece «Vincular»:
+ * lanzar otro checkout devolvería ITEM_ALREADY_OWNED o una compra duplicada.
+ */
+internal fun aiIncludedPurchaseState(
+    monthlyPrice: String?,
+    annualPrice: String?,
+    isPlayActive: Boolean,
+    isLinked: Boolean
+): AiIncludedPurchaseState {
+    val playUnlinked = isPlayActive && !isLinked
+    val canBuy = !isLinked && !isPlayActive
+    return AiIncludedPurchaseState(
+        showLink = playUnlinked,
+        showPurchaseButtons = !playUnlinked,
+        monthlyEnabled = monthlyPrice != null && canBuy,
+        annualEnabled = annualPrice != null && canBuy
+    )
+}
+
 @Composable
 internal fun AiIncludedSection(
     monthlyPrice: String?,
@@ -566,6 +593,12 @@ internal fun AiIncludedSection(
     onLink: () -> Unit = {},
     onActivate: (basePlanId: String) -> Unit
 ) {
+    val purchaseState = aiIncludedPurchaseState(
+        monthlyPrice = monthlyPrice,
+        annualPrice = annualPrice,
+        isPlayActive = isPlayActive,
+        isLinked = isLinked
+    )
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
@@ -584,7 +617,7 @@ internal fun AiIncludedSection(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                isPlayActive -> {
+                purchaseState.showLink -> {
                     Text(
                         "Google Play tiene una suscripción activa, pero aún no está vinculada a tu cuenta FinAI.",
                         style = MaterialTheme.typography.bodySmall,
@@ -615,16 +648,18 @@ internal fun AiIncludedSection(
             warning?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-            OutlinedButton(
-                onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_MONTHLY) },
-                enabled = monthlyPrice != null && !isLinked,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("Activar mensual · ${monthlyPrice ?: "Consultando precio…"}") }
-            OutlinedButton(
-                onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_ANNUAL) },
-                enabled = annualPrice != null && !isLinked,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("Activar anual · ${annualPrice ?: "Consultando precio…"}") }
+            if (purchaseState.showPurchaseButtons) {
+                OutlinedButton(
+                    onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_MONTHLY) },
+                    enabled = purchaseState.monthlyEnabled,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Activar mensual · ${monthlyPrice ?: "Consultando precio…"}") }
+                OutlinedButton(
+                    onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_ANNUAL) },
+                    enabled = purchaseState.annualEnabled,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Activar anual · ${annualPrice ?: "Consultando precio…"}") }
+            }
         }
     }
 }

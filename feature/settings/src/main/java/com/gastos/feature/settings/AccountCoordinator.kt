@@ -75,6 +75,9 @@ class AccountCoordinator @Inject constructor(
                 }
         }
         scope.launch {
+            // No solo la transición true→false: una sesión persistida que arranca sin
+            // compra activa en Play también debe limpiarse.
+            cleanupOrphanManagedSession()
             var wasActive = billingManager.isAiSubscriptionActive.value
             billingManager.isAiSubscriptionActive.collect { active ->
                 if (wasActive && !active) {
@@ -131,9 +134,23 @@ class AccountCoordinator @Inject constructor(
         }
     }
 
+    /**
+     * Si queda un `session_token` persistido pero Play ya no conserva la suscripción,
+     * no se mantiene una sesión gestionada huérfana hasta que llegue un 403.
+     */
+    internal suspend fun cleanupOrphanManagedSession() {
+        val session = subscriptionRepository.sessionState.value
+        if (session.sessionToken != null && !billingManager.isAiSubscriptionActive.value) {
+            subscriptionRepository.signOutLocal()
+            aiService.setManagedAiEnabled(false)
+        }
+    }
+
     /** Reintento con backoff; un fallo transitorio no desactiva la IA ni borra la sesión. */
-    private suspend fun linkWithBackoff(purchase: com.gastos.domain.account.SubscriptionPurchase) {
-        val delays = longArrayOf(0L, 2_000L, 5_000L, 15_000L)
+    internal suspend fun linkWithBackoff(
+        purchase: com.gastos.domain.account.SubscriptionPurchase,
+        delays: LongArray = LINK_RETRY_DELAYS
+    ) {
         for ((index, wait) in delays.withIndex()) {
             if (wait > 0) delay(wait)
             when (val result = subscriptionRepository.verifyAiSubscription(purchase)) {
@@ -143,9 +160,17 @@ class AccountCoordinator @Inject constructor(
                 }
                 is ApiResult.Failure -> {
                     if (result.code == "SIN_CUENTA") return
-                    if (index == delays.lastIndex) return
+                    if (index == delays.lastIndex) {
+                        // Sin vínculo tras agotar reintentos: no mantener la IA gestionada activa.
+                        aiService.setManagedAiEnabled(false)
+                        return
+                    }
                 }
             }
         }
+    }
+
+    private companion object {
+        val LINK_RETRY_DELAYS = longArrayOf(0L, 2_000L, 5_000L, 15_000L)
     }
 }

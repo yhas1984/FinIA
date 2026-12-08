@@ -191,8 +191,32 @@ class AIServiceManagedTest {
     }
 
     @Test
+    fun `managed subscription keeps six turns of history without pro`() = runBlocking {
+        val session = FakeSession()
+        val responses: MutableList<ApiResult<AiProxyResponse>> = MutableList(6) { index ->
+            ApiResult.Success(
+                AiProxyResponse("""{"action":"chat","response":"respuesta-$index"}""", null, QuotaSnapshot())
+            )
+        }
+        val api = FakeApi(responses)
+        val (ai, _) = service(api, session)
+
+        repeat(6) { index ->
+            assertTrue(ai.processCommand("turno-$index").success)
+        }
+
+        // Antes del sexto envío hay 5 turnos (10 mensajes) + el actual; el recorte de 3
+        // del modo gratuito ya no los elimina cuando hay sesión gestionada.
+        val sixthRequest = api.requests[5]
+        assertEquals(11, sixthRequest.mensajes.size)
+        assertEquals("turno-0", sixthRequest.mensajes.first().texto)
+        assertEquals(listOf("user", "model"), sixthRequest.mensajes.take(2).map { it.rol })
+    }
+
+    @Test
     fun `managed session makes the service configured without a personal key`() = runBlocking {
         val (ai, _) = service(FakeApi(mutableListOf()), FakeSession())
         assertTrue(ai.isConfigured())
     }
+
 }

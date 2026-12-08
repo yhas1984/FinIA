@@ -1,6 +1,7 @@
 package com.gastos
 
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateValueAsState
 import androidx.compose.animation.core.spring
@@ -33,10 +34,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.onFocusChanged
@@ -142,7 +150,8 @@ internal fun MovableFloatingActionButton(
     shape: Shape = MaterialTheme.shapes.large,
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
-    elevation: Dp = 6.dp,
+    pressedOverlayColor: Color = Color.Black.copy(alpha = 0.10f),
+    elevation: Dp = 4.dp,
     border: BorderStroke? = null
 ) {
     val density = LocalDensity.current
@@ -169,7 +178,25 @@ internal fun MovableFloatingActionButton(
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     }
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val resolvedElevation = if (isDark) 0.dp else elevation
+    val buttonShape = shape
+    val focusInnerColor = MaterialTheme.colorScheme.primary
+    val focusOuterColor = MaterialTheme.colorScheme.surface
+    val resolvedElevation = when {
+        isDark -> 0.dp
+        isDragging -> 10.dp
+        isPressed -> 2.dp
+        else -> elevation
+    }
+    val animatedElevation by animateDpAsState(
+        targetValue = resolvedElevation,
+        animationSpec = if (animationsEnabled) tween(durationMillis = 120) else snap(),
+        label = "floatingButtonElevation"
+    )
+    val guideAlpha by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = if (animationsEnabled) tween(durationMillis = 120) else snap(),
+        label = "floatingButtonGuide"
+    )
 
     val bounds = remember(
         containerSize,
@@ -225,7 +252,11 @@ internal fun MovableFloatingActionButton(
     val animatedOffset by animateValueAsState(
         targetValue = targetOffset,
         typeConverter = Offset.VectorConverter,
-        animationSpec = if (isDragging || !isSettling) snap() else spring(dampingRatio = 0.72f),
+        animationSpec = if (isDragging || !isSettling || !animationsEnabled) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.72f)
+        },
         label = "floatingButtonPosition"
     )
     val buttonAlpha by animateFloatAsState(
@@ -289,7 +320,7 @@ internal fun MovableFloatingActionButton(
                         end = if (previewEdge == FloatingButtonEdge.RIGHT) 10.dp else 0.dp
                     )
                     .background(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.70f * guideAlpha),
                         RoundedCornerShape(99.dp)
                     )
             )
@@ -299,23 +330,50 @@ internal fun MovableFloatingActionButton(
             modifier = Modifier
                 .size(56.dp)
                 .onSizeChanged { buttonSize = it }
-                // Una sola sombra: nunca graphicsLayer/Surface/tonal a la vez.
-                .shadow(if (isDragging) 12.dp else resolvedElevation, shape, clip = false)
+                // Una sola sombra, en graphicsLayer para que escale con el disco.
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     alpha = buttonAlpha
+                    shadowElevation = animatedElevation.toPx()
+                    this.shape = buttonShape
+                    clip = false
                 }
                 .offset {
                     IntOffset(animatedOffset.x.roundToInt(), animatedOffset.y.roundToInt())
                 }
+                .drawBehind {
+                    if (!hasFocus) return@drawBehind
+                    val gap = 2.dp.toPx()
+                    val ring = 2.dp.toPx()
+                    // Aro interior primary + halo exterior surface, separados del FAB por 2 dp.
+                    val innerOutline = buttonShape.createOutline(
+                        Size(size.width + gap * 2f, size.height + gap * 2f),
+                        layoutDirection,
+                        this
+                    )
+                    translate(-gap, -gap) {
+                        drawOutlinePath(innerOutline, focusInnerColor, ring)
+                    }
+                    val outerOutline = buttonShape.createOutline(
+                        Size(
+                            size.width + (gap + ring) * 2f,
+                            size.height + (gap + ring) * 2f
+                        ),
+                        layoutDirection,
+                        this
+                    )
+                    translate(-(gap + ring), -(gap + ring)) {
+                        drawOutlinePath(outerOutline, focusOuterColor, ring)
+                    }
+                }
                 .border(
-                    border = when {
-                        hasFocus -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                        border != null -> border
-                        else -> BorderStroke(0.dp, Color.Transparent)
+                    border = if (hasFocus) {
+                        BorderStroke(0.dp, Color.Transparent)
+                    } else {
+                        border ?: BorderStroke(0.dp, Color.Transparent)
                     },
-                    shape = shape
+                    shape = buttonShape
                 )
                 .semantics(mergeDescendants = true) {
                     this.contentDescription = contentDescription
@@ -407,11 +465,22 @@ internal fun MovableFloatingActionButton(
                     Box(
                         Modifier
                             .matchParentSize()
-                            .background(if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f))
+                            .clip(shape)
+                            .background(pressedOverlayColor)
                     )
                 }
                 Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
             }
         }
     }
+}
+
+private fun Outline.toPath(): Path = when (this) {
+    is Outline.Generic -> path
+    is Outline.Rounded -> Path().apply { addRoundRect(roundRect) }
+    is Outline.Rectangle -> Path().apply { addRect(rect) }
+}
+
+private fun DrawScope.drawOutlinePath(outline: Outline, color: Color, strokeWidth: Float) {
+    drawPath(outline.toPath(), color = color, style = Stroke(strokeWidth))
 }

@@ -230,7 +230,8 @@ class SettingsRepository @Inject constructor(
 
     /**
      * Borrado local solicitado al eliminar cuenta: clave BYOK, instrucciones, consentimiento
-     * de IA, perfil/fiscalidad y lista de espera. No toca ajustes de apariencia ni moneda.
+     * de IA, perfil/fiscalidad, lista de espera, moneda, país, tema, recordatorios, onboarding
+     * y posición del FAB. No toca datos del sistema ni archivos externos al sandbox.
      */
     suspend fun clearSensitiveUserData() {
         secureStorage.remove(SecureStorage.KEY_GEMINI_API_KEY)
@@ -244,6 +245,13 @@ class SettingsRepository @Inject constructor(
             preferences.remove(Keys.PRO_WAITLIST_EMAIL)
             preferences.remove(Keys.PLAY_COUNTRY)
             preferences.remove(Keys.DEFAULT_COUNTRY_CHOSEN)
+            preferences.remove(Keys.DEFAULT_COUNTRY)
+            preferences.remove(Keys.DEFAULT_CURRENCY)
+            preferences.remove(Keys.DARK_MODE)
+            preferences.remove(Keys.REMINDERS_ENABLED)
+            preferences.remove(Keys.REMINDERS_PER_DAY)
+            preferences.remove(Keys.ONBOARDING_SEEN)
+            preferences.remove(Keys.FLOATING_BUTTON_POSITIONS)
         }
     }
 

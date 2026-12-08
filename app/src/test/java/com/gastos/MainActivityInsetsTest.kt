@@ -7,9 +7,10 @@ import java.io.File
 class MainActivityInsetsTest {
 
     @Test
-    fun `main snackbar clears the system navigation bar`() {
+    fun `main snackbar clears the system navigation bar and both floating buttons`() {
         val source = File("src/main/java/com/gastos/MainActivity.kt").readText()
-        assertTrue(source.contains("SnackbarHost(snackbarHostState, modifier = Modifier.navigationBarsPadding())"))
+        assertTrue(source.contains("SnackbarHost("))
+        assertTrue(source.contains("navigationBarsPadding().padding(bottom = 80.dp)"))
     }
 
     @Test

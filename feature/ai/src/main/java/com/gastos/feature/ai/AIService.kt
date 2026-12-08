@@ -163,7 +163,7 @@ class AIService @Inject constructor(
     suspend fun replaceChatHistory(messages: List<ChatMessageRecord>) {
         chatMutex.withLock {
             chatHistory.clear()
-            buildChatContents(messages, maxHistoryTurns).forEach(chatHistory::add)
+            buildChatContents(messages, effectiveHistoryTurns()).forEach(chatHistory::add)
         }
     }
 
@@ -176,8 +176,16 @@ class AIService @Inject constructor(
         }
     }
 
+    /**
+     * La IA gestionada conserva 6 turnos aunque el usuario no tenga Pro: su contrato con
+     * `/v2` permite 12 mensajes y no debe heredar el recorte de 3 del modo gratuito BYOK.
+     */
+    private fun effectiveHistoryTurns(): Int =
+        if (hasManagedSession()) maxOf(maxHistoryTurns, MANAGED_MAX_HISTORY_TURNS) else maxHistoryTurns
+
     private fun trimHistory() {
-        while (chatHistory.size > maxHistoryTurns * 2) {
+        val limit = effectiveHistoryTurns() * 2
+        while (chatHistory.size > limit) {
             chatHistory.removeAt(0)
         }
     }
@@ -191,10 +199,12 @@ class AIService @Inject constructor(
 
     private fun byokConfigured(): Boolean = currentApiKey.isNotBlank()
 
-    private fun managedAvailable(): Boolean {
+    private fun hasManagedSession(): Boolean {
         val session = aiSessionProvider.state.value
-        return managedAiPreferred && session.sessionToken != null && session.managedAiEnabled
+        return session.sessionToken != null && session.managedAiEnabled
     }
+
+    private fun managedAvailable(): Boolean = managedAiPreferred && hasManagedSession()
 
     suspend fun validateApiKey(apiKey: String): GeminiKeyValidation = withContext(Dispatchers.IO) {
         if (!GeminiConsentGate.allows(aiConsentProvider)) {
@@ -1273,6 +1283,7 @@ class AIService @Inject constructor(
         private val OCR_SYSTEM_PROMPT_EN = OCR_SYSTEM_PROMPT_ES
         const val FREE_MAX_HISTORY_TURNS = 3
         const val PREMIUM_MAX_HISTORY_TURNS = 10
+        const val MANAGED_MAX_HISTORY_TURNS = 6
         private val NOMINA_KEYWORDS = listOf(
             "nómina", "nomina", "salario", "sueldo", "devengado", "líquido a percibir", "liquido a percibir",
             "percepciones", "deducciones", "base de cotización", "cotización", "total devengado", "total a percibir", "seguridad social"

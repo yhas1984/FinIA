@@ -78,6 +78,7 @@ class BillingManager internal constructor(
         private const val KEY_AI_ACK_NEXT_AT = "ai_ack_next_at"
         private const val AUTO_REFRESH_DEBOUNCE_MS = 5_000L
         private const val STALE_VERIFICATION_MS = 24L * 60L * 60L * 1000L
+        private const val QUERY_PURCHASES_TIMEOUT_MS = 10_000L
         const val PREMIUM_SKU = BillingCatalog.PREMIUM_PRODUCT_ID
         const val AI_SUBSCRIPTION_SKU = BillingCatalog.AI_SUBSCRIPTION_PRODUCT_ID
 
@@ -382,6 +383,29 @@ class BillingManager internal constructor(
         }
     }
 
+    /**
+     * Consulta Play y espera la respuesta para que «Vincular» no compita con el refresco
+     * automático: con Play cargando, `retryLink` leía una compra todavía nula.
+     */
+    suspend fun refreshAndAwaitPurchase(timeoutMillis: Long = 10_000L): SubscriptionPurchase? {
+        val client = awaitBillingClient() ?: return _aiSubscriptionPurchase.value
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+        val response = withTimeoutOrNull(timeoutMillis) {
+            suspendCancellableCoroutine<Pair<BillingResult, List<Purchase>>> { continuation ->
+                client.queryPurchasesAsync(params) { result, purchases ->
+                    if (continuation.isActive) continuation.resume(result to purchases)
+                }
+                continuation.invokeOnCancellation { }
+            }
+        }
+        if (response != null && response.first.responseCode == BillingClient.BillingResponseCode.OK) {
+            handleSubscriptionPurchases(response.second)
+        }
+        return _aiSubscriptionPurchase.value
+    }
+
     /** Consulta las suscripciones activas; el vínculo con la cuenta lo hace `/v2`. */
     private fun querySubscriptionPurchases() {
         val client = billingClient ?: return
@@ -392,22 +416,26 @@ class BillingManager internal constructor(
                 SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
                 return@queryPurchasesAsync
             }
-            val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
-            val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-            val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
-            when {
-                purchased != null -> handleAiSubscription(purchased)
-                pending != null -> {
-                    // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
-                    setPendingPurchase(true)
-                    _aiSubscriptionPurchase.value = null
-                    setAiSubscriptionActive(false)
-                }
-                else -> {
-                    _aiSubscriptionPurchase.value = null
-                    setAiSubscriptionActive(false)
-                    clearAiAckRetryState()
-                }
+            handleSubscriptionPurchases(purchasesList)
+        }
+    }
+
+    private fun handleSubscriptionPurchases(purchasesList: List<Purchase>) {
+        val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
+        val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+        val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
+        when {
+            purchased != null -> handleAiSubscription(purchased)
+            pending != null -> {
+                // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
+                setPendingPurchase(true)
+                _aiSubscriptionPurchase.value = null
+                setAiSubscriptionActive(false)
+            }
+            else -> {
+                _aiSubscriptionPurchase.value = null
+                setAiSubscriptionActive(false)
+                clearAiAckRetryState()
             }
         }
     }

@@ -330,11 +330,25 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideMigrationBackupCleaner(
+        @ApplicationContext context: Context
+    ): com.gastos.local.database.MigrationBackupCleaner =
+        com.gastos.local.database.MigrationBackupCleaner(
+            com.gastos.local.database.PreMigrationDatabaseBackup.backupRoot(context)
+        )
+
+    @Provides
+    @Singleton
     fun provideLocalDataCleaner(
         database: AppDatabase,
-        settingsRepository: com.gastos.feature.settings.SettingsRepository
+        settingsRepository: com.gastos.feature.settings.SettingsRepository,
+        migrationBackupCleaner: com.gastos.local.database.MigrationBackupCleaner
     ): com.gastos.repository.LocalDataCleaner =
-        AppLocalDataCleaner(database, settingsRepository)
+        AppLocalDataCleaner(
+            clearDatabase = { database.clearAllTables() },
+            clearSettings = { settingsRepository.clearSensitiveUserData() },
+            clearMigrationBackups = { migrationBackupCleaner.clear() }
+        )
 
     @Provides
     @Singleton
