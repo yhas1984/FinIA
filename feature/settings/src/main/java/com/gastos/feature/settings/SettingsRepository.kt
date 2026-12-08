@@ -105,6 +105,7 @@ class SettingsRepository @Inject constructor(
         val USER_PROFILE_MODE = stringPreferencesKey("user_profile_mode")
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         val ASSISTANT_FAB_ONBOARDING_SEEN = booleanPreferencesKey("assistant_fab_onboarding_seen")
+        val ASSISTANT_FAB_ONBOARDING_MIGRATED = booleanPreferencesKey("assistant_fab_onboarding_migrated")
         val FIRST_EXPENSE_SAVED_SHOWN = booleanPreferencesKey("first_expense_saved_shown")
         val FIRST_INCOME_SAVED_SHOWN = booleanPreferencesKey("first_income_saved_shown")
         val PENDING_PAYWALL = booleanPreferencesKey("pending_paywall")
@@ -256,6 +257,7 @@ class SettingsRepository @Inject constructor(
             preferences.remove(Keys.REMINDERS_PER_DAY)
             preferences.remove(Keys.ONBOARDING_SEEN)
             preferences.remove(Keys.ASSISTANT_FAB_ONBOARDING_SEEN)
+            preferences.remove(Keys.ASSISTANT_FAB_ONBOARDING_MIGRATED)
             preferences.remove(Keys.FLOATING_BUTTON_POSITIONS)
         }
     }
@@ -331,6 +333,20 @@ class SettingsRepository @Inject constructor(
     suspend fun markAssistantFabOnboardingSeen() {
         context.dataStore.edit { preferences ->
             preferences[Keys.ASSISTANT_FAB_ONBOARDING_SEEN] = true
+        }
+    }
+
+    /**
+     * Instalaciones existentes (ya onboarded) no reciben el aviso nuevo: si el FAB se movió,
+     * la burbuja fija no apuntaría a él. Las instalaciones nuevas sí lo ven una vez.
+     */
+    suspend fun migrateAssistantFabOnboarding() {
+        context.dataStore.edit { preferences ->
+            if (preferences[Keys.ASSISTANT_FAB_ONBOARDING_MIGRATED] == true) return@edit
+            if (preferences[Keys.ONBOARDING_SEEN] == true) {
+                preferences[Keys.ASSISTANT_FAB_ONBOARDING_SEEN] = true
+            }
+            preferences[Keys.ASSISTANT_FAB_ONBOARDING_MIGRATED] = true
         }
     }
 

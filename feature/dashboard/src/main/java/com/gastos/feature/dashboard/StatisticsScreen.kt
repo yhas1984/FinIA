@@ -1,6 +1,7 @@
 package com.gastos.feature.dashboard
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ fun StatisticsScreen(
     val fmt: (Double) -> String = { amount -> formatMoney(amount, defaultCurrency, locale) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = { EssentialHeader(stringResource(R.string.analytics)) }
     ) { padding ->
         LazyColumn(

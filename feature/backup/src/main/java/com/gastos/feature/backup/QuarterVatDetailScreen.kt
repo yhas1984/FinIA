@@ -46,7 +46,8 @@ fun QuarterVatDetailScreen(
     onReviewExpenses: () -> Unit,
     onRegisterExpense: () -> Unit,
     onOpenRegionalSettings: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets
 ) {
     val locale = LocalLocale.current.platformLocale
     var showOverflow by remember { mutableStateOf(false) }
@@ -57,6 +58,7 @@ fun QuarterVatDetailScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = contentWindowInsets,
         topBar = {
             EssentialHeader(headerTitle, onNavigateBack) {
                 Box {

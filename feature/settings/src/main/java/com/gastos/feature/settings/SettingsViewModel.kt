@@ -78,6 +78,7 @@ class SettingsViewModel @Inject constructor(
                 isAiIncludedEnabled = aiIncludedFeatureFlag.isEnabled
             )
         }
+        viewModelScope.launch { settingsRepository.migrateAssistantFabOnboarding() }
         loadSettings()
         observeBilling()
         observeSubscriptionCatalog()

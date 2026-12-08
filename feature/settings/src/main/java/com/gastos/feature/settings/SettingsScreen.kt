@@ -56,6 +56,7 @@ fun SettingsScreen(
     onNavigateToWelcome: () -> Unit = {},
     onReformActivated: () -> Unit = {},
     showBack: Boolean = true,
+    embeddedInShell: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -102,6 +103,11 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = if (embeddedInShell) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         topBar = { EssentialHeader(stringResource(when (page) {
             SettingsPage.OVERVIEW -> com.gastos.common.R.string.essential_settings
             SettingsPage.GEMINI -> com.gastos.common.R.string.essential_gemini

@@ -149,10 +149,14 @@ class AccountCoordinator @Inject constructor(
      */
     internal suspend fun cleanupOrphanManagedSession() {
         subscriptionLinkMutex.withLock {
-            val tokenAtStart = subscriptionRepository.sessionState.value.sessionToken ?: return
+            val session = subscriptionRepository.sessionState.value
+            val tokenAtStart = session.sessionToken ?: return
+            val wasManagedActive = session.managedAiEnabled
             val query = billingManager.refreshAndAwaitSubscriptionQuery()
             if (!query.completed || query.pending) return
-            if (query.purchase != null || billingManager.isAiSubscriptionActive.value) return
+            // Una lista vacía de Play puede ser otra cuenta: no destruir una sesión que ya
+            // estaba activa; el backend/verify decidirá y la UI ofrecerá vincular.
+            if (query.purchase != null || billingManager.isAiSubscriptionActive.value || wasManagedActive) return
             // Relee justo antes de borrar: si un vínculo guardó otro token, no lo pisamos.
             if (subscriptionRepository.sessionState.value.sessionToken != tokenAtStart) return
             subscriptionRepository.signOutLocal()

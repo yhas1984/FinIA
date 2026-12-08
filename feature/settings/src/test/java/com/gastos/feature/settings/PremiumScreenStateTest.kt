@@ -7,17 +7,40 @@ import org.junit.Test
 class PremiumScreenStateTest {
 
     @Test
-    fun `a token without managed mode is not linked`() {
-        assertFalse(aiSubscriptionLinked(sessionToken = "session-1", managedAiEnabled = false))
-        assertFalse(aiSubscriptionLinked(sessionToken = null, managedAiEnabled = true))
-        assertTrue(aiSubscriptionLinked(sessionToken = "session-1", managedAiEnabled = true))
+    fun `an active linked subscription stays linked when quota disables managed mode`() {
+        val session = com.gastos.domain.account.AccountSessionState(
+            sessionToken = "session-1",
+            subscription = com.gastos.domain.account.SubscriptionInfo(
+                productId = "finai_ai_150",
+                basePlanId = "mensual",
+                estado = "ACTIVA"
+            ),
+            managedAiEnabled = false,
+            warning = "Has agotado tu cuota mensual"
+        )
+
+        assertTrue(aiSubscriptionLinked(session))
     }
 
     @Test
     fun `a session token without managed mode is not shown as linked`() {
-        assertTrue(aiSubscriptionLinked("session-token", managedAiEnabled = true))
-        assertFalse(aiSubscriptionLinked("session-token", managedAiEnabled = false))
-        assertFalse(aiSubscriptionLinked(null, managedAiEnabled = true))
+        assertTrue(
+            aiSubscriptionLinked(
+                com.gastos.domain.account.AccountSessionState(
+                    sessionToken = "session-token",
+                    managedAiEnabled = true
+                )
+            )
+        )
+        assertFalse(
+            aiSubscriptionLinked(
+                com.gastos.domain.account.AccountSessionState(
+                    sessionToken = "session-token",
+                    managedAiEnabled = false
+                )
+            )
+        )
+        assertFalse(aiSubscriptionLinked(com.gastos.domain.account.AccountSessionState()))
     }
 
     @Test

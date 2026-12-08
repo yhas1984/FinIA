@@ -82,6 +82,30 @@ fun InvoicesScreen(
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (!showHeader) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { showSearch = !showSearch },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Default.Search, contentDescription = "Buscar")
+                            }
+                            if (isAutonomo && uiState.isAutonomo) {
+                                IconButton(
+                                    onClick = { onExportForAdvisor(uiState.periodStart) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     MoneySummary(periodTitle, uiState.totalGastosConvertido, uiState.defaultCurrency, uiState.conversion, viewModel::refreshRates)
                 }

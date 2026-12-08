@@ -802,7 +802,8 @@ fun FinAIApp(
                     onOpenRegionalSettings = {
                         navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
                     },
-                    onRetry = { backupModel.refreshFiscalSummary() }
+                    onRetry = { backupModel.refreshFiscalSummary() },
+                    contentWindowInsets = if (reformEnabled) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets
                 )
             }
 
@@ -852,6 +853,7 @@ fun FinAIApp(
                 SettingsScreen(
                     onNavigateBack = { navController.popBackStack() }, viewModel = settingsModel,
                     showBack = !reformEnabled,
+                    embeddedInShell = reformEnabled,
                     onNavigateToAutomation = { navController.navigate(Routes.AUTOMATION) },
                     onNavigateToWallet = { navController.navigate(Routes.WALLET) { launchSingleTop = true } },
                     onNavigateToPremium = { navController.navigate(Routes.PREMIUM) },
@@ -869,6 +871,7 @@ fun FinAIApp(
                     onNavigateBack = { navController.popBackStack() },
                     viewModel = settingsModel,
                     page = section,
+                    embeddedInShell = reformEnabled,
                     onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
                     onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
                 )
