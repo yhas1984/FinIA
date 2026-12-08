@@ -34,6 +34,7 @@ fun IncomesScreen(
     onOpenMovement: ((MovementReference) -> Unit)? = null,
     onExportForAdvisor: (Long?) -> Unit = {},
     isAutonomo: Boolean = true,
+    showHeader: Boolean = true,
     viewModel: IncomesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -59,8 +60,9 @@ fun IncomesScreen(
     ).size
 
     Scaffold(
+        contentWindowInsets = if (showHeader) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
         topBar = {
-            EssentialHeader(stringResource(R.string.incomes_title)) {
+            if (showHeader) EssentialHeader(stringResource(R.string.incomes_title)) {
                 IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Search, contentDescription = "Buscar")
                 }
@@ -79,6 +81,30 @@ fun IncomesScreen(
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (!showHeader) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { showSearch = !showSearch },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Default.Search, contentDescription = "Buscar")
+                            }
+                            if (isAutonomo && uiState.isAutonomo) {
+                                IconButton(
+                                    onClick = { onExportForAdvisor(uiState.periodStart) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                                }
+                            }
+                        }
+                    }
+                }
                 item {
                     MoneySummary(periodTitle, uiState.totalIngresosConvertido, uiState.defaultCurrency, uiState.conversion, viewModel::refreshRates)
                 }

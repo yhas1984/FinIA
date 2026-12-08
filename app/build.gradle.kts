@@ -6,6 +6,25 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+// Firebase solo se activa si el proyecto trae su google-services.json. Sin el archivo, CI y
+// builds locales compilan igual y Firebase Auth degrada a "no disponible" en runtime.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+// Una release con cuentas no puede salir sin Firebase configurado: la app prometería registro,
+// Pro y borrado in-app que no funcionarían. Debug/CI siguen compilando sin el archivo.
+val releaseRequested = gradle.startParameter.taskNames.any { name ->
+    name == "bundleRelease" || name == "assembleRelease" ||
+        name.endsWith(":bundleRelease") || name.endsWith(":assembleRelease")
+}
+if (releaseRequested && !file("google-services.json").exists()) {
+    throw GradleException(
+        "Release con cuentas exige app/google-services.json (Firebase finai-501616). " +
+            "No se commitea el archivo; cópialo solo en la máquina/CI de release."
+    )
+}
+
 android {
     sourceSets.getByName("androidTest").assets.srcDir("../core/data/schemas")
     namespace = "com.gastos"

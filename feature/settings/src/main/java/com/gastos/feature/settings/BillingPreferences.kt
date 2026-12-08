@@ -158,3 +158,17 @@ internal fun migrateLegacyBillingPreferences(
     if (pending.isNotEmpty() && !target.putAll(pending)) return false
     return legacy.clear()
 }
+
+/** Borra el almacén cifrado y el archivo heredado en claro; intenta ambos aunque uno falle. */
+internal fun clearBillingState(prefs: BillingPreferences, legacy: BillingPreferences): Boolean {
+    val encryptedCleared = prefs.clear()
+    val legacyCleared = legacy.clear()
+    return encryptedCleared && legacyCleared
+}
+
+/** Borra el archivo cifrado si el Keystore cayó y la sesión vive solo en memoria. */
+internal fun deleteEncryptedBillingPreferences(context: android.content.Context): Boolean {
+    val file = java.io.File(context.dataDir, "shared_prefs/$ENCRYPTED_BILLING_PREFS.xml")
+    if (!file.exists()) return true
+    return runCatching { context.deleteSharedPreferences(ENCRYPTED_BILLING_PREFS) }.getOrDefault(false)
+}

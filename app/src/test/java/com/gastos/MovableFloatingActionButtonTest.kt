@@ -1,6 +1,7 @@
 package com.gastos
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntSize
 import com.gastos.repository.FloatingButtonEdge
 import com.gastos.repository.FloatingButtonPosition
@@ -9,6 +10,28 @@ import org.junit.Test
 
 class MovableFloatingActionButtonTest {
     private val bounds = FloatingButtonBounds(left = 16f, right = 300f, top = 80f, bottom = 600f)
+
+    @Test
+    fun `dark focus halo uses onPrimaryContainer`() {
+        val surface = Color(0xFF10131A)
+        val onPrimaryContainer = Color(0xFFEADDFF)
+
+        assertEquals(
+            onPrimaryContainer,
+            focusHaloColor(isDark = true, surface = surface, onPrimaryContainer = onPrimaryContainer)
+        )
+    }
+
+    @Test
+    fun `light focus halo keeps surface`() {
+        val surface = Color(0xFFFFFFFF)
+        val onPrimaryContainer = Color(0xFFEADDFF)
+
+        assertEquals(
+            surface,
+            focusHaloColor(isDark = false, surface = surface, onPrimaryContainer = onPrimaryContainer)
+        )
+    }
 
     @Test
     fun `positionToOffset respects edge and vertical fraction`() {

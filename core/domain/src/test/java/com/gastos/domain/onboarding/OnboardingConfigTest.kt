@@ -30,12 +30,12 @@ class OnboardingConfigTest {
     }
 
     @Test
-    fun `free use never requires account and phase A premium gate is inactive`() {
+    fun `free use never requires account and phase B premium gate is active`() {
         assertFalse(OnboardingConfig.ACCOUNT_REQUIRED_FOR_FREE_USE)
-        assertTrue(OnboardingConfig.STATIC_PRO_FLOW)
+        assertFalse(OnboardingConfig.STATIC_PRO_FLOW)
         assertTrue(OnboardingConfig.ACCOUNT_REQUIRED_FOR_PREMIUM)
-        assertFalse(OnboardingConfig.PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE)
-        assertFalse(OnboardingConfig.requiresAccountForPremium())
+        assertTrue(OnboardingConfig.PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE)
+        assertTrue(OnboardingConfig.requiresAccountForPremium())
         assertTrue(OnboardingConfig.MOVEMENTS_LOCAL_ONLY)
         assertTrue(OnboardingConfig.DELETE_ACCOUNT_INCLUDES_LOCAL_DATA_OPTION)
         assertFalse(OnboardingConfig.DELETE_LOCAL_DATA_CHECKED_BY_DEFAULT)
@@ -44,14 +44,22 @@ class OnboardingConfigTest {
     }
 
     @Test
-    fun `phase A premium steps do not ask for an account`() {
+    fun `phase B premium steps ask for an account before buying or activating`() {
         assertEquals(
-            OnboardingConfig.PremiumStep.PURCHASE,
+            OnboardingConfig.PremiumStep.REGISTER,
             OnboardingConfig.premiumNextStep(hasPremium = false, hasAccount = false)
         )
         assertEquals(
-            OnboardingConfig.PremiumStep.ACTIVATE,
+            OnboardingConfig.PremiumStep.REGISTER,
             OnboardingConfig.premiumNextStep(hasPremium = true, hasAccount = false)
+        )
+        assertEquals(
+            OnboardingConfig.PremiumStep.PURCHASE,
+            OnboardingConfig.premiumNextStep(hasPremium = false, hasAccount = true)
+        )
+        assertEquals(
+            OnboardingConfig.PremiumStep.ACTIVATE,
+            OnboardingConfig.premiumNextStep(hasPremium = true, hasAccount = true)
         )
     }
 

@@ -141,7 +141,7 @@ class FinancialMutationStore @Inject constructor(@ApplicationContext private val
         text
     }
     suspend fun enqueue(uuid: String) {
-        val preferences: android.content.SharedPreferences = context.getSharedPreferences("finai_sheets_sync", Context.MODE_PRIVATE)
+        val preferences: android.content.SharedPreferences = context.getSharedPreferences(UserLocalDataRegistry.SHEETS_SYNC_PREFERENCES, Context.MODE_PRIVATE)
         val intent: SyncIntent = SyncIntent("sync:$uuid", uuid, preferences.getString("last_account_key", null), preferences.getString("last_workbook", null))
         database.automationDao().putRecord(AutomationRecordEntity(intent.id, "SYNC", AutomationCodec.json.encodeToString(intent)))
     }

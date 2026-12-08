@@ -7,8 +7,8 @@ import org.junit.Test
 class AiIncludedFeatureFlagTest {
 
     @Test
-    fun `default feature flag is disabled in production`() {
-        assertFalse(DefaultAiIncludedFeatureFlag.isEnabled)
+    fun `default feature flag is enabled in phase B`() {
+        assertTrue(DefaultAiIncludedFeatureFlag.isEnabled)
     }
 
     @Test

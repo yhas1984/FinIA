@@ -11,10 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.gastos.common.design.EssentialHeader
+import com.gastos.common.design.LocalReformEnabled
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +92,10 @@ fun DashboardScreen(
     var showQuarterPicker by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    // Sin FAB en Inicio (v4.4): el asistente es una fila del contenido.
+    val reformEnabled = LocalReformEnabled.current
+    val fontScale = LocalDensity.current.fontScale
+    val showAssistantRow = !customizationOnly && !uiState.isEditMode &&
+        shouldShowAssistantRow(reformEnabled, fontScale)
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
@@ -143,7 +148,9 @@ fun DashboardScreen(
                     IconButton(onClick = { showAccountInfo = true }) {
                         Icon(Icons.Default.AccountCircle, stringResource(R.string.account_entry))
                     }
-                    IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    if (!reformEnabled) {
+                        IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    }
                 }
             } }
     ) { innerPadding ->
@@ -154,6 +161,7 @@ fun DashboardScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
                 .testTag("dashboard_list"),
+            contentPadding = PaddingValues(bottom = if (reformEnabled) 88.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
@@ -249,7 +257,15 @@ fun DashboardScreen(
                         viewModel.onDragEnd()
                     },
                     onLongPressEdit = { viewModel.setEditMode(true) },
-                    modifier = Modifier.animateItem()
+                    modifier = Modifier
+                        .animateItem()
+                        .then(
+                            if (reformEnabled && index == visibleWidgets.lastIndex) {
+                                Modifier.padding(end = 64.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     DashboardWidgetContent(
                         widgetId = widgetId,
@@ -290,20 +306,29 @@ fun DashboardScreen(
                 }
             }
 
-            if (!customizationOnly && !uiState.isEditMode) {
+            if (showAssistantRow) {
                 item(key = "assistant_row") {
-                    AssistantRow(onClick = onNavigateToChat)
+                    AssistantRow(
+                        onClick = onNavigateToChat,
+                        largeFont = fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE,
+                        legacyEndInset = !reformEnabled
+                    )
                 }
             }
 
             if (!customizationOnly && !isPro && !uiState.isEditMode) {
                 item(key = "pro_card") {
-                    HomeProCard(onOpenPro = onOpenPro)
+                    HomeProCard(
+                        onOpenPro = onOpenPro,
+                        modifier = Modifier.padding(end = if (reformEnabled) 64.dp else 0.dp)
+                    )
                 }
             }
 
-            item {
-                Spacer(modifier = Modifier.height(24.dp))
+            if (!reformEnabled) {
+                item {
+                    Spacer(modifier = Modifier.height(88.dp))
+                }
             }
         }
     }
@@ -459,40 +484,65 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
     }
 }
 
-/** Fila secundaria del asistente IA (v4.4), sin FAB flotante. */
+/** La fila se conserva en Legacy y, en 2.0, solo desde 1,3× para baja visión. */
+internal const val ASSISTANT_ROW_LARGE_FONT_SCALE = 1.3f
+
+internal fun shouldShowAssistantRow(reformEnabled: Boolean, fontScale: Float): Boolean =
+    !reformEnabled || fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE
+
+/** Fila secundaria del asistente IA, con etiqueta persistente desde 1,3×. */
 @Composable
-private fun AssistantRow(onClick: () -> Unit) {
-    val assistantDescription = stringResource(R.string.assistant_row_description)
+private fun AssistantRow(
+    onClick: () -> Unit,
+    largeFont: Boolean,
+    legacyEndInset: Boolean
+) {
+    val iconSize = if (largeFont) 48.dp else 24.dp
+    val horizontalPadding = if (largeFont) 12.dp else 16.dp
+    val gap = if (largeFont) 8.dp else 12.dp
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().semantics {
-            contentDescription = assistantDescription
-        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = if (legacyEndInset) 80.dp else 64.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            containerColor = MaterialTheme.colorScheme.primaryContainer
         )
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (largeFont) 80.dp else 56.dp)
+                .padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
-            Icon(Icons.Default.SmartToy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(
+                Icons.Rounded.AutoAwesome,
+                contentDescription = stringResource(R.string.assistant_row_description),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(iconSize)
+            )
             Text(
                 stringResource(R.string.assistant_row_label),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f)
             )
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
         }
     }
 }
 
 /** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
 @Composable
-private fun HomeProCard(onOpenPro: () -> Unit) {
+private fun HomeProCard(onOpenPro: () -> Unit, modifier: Modifier = Modifier) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
         )

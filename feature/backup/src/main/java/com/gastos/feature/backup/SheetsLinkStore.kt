@@ -97,7 +97,7 @@ class SheetsLinkStore @Inject constructor(
     }
 
     companion object {
-        const val PREFERENCES_NAME = "finai_sheets_sync"
+        const val PREFERENCES_NAME = com.gastos.storage.UserLocalDataRegistry.SHEETS_SYNC_PREFERENCES
         private const val ACCOUNT_SPREADSHEET_ID_PREFIX = "spreadsheet_id_account_"
         private const val LEGACY_SPREADSHEET_ID_KEY = "spreadsheet_id"
 

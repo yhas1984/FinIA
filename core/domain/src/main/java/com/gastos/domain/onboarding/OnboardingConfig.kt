@@ -15,17 +15,13 @@ object OnboardingConfig {
     const val ACCOUNT_REQUIRED_FOR_PREMIUM: Boolean = true
 
     /**
-     * Interruptor de aplicación del gate de Premium. Se pondrá a `true` en Fase B, cuando
-     * Google y correo/contraseña funcionen. Mientras sea `false`, comprar/activar Pro no pide
-     * cuenta y nadie se queda atrapado en una pantalla de registro que aún no existe.
+     * Interruptor de aplicación del gate de Premium. Fase B: activo, comprar/activar/restaurar
+     * Pro exige cuenta para poder guardar y restaurar la compra en otro móvil.
      */
-    const val PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE: Boolean = false
+    const val PREMIUM_ACCOUNT_ENFORCEMENT_ACTIVE: Boolean = true
 
-    /**
-     * Fase A: la UI del flujo Pro es estática. Mientras sea `true` no existe ningún camino
-     * que lance Play Billing (compra o restauración real); solo se muestran estados.
-     */
-    const val STATIC_PRO_FLOW: Boolean = true
+    /** Fase B: el flujo Pro ya ejecuta Play Billing real (INAPP y SUBS). */
+    const val STATIC_PRO_FLOW: Boolean = false
 
     /** Los movimientos económicos viven solo en Room; la cuenta guardará perfil y compra. */
     const val MOVEMENTS_LOCAL_ONLY: Boolean = true

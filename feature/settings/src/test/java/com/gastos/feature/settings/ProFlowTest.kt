@@ -9,11 +9,16 @@ import org.junit.Test
 class ProFlowTest {
 
     @Test
-    fun `phase A account gate is inactive and pro actions keep working`() {
-        assertFalse(proAccountGateActive())
+    fun `phase B account gate is active for pro actions`() {
+        assertTrue(proAccountGateActive())
         ProFlowAction.entries.forEach { action ->
-            assertNull(proAccountModeFor(action))
+            val mode = proAccountModeFor(action)
+            assertTrue(mode != null)
         }
+        assertEquals(ProAccountMode.LOGIN, proAccountModeFor(ProFlowAction.RESTORE))
+        assertEquals(ProAccountMode.LINK, proAccountModeFor(ProFlowAction.LINK))
+        assertEquals(ProAccountMode.REGISTER, proAccountModeFor(ProFlowAction.PURCHASE))
+        assertEquals(ProAccountMode.REGISTER, proAccountModeFor(ProFlowAction.SUBSCRIBE))
     }
 
     @Test
@@ -146,7 +151,11 @@ class ProFlowTest {
         val copy = deleteAccountCopy()
         assertTrue(copy.accountScope.contains("perfil", ignoreCase = true))
         assertTrue(copy.purchaseScope.contains("se conserva", ignoreCase = true))
+        assertTrue(copy.purchaseScope.contains("finai_premium"))
+        assertTrue(copy.subscriptionWarning.contains("NO cancela"))
+        assertTrue(copy.subscriptionWarning.contains("finai_ai_150"))
         assertTrue(copy.localDataScope.contains("solo si marcas", ignoreCase = true))
+        assertTrue(GOOGLE_PLAY_SUBSCRIPTIONS_URL.contains("package=com.gastos.ingresos"))
         assertEquals("Borrar también los datos de este móvil", copy.checkboxLabel)
     }
 }

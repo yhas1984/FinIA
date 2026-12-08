@@ -17,7 +17,7 @@ const val PRO_WAITLIST_DIALOG_HELP =
     "Déjanos un correo para la Fase B. Se guarda solo en este móvil; no se envía a ningún servidor."
 const val PRO_WAITLIST_SAVED = "Guardado en este móvil hasta la Fase B."
 
-enum class ProFlowAction { PURCHASE, RESTORE, LINK }
+enum class ProFlowAction { PURCHASE, RESTORE, LINK, SUBSCRIBE }
 
 enum class ProPurchaseState {
     PENDING,
@@ -49,6 +49,7 @@ data class DeleteAccountCopy(
     val title: String,
     val accountScope: String,
     val purchaseScope: String,
+    val subscriptionWarning: String,
     val localDataScope: String,
     val confirmLabel: String,
     val checkboxLabel: String
@@ -79,15 +80,17 @@ fun proAccountCopy(
         title = when (action) {
             ProFlowAction.RESTORE -> "Entra para restaurar Pro"
             ProFlowAction.LINK -> "Vincula tu cuenta para no perder Pro"
+            ProFlowAction.SUBSCRIBE -> "Entra para activar IA Gestionada"
             ProFlowAction.PURCHASE -> "Entra para guardar Pro"
         },
         subtitle = "Tu perfil y tu compra Pro, disponibles en otro móvil. Tus movimientos siguen aquí.",
         cta = when (action) {
             ProFlowAction.RESTORE -> "Entrar y restaurar"
             ProFlowAction.LINK -> "Entrar y vincular"
+            ProFlowAction.SUBSCRIBE -> "Entrar y activar IA"
             ProFlowAction.PURCHASE -> "Entrar y continuar"
         },
-        helper = "La cuenta aún no es operativa en Fase A; el formulario es una vista previa."
+        helper = "La cuenta guarda tu perfil y tu compra; el uso gratuito sigue sin cuenta."
     )
     ProAccountMode.LINK -> ProAccountCopy(
         title = "Vincula tu cuenta para no perder Pro",
@@ -199,11 +202,16 @@ fun proPurchaseStateFromBilling(
 fun deleteAccountCopy(): DeleteAccountCopy = DeleteAccountCopy(
     title = "Eliminar cuenta",
     accountScope = "Se borran tu perfil y el acceso a Pro.",
-    purchaseScope = "La compra de Google Play se conserva y se puede restaurar.",
+    purchaseScope = "La compra única finai_premium (5,99 €, pago único) se conserva en Google Play y se puede restaurar.",
+    subscriptionWarning = "Si tienes la Suscripción IA finai_ai_150 activa, borrar la cuenta NO cancela la renovación en Google Play. Cáncelala en Play → Suscripciones antes de borrar si no quieres seguir pagando.",
     localDataScope = "Tus movimientos y datos de este móvil se borran solo si marcas la casilla.",
     confirmLabel = "Eliminar cuenta",
     checkboxLabel = "Borrar también los datos de este móvil"
 )
+
+/** Enlace oficial para gestionar/cancelar la suscripción comprada con esta app. */
+const val GOOGLE_PLAY_SUBSCRIPTIONS_URL =
+    "https://play.google.com/store/account/subscriptions?package=com.gastos.ingresos"
 
 /**
  * El gate de cuenta solo aplica a comprar/restaurar/vincular Pro. En Fase A está

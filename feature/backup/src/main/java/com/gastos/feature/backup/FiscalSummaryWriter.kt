@@ -31,7 +31,7 @@ class FiscalSummaryWriter @Inject constructor(
         format: ReportFormat,
         fiscalConfig: CountryFiscalConfig? = null
     ): File = withContext(Dispatchers.IO) {
-        val folder = File(context.cacheDir, "fiscal_exports").apply { mkdirs() }
+        val folder = File(context.cacheDir, com.gastos.storage.UserLocalDataRegistry.CACHE_FISCAL_EXPORTS).apply { mkdirs() }
         val name = "finai_iva_${summary.period.year}_${summary.period.quarter ?: summary.period.month}_${UUID.randomUUID()}"
         val file = File(folder, "$name.${format.extension}")
         // El descargo nombra el formulario español solo cuando el país es España; en el resto se

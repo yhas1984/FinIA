@@ -44,6 +44,8 @@ data class SettingsUiState(
     val isRefreshingRates: Boolean = false,
     val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
     val isAiIncludedEnabled: Boolean = false,
+    val aiPlanOffers: List<AiPlanOffer> = emptyList(),
+    val isAiSubscriptionActive: Boolean = false,
     val showPostExportPaywall: Boolean = false
 ) {
     val formattedProPrice: String?
@@ -76,8 +78,12 @@ class SettingsViewModel @Inject constructor(
                 isAiIncludedEnabled = aiIncludedFeatureFlag.isEnabled
             )
         }
-        loadSettings()
+        viewModelScope.launch {
+            settingsRepository.migrateAssistantFabOnboarding()
+            loadSettings()
+        }
         observeBilling()
+        observeSubscriptionCatalog()
         observeRates()
         observeFloatingButtonPositions()
     }
@@ -297,6 +303,25 @@ class SettingsViewModel @Inject constructor(
         billingManager.launchBillingFlow(activity)
     }
 
+    /** Inicia la suscripción IA `finai_ai_150` con el plan base elegido. */
+    fun purchaseAiSubscription(activity: Activity, basePlanId: String) {
+        billingManager.clearError()
+        billingManager.launchSubscriptionFlow(activity, basePlanId)
+    }
+
+    private fun observeSubscriptionCatalog() {
+        viewModelScope.launch {
+            billingManager.aiPlanOffers.collect { offers ->
+                _uiState.update { it.copy(aiPlanOffers = offers) }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.isAiSubscriptionActive.collect { active ->
+                _uiState.update { it.copy(isAiSubscriptionActive = active) }
+            }
+        }
+    }
+
     /** Reintenta la conexión con Play Billing y refresca compras. */
     fun refreshBilling() {
         billingManager.clearError()
@@ -323,6 +348,10 @@ class SettingsViewModel @Inject constructor(
 
     fun markOnboardingSeen() {
         viewModelScope.launch { settingsRepository.markOnboardingSeen() }
+    }
+
+    fun markAssistantFabOnboardingSeen() {
+        viewModelScope.launch { settingsRepository.markAssistantFabOnboardingSeen() }
     }
 
     fun markFirstExpenseSavedShown() {

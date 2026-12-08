@@ -4,16 +4,28 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.annotation.StringRes
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -42,6 +54,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.gastos.feature.dashboard.DashboardScreen
+import com.gastos.feature.dashboard.StatisticsScreen
 import com.gastos.feature.invoices.InvoicesScreen
 import com.gastos.feature.invoices.EditInvoiceScreen
 import com.gastos.feature.incomes.IncomesScreen
@@ -51,8 +64,10 @@ import com.gastos.feature.settings.SettingsViewModel
 import com.gastos.feature.settings.PremiumScreen
 import com.gastos.feature.backup.BackupScreen
 import com.gastos.feature.chatbot.ChatbotScreen
+import com.gastos.common.design.LocalReformEnabled
 import com.gastos.repository.FloatingButtonIds
 import com.gastos.repository.FloatingButtonPosition
+import com.gastos.repository.AiSessionProvider
 import com.gastos.ui.theme.GastosEIngresosTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -66,6 +81,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var installAttributionStore: InstallAttributionStore
     @Inject lateinit var installReferrerGateway: InstallReferrerGateway
     @Inject lateinit var inAppReviewTracker: InAppReviewTracker
+    @Inject lateinit var aiSessionProvider: AiSessionProvider
+    @Inject lateinit var accountCoordinator: com.gastos.feature.settings.AccountCoordinator
 
     private var importedDocument by mutableStateOf<android.net.Uri?>(null)
 
@@ -156,6 +173,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyReformOverride(intent)
+        accountCoordinator.ensureStarted()
         lifecycleScope.launch {
             runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
         }
@@ -233,6 +251,9 @@ class MainActivity : ComponentActivity() {
                 // Mientras se consulta Play, el perfil ya decide para no parpadear.
                 CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
+            val accountSession by aiSessionProvider.state.collectAsStateWithLifecycle()
+            val hasManagedAiSubscription =
+                accountSession.sessionToken != null && accountSession.managedAiEnabled
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled
@@ -246,7 +267,8 @@ class MainActivity : ComponentActivity() {
                         floatingButtonPositions = uiState.floatingButtonPositions,
                         onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
                         settingsModel = settingsViewModel,
-                        installAttributionStore = installAttributionStore
+                        installAttributionStore = installAttributionStore,
+                        hasManagedAiSubscription = hasManagedAiSubscription
                     )
                 }
             }
@@ -273,13 +295,48 @@ sealed class Screen(@StringRes val titleRes: Int, val route: String, val selecte
         selectedIcon = { Icon(Icons.Filled.Payments, contentDescription = null) },
         unselectedIcon = { Icon(Icons.Outlined.Payments, contentDescription = null) }
     )
+    object Movements : Screen(
+        titleRes = R.string.movements_title,
+        route = "movements",
+        selectedIcon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
+        unselectedIcon = { Icon(Icons.AutoMirrored.Outlined.List, contentDescription = null) }
+    )
+    object Statistics : Screen(
+        titleRes = R.string.statistics_title,
+        route = "statistics",
+        selectedIcon = { Icon(Icons.Filled.BarChart, contentDescription = null) },
+        unselectedIcon = { Icon(Icons.Outlined.BarChart, contentDescription = null) }
+    )
 }
+
+internal data class DashboardFabStyle(
+    val containerColor: Color,
+    val contentColor: Color,
+    val borderColor: Color,
+    val borderWidth: Dp,
+    val elevation: Dp
+)
+
+/** Contrato de color B+ para el FAB de Inicio; evita volver a los defaults primary/onPrimary. */
+internal fun dashboardFabStyle(colors: ColorScheme): DashboardFabStyle = DashboardFabStyle(
+    containerColor = colors.primaryContainer,
+    contentColor = colors.onPrimaryContainer,
+    borderColor = colors.primary,
+    borderWidth = 2.dp,
+    elevation = 4.dp
+)
 
 private data class FloatingButtonSpec(
     val id: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val icon: ImageVector,
     val contentDescription: String,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    val shape: Shape,
+    val border: BorderStroke?,
+    val elevation: Dp,
+    val containerColor: Color,
+    val contentColor: Color,
+    val pressedOverlayColor: Color
 )
 
 // Rutas sin bottom bar
@@ -309,7 +366,8 @@ fun FinAIApp(
     floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
     onFloatingButtonPositionChanged: (String, FloatingButtonPosition) -> Unit = { _, _ -> },
     settingsModel: SettingsViewModel = hiltViewModel(),
-    installAttributionStore: InstallAttributionStore? = null
+    installAttributionStore: InstallAttributionStore? = null,
+    hasManagedAiSubscription: Boolean = false
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
@@ -327,6 +385,7 @@ fun FinAIApp(
     val selectedProfileMode = settingsState.settings.userProfileMode
     val isAutonomo = selectedProfileMode != UserProfileMode.PARTICULAR
     var showExportSheet by remember { mutableStateOf(false) }
+    var showAddMovement by rememberSaveable { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -347,10 +406,23 @@ fun FinAIApp(
         }
     }
 
+    val reformEnabled = LocalReformEnabled.current
     val screens = listOf(Screen.Dashboard, Screen.Invoices, Screen.Incomes)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val showBottomBar = currentDestination?.route in screens.map { it.route }
+    val reformBottomRoutes = setOf(
+        Screen.Dashboard.route,
+        Screen.Movements.route,
+        Screen.Statistics.route,
+        Routes.QUARTER_DETAIL,
+        Routes.SETTINGS,
+        Routes.SETTINGS_PAGE
+    )
+    val showBottomBar = if (reformEnabled) {
+        currentDestination?.route in reformBottomRoutes
+    } else {
+        currentDestination?.route in screens.map { it.route }
+    }
 
     // S01: Bienvenida contextual en primer arranque sin movimientos ni onboarding_seen (solo cuando NavHost está montado)
     LaunchedEffect(
@@ -400,21 +472,66 @@ fun FinAIApp(
     LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
     val floatingButton = when (currentDestination?.route) {
-        // Inicio usa una fila «Asistente IA» dentro del contenido (v4.4); sin FAB que tape tarjetas.
-        Screen.Invoices.route -> FloatingButtonSpec(
+        // FAB del asistente en Inicio · Cristal tonal B+ (primaryContainer + aro primary).
+        Screen.Dashboard.route -> {
+            val style = dashboardFabStyle(MaterialTheme.colorScheme)
+            FloatingButtonSpec(
+                id = FloatingButtonIds.DASHBOARD_AI,
+                icon = Icons.Rounded.AutoAwesome,
+                contentDescription = stringResource(R.string.open_ai_assistant),
+                onClick = {
+                    settingsModel.markAssistantFabOnboardingSeen()
+                    if (HomeAiAccess.shouldOpenChat(
+                            byokKey = settingsState.settings.geminiApiKey,
+                            hasManagedSubscription = hasManagedAiSubscription
+                        )
+                    ) {
+                        navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+                    } else {
+                        jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
+                    }
+                },
+                shape = CircleShape,
+                border = BorderStroke(style.borderWidth, style.borderColor),
+                elevation = style.elevation,
+                containerColor = style.containerColor,
+                contentColor = style.contentColor,
+                pressedOverlayColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.06f)
+            )
+        }
+        Screen.Invoices.route -> if (reformEnabled) null else FloatingButtonSpec(
             id = FloatingButtonIds.EXPENSES_ADD,
             icon = Icons.Filled.Add,
             contentDescription = stringResource(R.string.new_expense),
-            onClick = { navController.navigate("edit_invoice/0") { launchSingleTop = true } }
+            onClick = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
+            shape = MaterialTheme.shapes.large,
+            border = null,
+            elevation = 3.dp,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            pressedOverlayColor = Color.Black.copy(alpha = 0.10f)
         )
-        Screen.Incomes.route -> FloatingButtonSpec(
+        Screen.Incomes.route -> if (reformEnabled) null else FloatingButtonSpec(
             id = FloatingButtonIds.INCOMES_ADD,
             icon = Icons.Filled.Add,
             contentDescription = stringResource(R.string.new_income),
-            onClick = { navController.navigate("edit_income/0") { launchSingleTop = true } }
+            onClick = { navController.navigate("edit_income/0") { launchSingleTop = true } },
+            shape = MaterialTheme.shapes.large,
+            border = null,
+            elevation = 3.dp,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            pressedOverlayColor = Color.Black.copy(alpha = 0.10f)
         )
         else -> null
     }
+
+    val showAssistantFabOnboarding = shouldShowAssistantFabOnboarding(
+        reformEnabled = reformEnabled,
+        onDashboard = currentDestination?.route == Screen.Dashboard.route,
+        fontScale = LocalDensity.current.fontScale,
+        seen = settingsState.isLoading || settingsState.settings.assistantFabOnboardingSeen
+    )
 
     LaunchedEffect(
         currentDestination?.route,
@@ -499,9 +616,39 @@ fun FinAIApp(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.navigationBarsPadding()) },
+        snackbarHost = {
+            // Con bottomBar el Scaffold ya reserva su altura; el inset solo hace falta sin barra.
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier
+                    .then(
+                        if (snackbarUsesNavigationInset(showBottomBar)) {
+                            Modifier.navigationBarsPadding()
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(bottom = snackbarBottomPadding(floatingButton != null))
+            )
+        },
         bottomBar = {
             if (showBottomBar) {
+                if (reformEnabled) {
+                    ReformBottomBar(
+                        currentRoute = currentDestination?.route,
+                        isAutonomo = isAutonomo,
+                        onNavigate = { route ->
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onAdd = { showAddMovement = true }
+                    )
+                } else {
                 NavigationBar {
                     screens.forEach { screen ->
                         val selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
@@ -525,6 +672,7 @@ fun FinAIApp(
                             }
                         )
                     }
+                }
                 }
             }
         }
@@ -585,7 +733,11 @@ fun FinAIApp(
                     onExportForAdvisor = { openExportForDate(null) },
                     onRetryVat = { backupModel.refreshFiscalSummary() },
                     onRegisterExpense = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
-                    onReviewExpenses = { navController.navigate(Screen.Invoices.route) { launchSingleTop = true } },
+                    onReviewExpenses = {
+                        navController.navigate(
+                            if (reformEnabled) Screen.Movements.route else Screen.Invoices.route
+                        ) { launchSingleTop = true }
+                    },
                     onNavigateToChat = { navController.navigate(Routes.CHATBOT) },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                     onNavigateToBackup = {
@@ -596,6 +748,19 @@ fun FinAIApp(
                     onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } }
                 )
             }
+            composable(Screen.Movements.route) {
+                MovementsScreen(
+                    isAutonomo = isAutonomo,
+                    onNavigateToExpense = { id -> navController.navigate("edit_invoice/$id") { launchSingleTop = true } },
+                    onNavigateToIncome = { id -> navController.navigate("edit_income/$id") { launchSingleTop = true } },
+                    onOpenMovement = ::openMovement,
+                    onExportForAdvisor = { startMillis -> openExportForDate(startMillis) }
+                )
+            }
+            composable(Screen.Statistics.route) {
+                StatisticsScreen(defaultCurrency = defaultCurrency)
+            }
+
             composable(Screen.Invoices.route) {
                 InvoicesScreen(
                     isAutonomo = isAutonomo,
@@ -628,12 +793,17 @@ fun FinAIApp(
                     onDismissFiscalSetupNotice = backupModel::dismissFiscalSetupNotice,
                     onNavigateBack = { navController.popBackStack() },
                     onExportForAdvisor = { openExportForDate(null) },
-                    onReviewExpenses = { navController.navigate(Screen.Invoices.route) { launchSingleTop = true } },
+                    onReviewExpenses = {
+                        navController.navigate(
+                            if (reformEnabled) Screen.Movements.route else Screen.Invoices.route
+                        ) { launchSingleTop = true }
+                    },
                     onRegisterExpense = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
                     onOpenRegionalSettings = {
                         navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
                     },
-                    onRetry = { backupModel.refreshFiscalSummary() }
+                    onRetry = { backupModel.refreshFiscalSummary() },
+                    contentWindowInsets = if (reformEnabled) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets
                 )
             }
 
@@ -682,6 +852,8 @@ fun FinAIApp(
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     onNavigateBack = { navController.popBackStack() }, viewModel = settingsModel,
+                    showBack = !reformEnabled,
+                    embeddedInShell = reformEnabled,
                     onNavigateToAutomation = { navController.navigate(Routes.AUTOMATION) },
                     onNavigateToWallet = { navController.navigate(Routes.WALLET) { launchSingleTop = true } },
                     onNavigateToPremium = { navController.navigate(Routes.PREMIUM) },
@@ -699,6 +871,7 @@ fun FinAIApp(
                     onNavigateBack = { navController.popBackStack() },
                     viewModel = settingsModel,
                     page = section,
+                    embeddedInShell = reformEnabled,
                     onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
                     onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
                 )
@@ -779,10 +952,14 @@ fun FinAIApp(
                         }
                     },
                     onScanWithAi = {
-                        if (settingsState.settings.geminiApiKey.isBlank()) {
-                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
-                        } else {
+                        if (HomeAiAccess.shouldOpenChat(
+                                byokKey = settingsState.settings.geminiApiKey,
+                                hasManagedSubscription = hasManagedAiSubscription
+                            )
+                        ) {
                             navController.navigate(Routes.CHATBOT)
+                        } else {
+                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
                         }
                     }
                 )
@@ -829,7 +1006,29 @@ fun FinAIApp(
                     onClick = spec.onClick,
                     onPositionChanged = { position ->
                         onFloatingButtonPositionChanged(spec.id, position)
-                    }
+                    },
+                    onDragStarted = {
+                        if (spec.id == FloatingButtonIds.DASHBOARD_AI) {
+                            settingsModel.markAssistantFabOnboardingSeen()
+                        }
+                    },
+                    shape = spec.shape,
+                    border = spec.border,
+                    elevation = spec.elevation,
+                    containerColor = spec.containerColor,
+                    contentColor = spec.contentColor,
+                    pressedOverlayColor = spec.pressedOverlayColor
+                )
+            }
+            if (showAssistantFabOnboarding) {
+                AssistantFabCoachMark(
+                    onDismiss = { settingsModel.markAssistantFabOnboardingSeen() },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 16.dp,
+                            bottom = innerPadding.calculateBottomPadding() + 16.dp + 56.dp + 12.dp
+                        )
                 )
             }
         }
@@ -972,11 +1171,138 @@ fun FinAIApp(
             onUseOwnGeminiKey = {
                 navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.GEMINI.name}") { launchSingleTop = true }
             },
+            onActivateAiIncluded = {
+                jitTrigger = null
+                navController.navigate(Routes.PREMIUM) { launchSingleTop = true }
+            },
             onContinueManual = {},
             onOpenPrivacyInfo = {
                 navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.HELP.name}") { launchSingleTop = true }
             },
             onDismiss = { jitTrigger = null }
+        )
+    }
+
+    if (showAddMovement) {
+        AlertDialog(
+            onDismissRequest = { showAddMovement = false },
+            title = { Text(stringResource(R.string.add_movement_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            showAddMovement = false
+                            navController.navigate("edit_invoice/0") { launchSingleTop = true }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    ) { Text(stringResource(R.string.new_expense)) }
+                    OutlinedButton(
+                        onClick = {
+                            showAddMovement = false
+                            navController.navigate("edit_income/0") { launchSingleTop = true }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    ) { Text(stringResource(R.string.new_income)) }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+}
+
+/** El aviso de primera vez solo aplica al tema 2.0 y cuando la fila no está visible. */
+internal fun shouldShowAssistantFabOnboarding(
+    reformEnabled: Boolean,
+    onDashboard: Boolean,
+    fontScale: Float,
+    seen: Boolean
+): Boolean = reformEnabled && onDashboard && !seen && fontScale < 1.3f
+
+/** Con bottomBar, el Scaffold ya deja el snackbar sobre la NavigationBar. */
+internal fun snackbarUsesNavigationInset(showBottomBar: Boolean): Boolean = !showBottomBar
+
+/** 80 dp sobre los flotantes; 16 dp cuando la pantalla no tiene FAB. */
+internal fun snackbarBottomPadding(hasFloatingButton: Boolean): Dp =
+    if (hasFloatingButton) 80.dp else 16.dp
+
+
+/** Barra 2.0: Inicio, Movimientos, `+`, Estadísticas/Trimestre y Ajustes en 5 carriles. */
+@Composable
+private fun ReformBottomBar(
+    currentRoute: String?,
+    isAutonomo: Boolean,
+    onNavigate: (String) -> Unit,
+    onAdd: () -> Unit
+) {
+    val alwaysShowLabel = LocalDensity.current.fontScale <= 1.3f
+    NavigationBar {
+        NavigationBarItem(
+            selected = currentRoute == Screen.Dashboard.route,
+            onClick = { onNavigate(Screen.Dashboard.route) },
+            icon = { Icon(Icons.Filled.Dashboard, contentDescription = stringResource(R.string.dashboard_title)) },
+            label = { Text(stringResource(R.string.dashboard_title)) },
+            alwaysShowLabel = alwaysShowLabel,
+            modifier = Modifier.weight(1f)
+        )
+        NavigationBarItem(
+            selected = currentRoute == Screen.Movements.route,
+            onClick = { onNavigate(Screen.Movements.route) },
+            icon = {
+                Icon(
+                    Icons.AutoMirrored.Filled.List,
+                    contentDescription = stringResource(R.string.movements_title)
+                )
+            },
+            label = { Text(stringResource(R.string.movements_title)) },
+            alwaysShowLabel = alwaysShowLabel,
+            modifier = Modifier.weight(1f)
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            FilledIconButton(
+                onClick = onAdd,
+                modifier = Modifier.size(56.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.add_movement_title)
+                )
+            }
+        }
+        NavigationBarItem(
+            selected = if (isAutonomo) {
+                currentRoute == Routes.QUARTER_DETAIL
+            } else {
+                currentRoute == Screen.Statistics.route
+            },
+            onClick = {
+                onNavigate(if (isAutonomo) Routes.QUARTER_DETAIL else Screen.Statistics.route)
+            },
+            icon = {
+                Icon(
+                    if (isAutonomo) Icons.Filled.CalendarMonth else Icons.Filled.BarChart,
+                    contentDescription = stringResource(
+                        if (isAutonomo) R.string.quarter_title else R.string.statistics_title
+                    )
+                )
+            },
+            label = {
+                Text(
+                    stringResource(
+                        if (isAutonomo) R.string.quarter_title else R.string.statistics_title
+                    )
+                )
+            },
+            alwaysShowLabel = alwaysShowLabel,
+            modifier = Modifier.weight(1f)
+        )
+        NavigationBarItem(
+            selected = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_PAGE,
+            onClick = { onNavigate(Routes.SETTINGS) },
+            icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title)) },
+            label = { Text(stringResource(R.string.settings_title)) },
+            alwaysShowLabel = alwaysShowLabel,
+            modifier = Modifier.weight(1f)
         )
     }
 }

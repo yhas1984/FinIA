@@ -62,6 +62,7 @@ class EssentialUiTest {
                 .settingsRepository()
                 .apply {
                     updateUserProfileMode(UserProfileMode.AUTONOMO)
+                    updateGeminiApiKey("test-key-for-ui")
                     markOnboardingSeen()
                 }
         }
@@ -72,17 +73,16 @@ class EssentialUiTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
-                scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
+                compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).assertIsDisplayed()
             shot("home")
             compose.onNodeWithContentDescription(text(com.gastos.R.string.new_expense)).assertDoesNotExist()
             compose.onNodeWithContentDescription(text(com.gastos.R.string.new_income)).assertDoesNotExist()
-            compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).performClick()
+            compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).performClick()
             compose.onNodeWithTag("chat_composer").assertIsDisplayed()
             compose.onAllNodes(isDialog()).assertCountEquals(0)
             back()
             compose.onNode(hasText(text(com.gastos.R.string.dashboard_title)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertIsSelected()
-            scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
-            compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).performClick()
+            compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).performClick()
             shot("chat")
             compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.chatbot_scan)).performClick()
             compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.manual_expense)).performClick()
@@ -143,7 +143,7 @@ class EssentialUiTest {
             )) {
                 val selectedTab = hasText(text(tab)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
                 compose.onNode(selectedTab).performClick()
-                compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).assertDoesNotExist()
+                compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).assertDoesNotExist()
                 compose.onAllNodes(hasText("Añadir manualmente") or hasText("Add manually")).assertCountEquals(0)
                 val addDescription: Int = if (tab == com.gastos.R.string.expenses_title) com.gastos.R.string.new_expense else com.gastos.R.string.new_income
                 compose.onAllNodesWithContentDescription(text(addDescription)).onFirst().assertIsDisplayed().performClick()

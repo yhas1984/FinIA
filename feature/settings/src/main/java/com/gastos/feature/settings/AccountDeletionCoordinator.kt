@@ -1,0 +1,68 @@
+package com.gastos.feature.settings
+
+import com.gastos.repository.AccountAuthRepository
+import com.gastos.repository.AccountSubscriptionRepository
+import com.gastos.repository.ApiResult
+import com.gastos.repository.FinAiApiClient
+import com.gastos.repository.GoogleSessionSignOut
+import com.gastos.repository.LocalDataCleaner
+import javax.inject.Inject
+import javax.inject.Singleton
+
+sealed interface DeleteAccountResult {
+    /** [localCleanupFailed] no invalida el borrado de la cuenta, pero debe avisarse. */
+    data class Deleted(val localCleanupFailed: Boolean = false) : DeleteAccountResult
+    data object ReauthRequired : DeleteAccountResult
+    data object NotSignedIn : DeleteAccountResult
+    data class Failed(val message: String) : DeleteAccountResult
+}
+
+/**
+ * Orden obligatorio del borrado: `DELETE /v2/account` con `ok:true` → cerrar sesión y
+ * limpiar el almacén de sesión → borrar datos locales solo si el usuario marcó la casilla.
+ */
+@Singleton
+class AccountDeletionCoordinator @Inject constructor(
+    private val auth: AccountAuthRepository,
+    private val api: FinAiApiClient,
+    private val subscriptionRepository: AccountSubscriptionRepository,
+    private val localDataCleaner: LocalDataCleaner,
+    private val googleSessionSignOut: GoogleSessionSignOut,
+    private val localStateCleaner: AccountLocalStateCleaner
+) {
+
+    suspend fun delete(deleteLocalData: Boolean): DeleteAccountResult {
+        val idToken = auth.currentIdToken(forceRefresh = true)
+            ?: return DeleteAccountResult.NotSignedIn
+        return when (val result = api.deleteAccount(idToken)) {
+            is ApiResult.Success -> {
+                runCatching { auth.signOut() }
+                runCatching { googleSessionSignOut.signOut() }
+                runCatching { subscriptionRepository.signOutLocal() }
+                var cleanupFailed = false
+                // Decisión de producto: Wallet se apaga siempre, incluso si el usuario
+                // conserva sus datos locales, porque la cuenta ya no existe.
+                runCatching { localStateCleaner.clearWalletCapture() }
+                    .onSuccess { if (!it) cleanupFailed = true }
+                    .onFailure { cleanupFailed = true }
+                if (deleteLocalData) {
+                    runCatching { localStateCleaner.clearBillingState() }
+                        .onSuccess { if (!it) cleanupFailed = true }
+                        .onFailure { cleanupFailed = true }
+                    runCatching { localDataCleaner.clearLocalData() }
+                        .onFailure { cleanupFailed = true }
+                }
+                DeleteAccountResult.Deleted(cleanupFailed)
+            }
+            is ApiResult.Failure -> when {
+                result.code == "REAUTH_REQUIRED" -> DeleteAccountResult.ReauthRequired
+                result.httpStatus == 401 -> DeleteAccountResult.ReauthRequired
+                else -> DeleteAccountResult.Failed(result.message)
+            }
+        }
+    }
+
+    /** Reintento tras reautenticación: el token nuevo ya lleva `auth_time` reciente. */
+    suspend fun retryAfterReauth(deleteLocalData: Boolean): DeleteAccountResult =
+        delete(deleteLocalData)
+}

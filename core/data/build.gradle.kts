@@ -11,6 +11,15 @@ android {
 
     defaultConfig {
         minSdk = 24
+
+        val apiBaseUrl = providers.environmentVariable("FINAI_API_BASE_URL")
+            .orElse("https://finai-ai-proxy.ymiydev.workers.dev")
+            .get()
+        buildConfigField(
+            "String",
+            "FINAI_API_BASE_URL",
+            "\"" + apiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        )
     }
 
     compileOptions {
@@ -18,6 +27,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
 }
 
 ksp {
@@ -38,6 +50,10 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.datastore.preferences)
     implementation(libs.installreferrer)
+    implementation(libs.androidx.security.crypto)
+    implementation(libs.work.runtime.ktx)
+    implementation(libs.firebase.auth)
+    implementation(libs.okhttp)
 
     api(project(":core:domain"))
     implementation(project(":core:common"))
@@ -47,4 +63,6 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.turbine)
+    testImplementation(libs.mockwebserver)
+    testImplementation("org.json:json:20240303")
 }

@@ -40,7 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-enum class SettingsPage { OVERVIEW, GEMINI, PREFERENCES, HELP }
+enum class SettingsPage { OVERVIEW, GEMINI, PREFERENCES, ACCOUNT, HELP }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +55,8 @@ fun SettingsScreen(
     onNavigateToPersonalize: () -> Unit = {},
     onNavigateToWelcome: () -> Unit = {},
     onReformActivated: () -> Unit = {},
+    showBack: Boolean = true,
+    embeddedInShell: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -92,7 +94,6 @@ fun SettingsScreen(
     var apiGuideStep by remember { mutableIntStateOf(0) }
     var apiKeyInput by remember { mutableStateOf(uiState.settings.geminiApiKey) }
     var showDeleteApiKeyConfirmation by remember { mutableStateOf(false) }
-    var showDeleteAccount by remember { mutableStateOf(false) }
     var apiKeyDialogError by remember { mutableStateOf<String?>(null) }
 
     // El campo de instrucciones se sincroniza con el estado persistido en cada
@@ -102,12 +103,18 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = if (embeddedInShell) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         topBar = { EssentialHeader(stringResource(when (page) {
             SettingsPage.OVERVIEW -> com.gastos.common.R.string.essential_settings
             SettingsPage.GEMINI -> com.gastos.common.R.string.essential_gemini
             SettingsPage.PREFERENCES -> com.gastos.common.R.string.essential_preferences
+            SettingsPage.ACCOUNT -> R.string.account_title
             SettingsPage.HELP -> com.gastos.common.R.string.essential_help
-        }), onNavigateBack) }
+        }), if (showBack) onNavigateBack else null) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -141,9 +148,9 @@ fun SettingsScreen(
                     EssentialRow(stringResource(R.string.settings_premium_title), if (uiState.isPremium) stringResource(R.string.settings_premium_enabled) else stringResource(R.string.settings_premium_pitch), Icons.Outlined.StarBorder, onNavigateToPremium)
                     EssentialRow(
                         "Cuenta y sincronización",
-                        "Próximamente: guarda tu perfil y tu compra.",
+                        "Cuenta, Pro y borrado",
                         Icons.Outlined.Cloud,
-                        { showDeleteAccount = true }
+                        { onNavigateToSection(SettingsPage.ACCOUNT) }
                     )
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_help), stringResource(com.gastos.common.R.string.essential_help_hint), Icons.Outlined.HelpOutline, { onNavigateToSection(SettingsPage.HELP) })
                 } }
@@ -645,6 +652,10 @@ fun SettingsScreen(
                 }
             }
 
+            if (page == SettingsPage.ACCOUNT) {
+                AccountSettingsSection(onAccountDeleted = onNavigateBack)
+            }
+
             if (page == SettingsPage.HELP) {
                 SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
                     Text(stringResource(R.string.essential_help_body), style = MaterialTheme.typography.bodyMedium)
@@ -839,17 +850,6 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showNotificationPrePrompt = false }
-        )
-    }
-
-    if (showDeleteAccount) {
-        AlertDialog(
-            onDismissRequest = { showDeleteAccount = false },
-            title = { Text("Cuenta y sincronización") },
-            text = { Text("Próximamente podrás crear una cuenta para guardar tu perfil y tu compra de Pro. El uso gratuito y tus movimientos siguen sin cuenta.") },
-            confirmButton = {
-                TextButton(onClick = { showDeleteAccount = false }) { Text("Entendido") }
-            }
         )
     }
 

@@ -45,7 +45,7 @@ class WalletCaptureWorker @AssistedInject constructor(
     companion object {
         private const val PAYMENT: String = "payment"
         private const val SESSION: String = "session"
-        private const val TAG: String = "finai-wallet-capture"
+        private const val TAG: String = com.gastos.storage.WalletPaymentStore.WORK_TAG
         fun schedule(context: Context, payment: WalletPayment? = null, session: String = "", replaceExisting: Boolean = false) {
             val builder = OneTimeWorkRequestBuilder<WalletCaptureWorker>().addTag(TAG)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)

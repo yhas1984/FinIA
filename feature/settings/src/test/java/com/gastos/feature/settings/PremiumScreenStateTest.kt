@@ -1,0 +1,119 @@
+package com.gastos.feature.settings
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PremiumScreenStateTest {
+
+    @Test
+    fun `an active linked subscription stays linked when quota disables managed mode`() {
+        val session = com.gastos.domain.account.AccountSessionState(
+            sessionToken = "session-1",
+            subscription = com.gastos.domain.account.SubscriptionInfo(
+                productId = "finai_ai_150",
+                basePlanId = "mensual",
+                estado = "ACTIVA"
+            ),
+            managedAiEnabled = false,
+            warning = "Has agotado tu cuota mensual"
+        )
+
+        assertTrue(aiSubscriptionLinked(session))
+    }
+
+    @Test
+    fun `a session token without managed mode is not shown as linked`() {
+        assertTrue(
+            aiSubscriptionLinked(
+                com.gastos.domain.account.AccountSessionState(
+                    sessionToken = "session-token",
+                    managedAiEnabled = true
+                )
+            )
+        )
+        assertFalse(
+            aiSubscriptionLinked(
+                com.gastos.domain.account.AccountSessionState(
+                    sessionToken = "session-token",
+                    managedAiEnabled = false
+                )
+            )
+        )
+        assertFalse(aiSubscriptionLinked(com.gastos.domain.account.AccountSessionState()))
+    }
+
+    @Test
+    fun `active play subscription without link only offers linking`() {
+        val state = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = true,
+            isLinked = false
+        )
+
+        assertTrue(state.showLink)
+        assertFalse(state.showPurchaseButtons)
+        assertFalse(state.monthlyEnabled)
+        assertFalse(state.annualEnabled)
+    }
+
+    @Test
+    fun `linked subscription hides linking and blocks a second purchase`() {
+        val state = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = true,
+            isLinked = true
+        )
+
+        assertFalse(state.showLink)
+        assertTrue(state.showPurchaseButtons)
+        assertFalse(state.monthlyEnabled)
+        assertFalse(state.annualEnabled)
+    }
+
+    @Test
+    fun `without a play subscription both plans stay available`() {
+        val state = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = false,
+            isLinked = false
+        )
+
+        assertFalse(state.showLink)
+        assertTrue(state.showPurchaseButtons)
+        assertTrue(state.monthlyEnabled)
+        assertTrue(state.annualEnabled)
+    }
+
+    @Test
+    fun `missing prices keep the plan disabled while play loads`() {
+        val state = aiIncludedPurchaseState(
+            monthlyPrice = null,
+            annualPrice = null,
+            isPlayActive = false,
+            isLinked = false
+        )
+
+        assertFalse(state.monthlyEnabled)
+        assertFalse(state.annualEnabled)
+    }
+    @Test
+    fun `needsRelink hides the link until the subscription is verified again`() {
+        val session = com.gastos.domain.account.AccountSessionState(
+            sessionToken = "session-1",
+            subscription = com.gastos.domain.account.SubscriptionInfo(
+                productId = "finai_ai_150",
+                basePlanId = "mensual",
+                estado = "ACTIVA"
+            ),
+            managedAiEnabled = false,
+            needsRelink = true
+        )
+
+        assertFalse(aiSubscriptionLinked(session))
+    }
+
+}

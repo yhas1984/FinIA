@@ -48,6 +48,8 @@ data class AppSettings(
     val userProfileMode: UserProfileMode? = null,
     val profileMode: ProfileMode = ProfileMode.AUTONOMO,
     val onboardingSeen: Boolean = false,
+    /** Aviso de primera vez del FAB de Inicio; solo se muestra en el tema 2.0. */
+    val assistantFabOnboardingSeen: Boolean = false,
     val firstExpenseSavedShown: Boolean = false,
     val firstIncomeSavedShown: Boolean = false,
     val pendingPaywall: Boolean = false,
@@ -102,6 +104,8 @@ class SettingsRepository @Inject constructor(
         val REMINDERS_PER_DAY = intPreferencesKey("reminders_per_day")
         val USER_PROFILE_MODE = stringPreferencesKey("user_profile_mode")
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+        val ASSISTANT_FAB_ONBOARDING_SEEN = booleanPreferencesKey("assistant_fab_onboarding_seen")
+        val ASSISTANT_FAB_ONBOARDING_MIGRATED = booleanPreferencesKey("assistant_fab_onboarding_migrated")
         val FIRST_EXPENSE_SAVED_SHOWN = booleanPreferencesKey("first_expense_saved_shown")
         val FIRST_INCOME_SAVED_SHOWN = booleanPreferencesKey("first_income_saved_shown")
         val PENDING_PAYWALL = booleanPreferencesKey("pending_paywall")
@@ -143,6 +147,7 @@ class SettingsRepository @Inject constructor(
             profileMode = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE])?.toProfileMode()
                 ?: ProfileMode.AUTONOMO,
             onboardingSeen = preferences[Keys.ONBOARDING_SEEN] ?: false,
+            assistantFabOnboardingSeen = preferences[Keys.ASSISTANT_FAB_ONBOARDING_SEEN] ?: false,
             firstExpenseSavedShown = preferences[Keys.FIRST_EXPENSE_SAVED_SHOWN] ?: false,
             firstIncomeSavedShown = preferences[Keys.FIRST_INCOME_SAVED_SHOWN] ?: false,
             pendingPaywall = preferences[Keys.PENDING_PAYWALL] ?: false,
@@ -228,6 +233,35 @@ class SettingsRepository @Inject constructor(
         secureStorage.putString(SecureStorage.KEY_GEMINI_API_KEY, apiKey)
     }
 
+    /**
+     * Borrado local solicitado al eliminar cuenta: clave BYOK, instrucciones, consentimiento
+     * de IA, perfil/fiscalidad, lista de espera, moneda, país, tema, recordatorios, onboarding
+     * y posición del FAB. No toca datos del sistema ni archivos externos al sandbox.
+     */
+    suspend fun clearSensitiveUserData() {
+        secureStorage.remove(SecureStorage.KEY_GEMINI_API_KEY)
+        context.dataStore.edit { preferences ->
+            preferences.remove(Keys.SYSTEM_INSTRUCTIONS)
+            preferences.remove(Keys.GEMINI_CONSENT_V1)
+            preferences.remove(Keys.GEMINI_CONSENT_ACCEPTED_AT)
+            preferences.remove(Keys.USER_PROFILE_MODE)
+            preferences.remove(Keys.FISCAL_SETUP_JSON)
+            preferences.remove(Keys.FISCAL_SETUP_NOTICE_SEEN)
+            preferences.remove(Keys.PRO_WAITLIST_EMAIL)
+            preferences.remove(Keys.PLAY_COUNTRY)
+            preferences.remove(Keys.DEFAULT_COUNTRY_CHOSEN)
+            preferences.remove(Keys.DEFAULT_COUNTRY)
+            preferences.remove(Keys.DEFAULT_CURRENCY)
+            preferences.remove(Keys.DARK_MODE)
+            preferences.remove(Keys.REMINDERS_ENABLED)
+            preferences.remove(Keys.REMINDERS_PER_DAY)
+            preferences.remove(Keys.ONBOARDING_SEEN)
+            preferences.remove(Keys.ASSISTANT_FAB_ONBOARDING_SEEN)
+            preferences.remove(Keys.ASSISTANT_FAB_ONBOARDING_MIGRATED)
+            preferences.remove(Keys.FLOATING_BUTTON_POSITIONS)
+        }
+    }
+
     suspend fun updateSystemInstructions(instructions: String) {
         context.dataStore.edit { preferences ->
             preferences[Keys.SYSTEM_INSTRUCTIONS] = instructions
@@ -292,6 +326,27 @@ class SettingsRepository @Inject constructor(
     suspend fun markOnboardingSeen() {
         context.dataStore.edit { preferences ->
             preferences[Keys.ONBOARDING_SEEN] = true
+        }
+    }
+
+    /** Aviso único del FAB del asistente; no se repite por instalación. */
+    suspend fun markAssistantFabOnboardingSeen() {
+        context.dataStore.edit { preferences ->
+            preferences[Keys.ASSISTANT_FAB_ONBOARDING_SEEN] = true
+        }
+    }
+
+    /**
+     * Instalaciones existentes (ya onboarded) no reciben el aviso nuevo: si el FAB se movió,
+     * la burbuja fija no apuntaría a él. Las instalaciones nuevas sí lo ven una vez.
+     */
+    suspend fun migrateAssistantFabOnboarding() {
+        context.dataStore.edit { preferences ->
+            if (preferences[Keys.ASSISTANT_FAB_ONBOARDING_MIGRATED] == true) return@edit
+            if (preferences[Keys.ONBOARDING_SEEN] == true) {
+                preferences[Keys.ASSISTANT_FAB_ONBOARDING_SEEN] = true
+            }
+            preferences[Keys.ASSISTANT_FAB_ONBOARDING_MIGRATED] = true
         }
     }
 
