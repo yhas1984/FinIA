@@ -345,8 +345,15 @@ object AppModule {
         billingManager: com.gastos.feature.settings.BillingManager
     ): com.gastos.feature.settings.AccountLocalStateCleaner =
         object : com.gastos.feature.settings.AccountLocalStateCleaner {
-            override fun clearWalletCapture(): Boolean = walletPaymentStore.clearForAccountDeletion()
-            override fun clearBillingState(): Boolean = billingManager.clearForAccountDeletion()
+            override suspend fun clearWalletCapture(): Boolean =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    walletPaymentStore.clearForAccountDeletion()
+                }
+
+            override suspend fun clearBillingState(): Boolean =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    billingManager.clearForAccountDeletion()
+                }
         }
 
     @Provides

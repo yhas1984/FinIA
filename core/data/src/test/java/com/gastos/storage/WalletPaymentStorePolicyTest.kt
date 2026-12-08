@@ -7,17 +7,21 @@ import org.junit.Test
 class WalletPaymentStorePolicyTest {
 
     @Test
-    fun `disabled wallet never accepts a queued capture`() {
-        assertFalse(WalletPaymentStore.mayCapture(enabled = false, session = "s", currentSession = "s"))
+    fun `an opt-out keeps the accepted worker session`() {
+        assertTrue(WalletPaymentStore.mayCapture(session = "s", storedSession = "s"))
     }
 
     @Test
-    fun `a capture with an old session cannot write after delete`() {
-        assertFalse(WalletPaymentStore.mayCapture(enabled = true, session = "old", currentSession = "new"))
+    fun `an account deletion removes the stored session`() {
+        assertFalse(WalletPaymentStore.mayCapture(session = "old", storedSession = ""))
+        assertFalse(WalletPaymentStore.mayCapture(session = "old", storedSession = "new"))
     }
 
     @Test
-    fun `the current enabled session can capture`() {
-        assertTrue(WalletPaymentStore.mayCapture(enabled = true, session = "s", currentSession = "s"))
+    fun `only a new opt-in starts a new session`() {
+        assertFalse(WalletPaymentStore.shouldStartWalletSession(enabled = false, wasEnabled = true, hasSession = true))
+        assertTrue(WalletPaymentStore.shouldStartWalletSession(enabled = true, wasEnabled = false, hasSession = true))
+        assertTrue(WalletPaymentStore.shouldStartWalletSession(enabled = true, wasEnabled = true, hasSession = false))
+        assertFalse(WalletPaymentStore.shouldStartWalletSession(enabled = true, wasEnabled = true, hasSession = true))
     }
 }

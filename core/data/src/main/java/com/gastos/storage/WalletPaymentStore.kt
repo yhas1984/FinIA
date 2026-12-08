@@ -3,6 +3,8 @@ package com.gastos.storage
 import android.content.Context
 import androidx.room.withTransaction
 import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.gastos.data.local.entity.*
 import com.gastos.domain.model.*
 import com.gastos.local.database.AppDatabase
@@ -19,21 +21,30 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
     private val captureNotifier = WalletCaptureNotifier(context)
     val enabled: Boolean get() = settings.getBoolean("enabled", false)
     /** Desactiva capturas y cancela workers pendientes antes del borrado de cuenta. */
-    @Synchronized
-    fun clearForAccountDeletion(): Boolean {
+    /**
+     * Desactiva y borra la sesión de captura. Los workers pendientes fallan por
+     * `session != storedSession`; la cancelación se espera en IO.
+     */
+    suspend fun clearForAccountDeletion(): Boolean = withContext(Dispatchers.IO) {
         val prefsCleared = settings.edit().clear().commit()
         val workCancelled = runCatching {
-            WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG)
+            WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG).result.get()
             true
         }.getOrDefault(false)
-        return prefsCleared && workCancelled
+        runCatching { WorkManager.getInstance(context).pruneWork().result.get() }
+        prefsCleared && workCancelled
     }
 
     @Synchronized
     fun setEnabled(enabled: Boolean) {
+        val wasEnabled = this.enabled
+        val hadSession = settings.getString("session", null) != null
         val editor = settings.edit().putBoolean("enabled", enabled)
-        // Each opt-in starts a new session. Turning capture off never imports a backlog later.
-        if (this.enabled != enabled || settings.getString("session", null) == null) editor.putString("session", java.util.UUID.randomUUID().toString())
+        // Opt-out conserva la sesión para no perder un worker ya aceptado; solo un opt-in
+        // nuevo (o la primera activación) genera sesión y evita importar el backlog antiguo.
+        if (shouldStartWalletSession(enabled, wasEnabled, hadSession)) {
+            editor.putString("session", java.util.UUID.randomUUID().toString())
+        }
         check(editor.commit()) { "WALLET_SETTINGS_FAILED" }
     }
     @Synchronized
@@ -47,7 +58,8 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
         WalletPaymentPolicy.validate(payment)
         // Un worker encolado con una sesión anterior no puede volver a escribir el gasto
         // después de desactivar Wallet o de borrar la cuenta.
-        if (!mayCapture(enabled, session, captureSession())) return@withTransaction false
+        val storedSession = settings.getString("session", "").orEmpty()
+        if (!mayCapture(session, storedSession)) return@withTransaction false
         val dao = database.automationDao()
         if (dao.record("wallet:${payment.eventId}") != null || dao.record(pendingId(payment.eventId)) != null) return@withTransaction false
         putCapture(WalletCaptureRecord(payment, session))
@@ -165,7 +177,10 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
         const val PREFERENCES = "finai_wallet_capture"
         const val WORK_TAG = "finai-wallet-capture"
 
-        internal fun mayCapture(enabled: Boolean, session: String, currentSession: String): Boolean =
-            enabled && session.isNotBlank() && session == currentSession
+        internal fun shouldStartWalletSession(enabled: Boolean, wasEnabled: Boolean, hasSession: Boolean): Boolean =
+            enabled && (!wasEnabled || !hasSession)
+
+        internal fun mayCapture(session: String, storedSession: String): Boolean =
+            session.isNotBlank() && session == storedSession
     }
 }

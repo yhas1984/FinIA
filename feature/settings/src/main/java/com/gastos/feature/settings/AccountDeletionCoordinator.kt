@@ -40,6 +40,8 @@ class AccountDeletionCoordinator @Inject constructor(
                 runCatching { googleSessionSignOut.signOut() }
                 runCatching { subscriptionRepository.signOutLocal() }
                 var cleanupFailed = false
+                // Decisión de producto: Wallet se apaga siempre, incluso si el usuario
+                // conserva sus datos locales, porque la cuenta ya no existe.
                 runCatching { localStateCleaner.clearWalletCapture() }
                     .onSuccess { if (!it) cleanupFailed = true }
                     .onFailure { cleanupFailed = true }

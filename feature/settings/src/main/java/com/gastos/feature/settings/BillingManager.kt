@@ -812,6 +812,15 @@ class BillingManager internal constructor(
             context.getSharedPreferences(LEGACY_BILLING_PREFS, Context.MODE_PRIVATE)
         )
         val cleared = clearBillingState(prefs, legacy)
+        val inMemory = prefs is InMemoryBillingPreferences
+        val secureFileDeleted = if (inMemory) deleteEncryptedBillingPreferences(context) else true
+        // Detiene consultas posteriores que podrían repoblar ack_token/signed_grant.
+        val connectionEnded = runCatching {
+            billingClient?.endConnection()
+            true
+        }.getOrDefault(false)
+        billingClient = null
+        isStartingConnection = false
         playEntitled = false
         debugOverride = false
         _isPremium.value = false
@@ -820,7 +829,7 @@ class BillingManager internal constructor(
         _premiumPurchaseToken.value = null
         _hasPendingPurchase.value = false
         _billingNotice.value = null
-        return cleared
+        return cleared && secureFileDeleted && connectionEnded
     }
 
     fun clearError() {

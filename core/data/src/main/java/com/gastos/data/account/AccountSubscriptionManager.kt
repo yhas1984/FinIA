@@ -159,11 +159,16 @@ class AccountSubscriptionManager @Inject constructor(
         return when (val result = api.subscriptionStatus(token, refresh = false)) {
             is ApiResult.Success -> {
                 val value = result.value
-                store.setSubscription(value.subscription ?: store.state.value.subscription)
                 store.updateQuota(value.quota.copy(aviso80 = value.aviso80))
                 if (value.estado in ACTIVE_STATES) {
+                    store.setSubscription(value.subscription ?: store.state.value.subscription)
+                    store.setNeedsRelink(false)
                     store.setManagedEnabled(true)
                 } else {
+                    // No conservar una suscripción antigua ACTIVA: Premium mostraría
+                    // «activa y vinculada» con un warning de que no lo está.
+                    store.setSubscription(null)
+                    store.setNeedsRelink(true)
                     store.setManagedEnabled(false)
                     store.setWarning("Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave.")
                 }

@@ -93,11 +93,11 @@ class AccountDeletionCoordinatorTest {
     ) : AccountLocalStateCleaner {
         var walletCleared = 0
         var billingCleared = 0
-        override fun clearWalletCapture(): Boolean {
+        override suspend fun clearWalletCapture(): Boolean {
             walletCleared++
             return walletOk
         }
-        override fun clearBillingState(): Boolean {
+        override suspend fun clearBillingState(): Boolean {
             billingCleared++
             return billingOk
         }
