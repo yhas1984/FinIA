@@ -35,12 +35,31 @@ class BillingCatalogTest {
         val offer = AiPlanOffer(
             basePlanId = "mensual",
             offerToken = "token",
+            priceSummary = "5,99 €/mes",
             formattedPrice = "5,99 €",
             offerId = "lanzamiento",
-            isLaunchOffer = true
+            isLaunchOffer = true,
+            pricingPhases = listOf(AiPricePhase("5,99 €", "P1M", 1))
         )
-        assertEquals("5,99 €", offer.formattedPrice)
+        assertEquals("5,99 €/mes", offer.priceSummary)
         assertTrue(offer.isLaunchOffer)
         assertFalse(BillingCatalog.isValidBasePlan("lanzamiento"))
+    }
+
+    @Test
+    fun `two price phases show promo duration and later renewal`() {
+        val phases = listOf(
+            AiPricePhase("5,99 €", "P1M", 12),
+            AiPricePhase("7,99 €", "P1M", 1)
+        )
+        assertEquals(
+            "5,99 €/mes durante 12 meses, luego 7,99 €/mes",
+            buildPriceSummary(phases)
+        )
+    }
+
+    @Test
+    fun `annual single phase uses year suffix`() {
+        assertEquals("79,99 €/año", buildPriceSummary(listOf(AiPricePhase("79,99 €", "P1Y", 1))))
     }
 }

@@ -228,6 +228,25 @@ class SettingsRepository @Inject constructor(
         secureStorage.putString(SecureStorage.KEY_GEMINI_API_KEY, apiKey)
     }
 
+    /**
+     * Borrado local solicitado al eliminar cuenta: clave BYOK, instrucciones, consentimiento
+     * de IA, perfil/fiscalidad y lista de espera. No toca ajustes de apariencia ni moneda.
+     */
+    suspend fun clearSensitiveUserData() {
+        secureStorage.remove(SecureStorage.KEY_GEMINI_API_KEY)
+        context.dataStore.edit { preferences ->
+            preferences.remove(Keys.SYSTEM_INSTRUCTIONS)
+            preferences.remove(Keys.GEMINI_CONSENT_V1)
+            preferences.remove(Keys.GEMINI_CONSENT_ACCEPTED_AT)
+            preferences.remove(Keys.USER_PROFILE_MODE)
+            preferences.remove(Keys.FISCAL_SETUP_JSON)
+            preferences.remove(Keys.FISCAL_SETUP_NOTICE_SEEN)
+            preferences.remove(Keys.PRO_WAITLIST_EMAIL)
+            preferences.remove(Keys.PLAY_COUNTRY)
+            preferences.remove(Keys.DEFAULT_COUNTRY_CHOSEN)
+        }
+    }
+
     suspend fun updateSystemInstructions(instructions: String) {
         context.dataStore.edit { preferences ->
             preferences[Keys.SYSTEM_INSTRUCTIONS] = instructions

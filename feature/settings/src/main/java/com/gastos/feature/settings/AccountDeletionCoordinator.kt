@@ -1,6 +1,7 @@
 package com.gastos.feature.settings
 
 import com.gastos.repository.AccountAuthRepository
+import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.ApiResult
 import com.gastos.repository.FinAiApiClient
 import com.gastos.repository.LocalDataCleaner
@@ -8,20 +9,22 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed interface DeleteAccountResult {
-    data object Deleted : DeleteAccountResult
+    /** [localCleanupFailed] no invalida el borrado de la cuenta, pero debe avisarse. */
+    data class Deleted(val localCleanupFailed: Boolean = false) : DeleteAccountResult
     data object ReauthRequired : DeleteAccountResult
     data object NotSignedIn : DeleteAccountResult
     data class Failed(val message: String) : DeleteAccountResult
 }
 
 /**
- * Orden obligatorio del borrado: `DELETE /v2/account` → 200 → cerrar sesión local →
- * borrar Room solo si el usuario marcó la casilla (desmarcada por defecto).
+ * Orden obligatorio del borrado: `DELETE /v2/account` con `ok:true` → cerrar sesión y
+ * limpiar el almacén de sesión → borrar datos locales solo si el usuario marcó la casilla.
  */
 @Singleton
 class AccountDeletionCoordinator @Inject constructor(
     private val auth: AccountAuthRepository,
     private val api: FinAiApiClient,
+    private val subscriptionRepository: AccountSubscriptionRepository,
     private val localDataCleaner: LocalDataCleaner
 ) {
 
@@ -30,9 +33,14 @@ class AccountDeletionCoordinator @Inject constructor(
             ?: return DeleteAccountResult.NotSignedIn
         return when (val result = api.deleteAccount(idToken)) {
             is ApiResult.Success -> {
-                auth.signOut()
-                if (deleteLocalData) localDataCleaner.clearLocalData()
-                DeleteAccountResult.Deleted
+                runCatching { auth.signOut() }
+                runCatching { subscriptionRepository.signOutLocal() }
+                var cleanupFailed = false
+                if (deleteLocalData) {
+                    runCatching { localDataCleaner.clearLocalData() }
+                        .onFailure { cleanupFailed = true }
+                }
+                DeleteAccountResult.Deleted(cleanupFailed)
             }
             is ApiResult.Failure -> when {
                 result.code == "REAUTH_REQUIRED" -> DeleteAccountResult.ReauthRequired

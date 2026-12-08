@@ -15,7 +15,6 @@ interface AccountSessionStore {
         expiresAt: String?,
         subscription: SubscriptionInfo?,
         quota: QuotaSnapshot,
-        purchaseToken: String,
         productId: String,
         basePlanId: String?
     )

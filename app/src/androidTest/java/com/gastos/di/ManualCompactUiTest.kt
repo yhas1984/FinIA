@@ -44,13 +44,9 @@ class ManualCompactUiTest {
         val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         File(context.filesDir,"manual-sheets-ui/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
     }
-    private fun scrollToAssistant(description: String) {
-        compose.onNodeWithTag("dashboard_list").performScrollToNode(hasContentDescription(description))
-    }
     private fun manual(income: Boolean) {
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
-        scrollToAssistant(text(com.gastos.feature.dashboard.R.string.assistant_row_description))
-        compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.assistant_row_description)).performClick()
+        compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).performClick()
         compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.chatbot_scan)).performClick()
         compose.onNodeWithText(text(if (income) com.gastos.feature.chatbot.R.string.manual_income else com.gastos.feature.chatbot.R.string.manual_expense)).performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -62,6 +58,7 @@ class ManualCompactUiTest {
                 .settingsRepository()
                 .apply {
                     updateUserProfileMode(UserProfileMode.AUTONOMO)
+                    updateGeminiApiKey("test-key-for-ui")
                     markOnboardingSeen()
                 }
         }

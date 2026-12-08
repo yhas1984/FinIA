@@ -55,8 +55,10 @@ class AIServiceManagedTest {
 
     private class FakeApi(var responses: MutableList<ApiResult<AiProxyResponse>>) : FinAiApiClient {
         var calls = 0
+        val requests = mutableListOf<AiChatRequest>()
         override suspend fun chat(sessionToken: String, request: AiChatRequest): ApiResult<AiProxyResponse> {
             calls++
+            requests += request
             return responses.removeAt(0)
         }
         override suspend fun getProfile(idToken: String): ApiResult<AccountProfile> = error("not used")
@@ -64,7 +66,7 @@ class AIServiceManagedTest {
         override suspend fun deleteAccount(idToken: String): ApiResult<Unit> = error("not used")
         override suspend fun verifySubscription(idToken: String, request: VerifySubscriptionRequest): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun subscriptionStatus(sessionToken: String, refresh: Boolean, purchaseToken: String?): ApiResult<SubscriptionStatus> = error("not used")
-        override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String): ApiResult<AiProxyResponse> = error("not used")
+        override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String, idempotencyKey: String?): ApiResult<AiProxyResponse> = error("not used")
     }
 
     private class FakeConsent : AiConsentProvider {
@@ -116,6 +118,9 @@ class AIServiceManagedTest {
         assertEquals(1, session.refreshes)
         assertTrue(session.lastQuota?.aviso80 == true)
         assertTrue(session.state.value.managedAiEnabled)
+        assertEquals(2, api.requests.size)
+        assertEquals(api.requests[0].idempotencyKey, api.requests[1].idempotencyKey)
+        assertEquals(listOf("user"), api.requests[0].mensajes.map { it.rol })
     }
 
     @Test
@@ -162,6 +167,27 @@ class AIServiceManagedTest {
         assertEquals("Falta el archivo", result.message)
         assertEquals(1, api.calls)
         assertEquals(0, session.refreshes)
+    }
+
+    @Test
+    fun `second managed turn sends history as rol and texto`() = runBlocking {
+        val session = FakeSession()
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Success(AiProxyResponse("""{"action":"chat","response":"primera"}""", null, QuotaSnapshot())),
+                ApiResult.Success(AiProxyResponse("""{"action":"chat","response":"segunda"}""", null, QuotaSnapshot()))
+            )
+        )
+        val (ai, _) = service(api, session)
+
+        assertTrue(ai.processCommand("hola").success)
+        assertTrue(ai.processCommand("y la semana pasada").success)
+
+        val secondRequest = api.requests[1]
+        assertEquals(listOf("user", "model", "user"), secondRequest.mensajes.map { it.rol })
+        assertEquals("hola", secondRequest.mensajes[0].texto)
+        assertTrue(secondRequest.mensajes[1].texto.contains("primera"))
+        assertEquals("y la semana pasada", secondRequest.mensajes[2].texto)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.gastos.data.account
 import android.content.Context
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.QuotaSnapshot
+import com.gastos.domain.account.SubscriptionLinkState
 import com.gastos.domain.account.SubscriptionPurchase
 import com.gastos.repository.AccountAuthRepository
 import com.gastos.repository.AccountPurchaseProvider
@@ -15,7 +16,9 @@ import com.gastos.repository.SubscriptionStatus
 import com.gastos.repository.VerifiedSubscription
 import com.gastos.repository.VerifySubscriptionRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -31,29 +34,40 @@ class AccountSubscriptionManager @Inject constructor(
 ) : AiSessionProvider, AccountSubscriptionRepository {
 
     private val refreshMutex = Mutex()
+    private val _linkState = MutableStateFlow(SubscriptionLinkState())
+    override val linkState: StateFlow<SubscriptionLinkState> = _linkState.asStateFlow()
 
     override val state: StateFlow<AccountSessionState> = store.state
     override val sessionState: StateFlow<AccountSessionState> = store.state
 
     override suspend fun sessionToken(forceRefresh: Boolean): String? {
         val current = store.state.value
-        if (!forceRefresh && current.sessionToken != null) return current.sessionToken
+        val expiry = current.sessionExpiresAtMillis
+        val tokenValid = current.sessionToken != null &&
+            (expiry == null || expiry > System.currentTimeMillis() + 30_000L)
+        if (!forceRefresh && tokenValid) return current.sessionToken
         return refreshMutex.withLock {
             if (!forceRefresh) {
-                val cached = store.state.value.sessionToken
-                if (cached != null) return@withLock cached
+                val cached = store.state.value
+                val cachedExpiry = cached.sessionExpiresAtMillis
+                val stillValid = cached.sessionToken != null &&
+                    (cachedExpiry == null || cachedExpiry > System.currentTimeMillis() + 30_000L)
+                if (stillValid) return@withLock cached.sessionToken
             }
             refreshLocked()?.sessionToken
         }
     }
 
     override suspend fun recordQuota(quota: QuotaSnapshot?) {
+        if (quota == null) return
         store.updateQuota(quota)
-        if (quota?.aviso80 == true && store.state.value.warning == null) {
+        if (quota.aviso80 && store.state.value.warning == null) {
             store.setWarning(
                 "Has usado el 80 % de tu cuota mensual de IA. Te quedan " +
                     "${quota.escaneosRestantes ?: 0} escaneos y ${quota.consultasRestantes ?: 0} consultas."
             )
+        } else if (!quota.aviso80 && store.state.value.warning != null) {
+            store.setWarning(null)
         }
     }
 
@@ -70,8 +84,11 @@ class AccountSubscriptionManager @Inject constructor(
     override suspend fun verifyAiSubscription(
         purchase: SubscriptionPurchase
     ): ApiResult<VerifiedSubscription> {
+        _linkState.value = SubscriptionLinkState(linking = true)
         val idToken = auth.currentIdToken(forceRefresh = false)
-            ?: return ApiResult.Failure(401, "TOKEN_INVALIDO", "Vuelve a iniciar sesión para vincular la suscripción.")
+        if (idToken == null) {
+            return failLink("Inicia sesión para vincular tu suscripción de IA.", "SIN_CUENTA")
+        }
         val result = api.verifySubscription(
             idToken,
             VerifySubscriptionRequest(
@@ -82,25 +99,39 @@ class AccountSubscriptionManager @Inject constructor(
                 purchaseToken = purchase.purchaseToken
             )
         )
-        if (result is ApiResult.Success) {
-            result.value.sessionToken?.let { token ->
+        return when (result) {
+            is ApiResult.Success -> {
+                val token = result.value.sessionToken
+                if (token.isNullOrBlank()) {
+                    return failLink(
+                        "Google Play confirmó la compra, pero FinAI no pudo crear la sesión de IA. Reintenta vincular.",
+                        "SIN_SESION"
+                    )
+                }
                 store.saveVerifiedSubscription(
                     sessionToken = token,
                     expiresAt = result.value.expiresAt,
                     subscription = result.value.subscription,
                     quota = result.value.quota.copy(aviso80 = result.value.aviso80),
-                    purchaseToken = purchase.purchaseToken,
                     productId = purchase.productId,
-                    basePlanId = purchase.basePlanId
+                    basePlanId = result.value.subscription?.basePlanId ?: purchase.basePlanId
                 )
+                _linkState.value = SubscriptionLinkState(linked = true)
+                result
             }
+            is ApiResult.Failure -> failLink(result.message, result.code ?: "ERROR")
         }
-        return result
+    }
+
+    override suspend fun retryLink(): ApiResult<VerifiedSubscription> {
+        val purchase = purchases.aiSubscriptionPurchase.value
+            ?: return failLink("No encontramos una suscripción activa en Google Play.", "SIN_COMPRA")
+        return verifyAiSubscription(purchase)
     }
 
     override suspend fun linkLegacyPremium(purchaseToken: String): ApiResult<Unit> {
         val idToken = auth.currentIdToken(forceRefresh = false)
-            ?: return ApiResult.Failure(401, "TOKEN_INVALIDO", "Vuelve a iniciar sesión para vincular Pro.")
+            ?: return ApiResult.Failure(401, "SIN_CUENTA", "Vuelve a iniciar sesión para vincular Pro.")
         return when (
             val result = api.verifySubscription(
                 idToken,
@@ -121,12 +152,12 @@ class AccountSubscriptionManager @Inject constructor(
         val token = sessionToken(forceRefresh = false) ?: return ApiResult.Failure(
             httpStatus = 401,
             code = "TOKEN_INVALIDO",
-            message = "Tu sesión de IA ha caducado. Vuelve a verificar la suscripción."
+            message = "Tu sesión de IA ha caducado. Vuelve a vincular la suscripción."
         )
         return when (val result = api.subscriptionStatus(token, refresh = false)) {
             is ApiResult.Success -> {
                 val value = result.value
-                store.setSubscription(value.subscription)
+                store.setSubscription(value.subscription ?: store.state.value.subscription)
                 store.updateQuota(value.quota.copy(aviso80 = value.aviso80))
                 if (value.estado in ACTIVE_STATES) {
                     store.setManagedEnabled(true)
@@ -138,12 +169,11 @@ class AccountSubscriptionManager @Inject constructor(
             }
             is ApiResult.Failure -> {
                 if (result.code == "TOKEN_INVALIDO") {
-                    val refreshed = refreshMutex.withLock { refreshLocked() }
-                        ?.sessionToken
+                    val refreshed = refreshMutex.withLock { refreshLocked() }?.sessionToken
                     if (refreshed != null && refreshed != token) {
                         val retried = api.subscriptionStatus(refreshed, refresh = false)
                         if (retried is ApiResult.Success) {
-                            store.setSubscription(retried.value.subscription)
+                            store.setSubscription(retried.value.subscription ?: store.state.value.subscription)
                             store.updateQuota(retried.value.quota.copy(aviso80 = retried.value.aviso80))
                         }
                     }
@@ -154,45 +184,45 @@ class AccountSubscriptionManager @Inject constructor(
     }
 
     override suspend fun signOutLocal() {
-        store.clearSession()
+        store.clearAll()
+        _linkState.value = SubscriptionLinkState()
+    }
+
+    private suspend fun failLink(message: String, code: String): ApiResult<VerifiedSubscription> {
+        _linkState.value = SubscriptionLinkState(linked = false, error = message)
+        return ApiResult.Failure(0, code, message)
     }
 
     private suspend fun refreshLocked(): VerifiedSubscription? {
         val idToken = auth.currentIdToken(forceRefresh = false) ?: return null
-        val purchase = store.state.value.let { state ->
-            val token = state.purchaseToken
-            if (token == null) purchases.aiSubscriptionPurchase.value
-            else SubscriptionPurchase(
-                purchaseToken = token,
-                productId = state.productId ?: AI_SUBSCRIPTION_PRODUCT_ID,
-                basePlanId = state.basePlanId
-            )
-        } ?: return null
+        // El token de compra se consulta a Play; nunca se persiste en el almacén de sesión.
+        val purchase = purchases.aiSubscriptionPurchase.value ?: return null
         return when (
             val result = api.verifySubscription(
                 idToken,
                 VerifySubscriptionRequest(
                     packageName = context.packageName,
                     productType = "subs",
-                    productId = purchase.productId,
-                    basePlanId = purchase.basePlanId,
+                    productId = store.state.value.subscription?.productId ?: purchase.productId,
+                    // Play/backend manda: el plan persistido de la verificación tiene prioridad.
+                    basePlanId = store.state.value.subscription?.basePlanId ?: purchase.basePlanId,
                     purchaseToken = purchase.purchaseToken
                 )
             )
         ) {
             is ApiResult.Success -> {
                 val value = result.value
-                val sessionToken = value.sessionToken
-                if (sessionToken != null) {
+                val token = value.sessionToken
+                if (token != null) {
                     store.saveVerifiedSubscription(
-                        sessionToken = sessionToken,
+                        sessionToken = token,
                         expiresAt = value.expiresAt,
                         subscription = value.subscription,
                         quota = value.quota.copy(aviso80 = value.aviso80),
-                        purchaseToken = purchase.purchaseToken,
                         productId = purchase.productId,
-                        basePlanId = purchase.basePlanId
+                        basePlanId = value.subscription?.basePlanId ?: purchase.basePlanId
                     )
+                    _linkState.value = SubscriptionLinkState(linked = true)
                 }
                 value
             }
@@ -202,7 +232,6 @@ class AccountSubscriptionManager @Inject constructor(
 
     private companion object {
         const val PREMIUM_PRODUCT_ID = "finai_premium"
-        const val AI_SUBSCRIPTION_PRODUCT_ID = "finai_ai_150"
         val ACTIVE_STATES = setOf("ACTIVA", "EN_GRACIA", "CANCELADA_CON_ACCESO")
     }
 }

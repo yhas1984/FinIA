@@ -38,11 +38,56 @@ object BillingCatalog {
     }
 }
 
+/** Fase de precio de Play; se conserva para mostrar promo y renovación posterior. */
+data class AiPricePhase(
+    val formattedPrice: String,
+    val billingPeriod: String? = null,
+    val billingCycleCount: Int = 1
+)
+
 /** Oferta base ya consultada en Play, lista para `launchBillingFlow` con `offerToken`. */
 data class AiPlanOffer(
     val basePlanId: String,
     val offerToken: String,
-    val formattedPrice: String?,
+    val priceSummary: String?,
+    val formattedPrice: String? = priceSummary,
     val offerId: String? = null,
-    val isLaunchOffer: Boolean = false
+    val isLaunchOffer: Boolean = false,
+    val pricingPhases: List<AiPricePhase> = emptyList()
 )
+
+internal fun buildPriceSummary(phases: List<AiPricePhase>): String? {
+    if (phases.isEmpty()) return null
+    if (phases.size == 1) return phaseLabel(phases.first())
+    val first = phases.first()
+    val renewal = phases.last()
+    return "${phaseLabel(first)} durante ${phaseDuration(first)}, luego ${phaseLabel(renewal)}"
+}
+
+private fun phaseLabel(phase: AiPricePhase): String =
+    phase.formattedPrice + when (phase.billingPeriod?.uppercase()) {
+        "P1M" -> "/mes"
+        "P1Y" -> "/año"
+        "P1W" -> "/semana"
+        "P1D" -> "/día"
+        else -> ""
+    }
+
+private fun phaseDuration(phase: AiPricePhase): String {
+    val cycles = phase.billingCycleCount.coerceAtLeast(1)
+    val singular = when (phase.billingPeriod?.uppercase()) {
+        "P1M" -> "mes"
+        "P1Y" -> "año"
+        "P1W" -> "semana"
+        "P1D" -> "día"
+        else -> "periodo"
+    }
+    val plural = when (singular) {
+        "mes" -> "meses"
+        "año" -> "años"
+        "semana" -> "semanas"
+        "día" -> "días"
+        else -> "periodos"
+    }
+    return if (cycles > 1) "$cycles $plural" else "1 $singular"
+}

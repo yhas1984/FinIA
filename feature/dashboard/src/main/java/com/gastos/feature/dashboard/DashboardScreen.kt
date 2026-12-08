@@ -90,7 +90,7 @@ fun DashboardScreen(
     var showQuarterPicker by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    // Sin FAB en Inicio (v4.4): el asistente es una fila del contenido.
+    // El acceso al asistente en Inicio es el FAB (54 dp, esquina); no hay fila duplicada.
     val snackbarHostState = remember { SnackbarHostState() }
     var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
@@ -290,12 +290,6 @@ fun DashboardScreen(
                 }
             }
 
-            if (!customizationOnly && !uiState.isEditMode) {
-                item(key = "assistant_row") {
-                    AssistantRow(onClick = onNavigateToChat)
-                }
-            }
-
             if (!customizationOnly && !isPro && !uiState.isEditMode) {
                 item(key = "pro_card") {
                     HomeProCard(onOpenPro = onOpenPro)
@@ -460,33 +454,6 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
 }
 
 /** Fila secundaria del asistente IA (v4.4), sin FAB flotante. */
-@Composable
-private fun AssistantRow(onClick: () -> Unit) {
-    val assistantDescription = stringResource(R.string.assistant_row_description)
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().semantics {
-            contentDescription = assistantDescription
-        },
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        )
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(Icons.Default.SmartToy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text(
-                stringResource(R.string.assistant_row_label),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-        }
-    }
-}
 
 /** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
 @Composable

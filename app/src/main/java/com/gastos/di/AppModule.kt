@@ -330,6 +330,14 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideLocalDataCleaner(
+        database: AppDatabase,
+        settingsRepository: com.gastos.feature.settings.SettingsRepository
+    ): com.gastos.repository.LocalDataCleaner =
+        AppLocalDataCleaner(database, settingsRepository)
+
+    @Provides
+    @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
         val prepareResult = com.gastos.local.database.PreMigrationDatabaseBackup.prepareForOpen(
             context = context,

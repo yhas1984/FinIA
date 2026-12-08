@@ -19,12 +19,14 @@ object GoogleCredentialSignIn {
                     IllegalStateException("Google no está configurado en este build.")
                 )
             }
-            runCatching {
+            val token = try {
+                val nonce = java.util.UUID.randomUUID().toString()
                 val credentialManager = CredentialManager.create(context)
                 val request = GetCredentialRequest.Builder()
                     .addCredentialOption(
                         GetGoogleIdOption.Builder()
                             .setServerClientId(serverClientId)
+                            .setNonce(nonce)
                             .setFilterByAuthorizedAccounts(false)
                             .setAutoSelectEnabled(false)
                             .build()
@@ -39,6 +41,11 @@ object GoogleCredentialSignIn {
                 } else {
                     error("Google no devolvió un ID token.")
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return@withContext Result.failure(error)
             }
+            Result.success(token)
         }
 }

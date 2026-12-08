@@ -50,6 +50,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.datastore.preferences)
     implementation(libs.installreferrer)
+    implementation(libs.androidx.security.crypto)
     implementation(libs.firebase.auth)
     implementation(libs.okhttp)
 

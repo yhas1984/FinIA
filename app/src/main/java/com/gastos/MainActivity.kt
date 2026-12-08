@@ -4,15 +4,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import androidx.lifecycle.Lifecycle
@@ -238,7 +242,7 @@ class MainActivity : ComponentActivity() {
                 CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
             val accountSession by aiSessionProvider.state.collectAsStateWithLifecycle()
-            val hasManagedAiSubscription = accountSession.sessionToken != null && accountSession.managedAiEnabled
+            val hasManagedAiSubscription = accountSession.sessionToken != null
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled
@@ -286,7 +290,9 @@ private data class FloatingButtonSpec(
     val id: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val contentDescription: String,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    val shape: androidx.compose.ui.graphics.Shape? = null,
+    val border: BorderStroke? = null
 )
 
 // Rutas sin bottom bar
@@ -408,13 +414,31 @@ fun FinAIApp(
     LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
     val floatingButton = when (currentDestination?.route) {
-        // FAB del asistente en Inicio (restaurado tras la regresión 6850ed7b).
-        Screen.Dashboard.route -> FloatingButtonSpec(
-            id = FloatingButtonIds.DASHBOARD_AI,
-            icon = Icons.Filled.SmartToy,
-            contentDescription = stringResource(R.string.open_ai_assistant),
-            onClick = { navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
-        )
+        // FAB del asistente en Inicio · Orbe violeta 2.0.
+        Screen.Dashboard.route -> {
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            FloatingButtonSpec(
+                id = FloatingButtonIds.DASHBOARD_AI,
+                icon = Icons.Rounded.AutoAwesome,
+                contentDescription = stringResource(R.string.open_ai_assistant),
+                onClick = {
+                    if (HomeAiAccess.shouldOpenChat(
+                            byokKey = settingsState.settings.geminiApiKey,
+                            hasManagedSubscription = hasManagedAiSubscription
+                        )
+                    ) {
+                        navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+                    } else {
+                        jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
+                    }
+                },
+                shape = CircleShape,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.onPrimary.copy(alpha = if (isDark) 0.16f else 0.18f)
+                )
+            )
+        }
         Screen.Invoices.route -> FloatingButtonSpec(
             id = FloatingButtonIds.EXPENSES_ADD,
             icon = Icons.Filled.Add,
@@ -847,7 +871,9 @@ fun FinAIApp(
                     onClick = spec.onClick,
                     onPositionChanged = { position ->
                         onFloatingButtonPositionChanged(spec.id, position)
-                    }
+                    },
+                    shape = spec.shape ?: MaterialTheme.shapes.large,
+                    border = spec.border
                 )
             }
         }

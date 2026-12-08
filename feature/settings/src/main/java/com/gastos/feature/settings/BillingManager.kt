@@ -73,6 +73,9 @@ class BillingManager internal constructor(
         private const val KEY_ACK_NEXT_AT = "ack_next_at"
         private const val KEY_AI_ACTIVE = "ai_subscription_active"
         private const val KEY_AI_BASE_PLAN = "ai_subscription_base_plan"
+        private const val KEY_AI_ACK_TOKEN = "ai_ack_token"
+        private const val KEY_AI_ACK_ATTEMPT = "ai_ack_attempt"
+        private const val KEY_AI_ACK_NEXT_AT = "ai_ack_next_at"
         private const val AUTO_REFRESH_DEBOUNCE_MS = 5_000L
         private const val STALE_VERIFICATION_MS = 24L * 60L * 60L * 1000L
         const val PREMIUM_SKU = BillingCatalog.PREMIUM_PRODUCT_ID
@@ -195,6 +198,7 @@ class BillingManager internal constructor(
         queryProductDetails()
         queryPurchases()
         retryPendingAcknowledgeIfDue(force = force)
+        retryPendingAiAcknowledgeIfDue(force = force)
     }
 
     fun onAppResumed() {
@@ -248,14 +252,22 @@ class BillingManager internal constructor(
                     offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
                         offer.offerId?.equals("lanzamiento", ignoreCase = true) == true
                 } ?: offers.firstOrNull() ?: return@mapNotNull null
+                val phases = offer.pricingPhases.pricingPhaseList.map { phase ->
+                    AiPricePhase(
+                        formattedPrice = phase.formattedPrice,
+                        billingPeriod = phase.billingPeriod,
+                        billingCycleCount = phase.billingCycleCount
+                    )
+                }
                 AiPlanOffer(
                     basePlanId = basePlanId,
                     offerToken = offer.offerToken,
-                    // Primer tramo = lo que se cobra al suscribirse (5,99 € en la oferta de lanzamiento).
-                    formattedPrice = offer.pricingPhases.pricingPhaseList.firstOrNull()?.formattedPrice,
+                    priceSummary = buildPriceSummary(phases),
+                    formattedPrice = phases.firstOrNull()?.formattedPrice,
                     offerId = offer.offerId,
                     isLaunchOffer = offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
-                        offer.offerId?.equals("lanzamiento", ignoreCase = true) == true
+                        offer.offerId?.equals("lanzamiento", ignoreCase = true) == true,
+                    pricingPhases = phases
                 )
             }
 
@@ -380,15 +392,22 @@ class BillingManager internal constructor(
                 SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
                 return@queryPurchasesAsync
             }
-            val subscription = purchasesList.firstOrNull {
-                it.products.contains(AI_SUBSCRIPTION_SKU) &&
-                    it.purchaseState == Purchase.PurchaseState.PURCHASED
-            }
-            if (subscription == null) {
-                _aiSubscriptionPurchase.value = null
-                setAiSubscriptionActive(false)
-            } else {
-                handleAiSubscription(subscription)
+            val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
+            val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+            val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
+            when {
+                purchased != null -> handleAiSubscription(purchased)
+                pending != null -> {
+                    // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
+                    setPendingPurchase(true)
+                    _aiSubscriptionPurchase.value = null
+                    setAiSubscriptionActive(false)
+                }
+                else -> {
+                    _aiSubscriptionPurchase.value = null
+                    setAiSubscriptionActive(false)
+                    clearAiAckRetryState()
+                }
             }
         }
     }
@@ -406,6 +425,15 @@ class BillingManager internal constructor(
                     productId = AI_SUBSCRIPTION_SKU,
                     basePlanId = basePlanId
                 )
+                if (!purchase.isAcknowledged) {
+                    // El Worker también hace ack; esto evita el reembolso a los 3 días si falla.
+                    scheduleAiAckRetry(
+                        purchase.purchaseToken,
+                        attempt = 0,
+                        nextAt = System.currentTimeMillis()
+                    )
+                    retryPendingAiAcknowledgeIfDue(force = true)
+                }
             }
         }
     }
@@ -502,6 +530,80 @@ class BillingManager internal constructor(
         }
     }
 
+    private fun retryPendingAiAcknowledgeIfDue(force: Boolean) {
+        val client = billingClient ?: return
+        if (!client.isReady) return
+        val token = prefs.getString(KEY_AI_ACK_TOKEN, null) ?: return
+        val attempt = prefs.getInt(KEY_AI_ACK_ATTEMPT, 0)
+        val nextAt = prefs.getLong(KEY_AI_ACK_NEXT_AT, 0L)
+        if (!force && System.currentTimeMillis() < nextAt) return
+        val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
+        client.acknowledgePurchase(params) { result ->
+            when (result.responseCode) {
+                BillingClient.BillingResponseCode.OK -> {
+                    clearAiAckRetryState()
+                }
+                BillingClient.BillingResponseCode.ITEM_NOT_OWNED -> {
+                    clearAiAckRetryState()
+                    querySubscriptionPurchases()
+                }
+                else -> {
+                    val nextAttempt = attempt + 1
+                    scheduleAiAckRetry(
+                        token,
+                        nextAttempt,
+                        System.currentTimeMillis() + nextAckDelayMillis(attempt)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scheduleAiAckRetry(token: String, attempt: Int, nextAt: Long) {
+        prefs.putAll(
+            mapOf(
+                KEY_AI_ACK_TOKEN to token,
+                KEY_AI_ACK_ATTEMPT to attempt,
+                KEY_AI_ACK_NEXT_AT to nextAt
+            )
+        )
+        acknowledgeScheduler.schedule(nextAt - System.currentTimeMillis())
+    }
+
+    private fun clearAiAckRetryState() {
+        prefs.removeAll(setOf(KEY_AI_ACK_TOKEN, KEY_AI_ACK_ATTEMPT, KEY_AI_ACK_NEXT_AT))
+    }
+
+    private suspend fun processPendingAiAcknowledge() {
+        val token = prefs.getString(KEY_AI_ACK_TOKEN, null) ?: return
+        val client = awaitBillingClient()
+        if (client == null) {
+            val attempt = prefs.getInt(KEY_AI_ACK_ATTEMPT, 0)
+            scheduleAiAckRetry(token, attempt + 1, System.currentTimeMillis() + nextAckDelayMillis(attempt))
+            return
+        }
+        val result = withTimeoutOrNull(20_000L) {
+            suspendCancellableCoroutine<BillingResult> { continuation ->
+                client.acknowledgePurchase(
+                    AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
+                ) { billingResult ->
+                    if (continuation.isActive) continuation.resume(billingResult)
+                }
+                continuation.invokeOnCancellation { }
+            }
+        }
+        if (result == null || result.responseCode != BillingClient.BillingResponseCode.OK) {
+            if (result?.responseCode == BillingClient.BillingResponseCode.ITEM_NOT_OWNED) {
+                clearAiAckRetryState()
+                return
+            }
+            val attempt = prefs.getInt(KEY_AI_ACK_ATTEMPT, 0)
+            scheduleAiAckRetry(token, attempt + 1, System.currentTimeMillis() + nextAckDelayMillis(attempt))
+        } else {
+            clearAiAckRetryState()
+        }
+    }
+
     private fun revokePremium() {
         _premiumPurchaseToken.value = null
         prefs.removeAll(setOf(KEY_SIGNED_GRANT, KEY_GRANT_SUBJECT, KEY_LAST_VERIFIED_AT))
@@ -566,6 +668,7 @@ class BillingManager internal constructor(
     }
 
     internal suspend fun processPendingAcknowledge() {
+        processPendingAiAcknowledge()
         val token = prefs.getString(KEY_ACK_TOKEN, null) ?: return
         val client = awaitBillingClient() ?: run {
             val attempt = prefs.getInt(KEY_ACK_ATTEMPT, 0)

@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,16 +40,16 @@ fun AccountSettingsSection(
     var passwordVisible by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showReauth by remember { mutableStateOf(false) }
+    var legalAccepted by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
 
     LaunchedEffect(state.reauthRequired) {
         if (state.reauthRequired) showReauth = true
     }
-    LaunchedEffect(state.accountDeleted) {
-        if (state.accountDeleted) {
-            viewModel.consumeAccountDeleted()
-            onAccountDeleted()
-        }
+    LaunchedEffect(showReauth, state.reauthRequired) {
+        if (showReauth && !state.reauthRequired) showReauth = false
     }
+    // La confirmación se queda en pantalla: si falló la limpieza local, el usuario debe verlo.
 
     Column(
         modifier = Modifier
@@ -70,6 +71,26 @@ fun AccountSettingsSection(
         state.message?.let { Notice(it, isError = false, onDismiss = viewModel::clearMessage) }
         state.error?.let { Notice(it, isError = true, onDismiss = viewModel::clearMessage) }
 
+        if (state.accountDeleted) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Cuenta eliminada", fontWeight = FontWeight.Bold)
+                    Text(
+                        state.message ?: "La cuenta se eliminó en FinAI.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.consumeAccountDeleted()
+                            onAccountDeleted()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Volver a Ajustes") }
+                }
+            }
+            return
+        }
+
         when (val auth = state.authState) {
             is com.gastos.domain.account.AccountAuthState.Unavailable -> {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
@@ -84,10 +105,16 @@ fun AccountSettingsSection(
                 }
             }
             com.gastos.domain.account.AccountAuthState.SignedOut -> {
+                TermsAcceptance(
+                    accepted = legalAccepted,
+                    onAcceptedChange = { legalAccepted = it },
+                    onTerms = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/terms.html") } },
+                    onPrivacy = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/privacy.html") } }
+                )
                 if (state.googleConfigured) {
                     Button(
                         onClick = { viewModel.signInWithGoogle(context) },
-                        enabled = !state.isBusy,
+                        enabled = !state.isBusy && legalAccepted,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                     ) { Text("Continuar con Google") }
                     Text(
@@ -151,7 +178,8 @@ fun AccountSettingsSection(
                         if (signupTab) viewModel.signUpWithEmail(email, password, name)
                         else viewModel.signInWithEmail(email, password)
                     },
-                    enabled = !state.isBusy && email.contains("@") && password.length >= 8,
+                    enabled = !state.isBusy && email.contains("@") && password.length >= 8 &&
+                        (!signupTab || legalAccepted),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 ) { Text(if (signupTab) "Crear cuenta" else "Entrar") }
                 TextButton(
@@ -182,7 +210,13 @@ fun AccountSettingsSection(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("Vincular mi Pro existente a esta cuenta") }
                 }
-                SubscriptionStatusCard(state)
+                SubscriptionStatusCard(
+                    state = state,
+                    onLink = { viewModel.linkSubscription() }
+                )
+                state.linkError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
                 TextButton(
                     onClick = { viewModel.signOut() },
                     enabled = !state.isBusy,
@@ -214,9 +248,17 @@ fun AccountSettingsSection(
     if (showReauth) {
         ReauthDialog(
             isBusy = state.isBusy,
-            googleConfigured = state.googleConfigured,
-            onGoogle = { viewModel.reauthenticateWithGoogle(context) },
-            onPassword = { viewModel.reauthenticateWithPassword(it) },
+            providers = (state.authState as? com.gastos.domain.account.AccountAuthState.SignedIn)
+                ?.user?.providers.orEmpty(),
+            error = state.error,
+            onGoogle = {
+                viewModel.clearMessage()
+                viewModel.reauthenticateWithGoogle(context)
+            },
+            onPassword = {
+                viewModel.clearMessage()
+                viewModel.reauthenticateWithPassword(it)
+            },
             onDismiss = {
                 showReauth = false
                 viewModel.dismissReauth()
@@ -226,9 +268,35 @@ fun AccountSettingsSection(
 }
 
 @Composable
-private fun SubscriptionStatusCard(state: AccountUiState) {
+private fun TermsAcceptance(
+    accepted: Boolean,
+    onAcceptedChange: (Boolean) -> Unit,
+    onTerms: () -> Unit,
+    onPrivacy: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(checked = accepted, onCheckedChange = onAcceptedChange)
+            Text(
+                "Acepto los términos y la privacidad de FinAI.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onTerms, modifier = Modifier.heightIn(min = 48.dp)) { Text("Términos") }
+            TextButton(onClick = onPrivacy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Privacidad") }
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
     val subscription = state.session.subscription
-    if (subscription == null && state.session.sessionToken == null) return
+    if (subscription == null && state.session.sessionToken == null && !state.playSubscriptionActive) return
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("IA Gestionada", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -251,6 +319,17 @@ private fun SubscriptionStatusCard(state: AccountUiState) {
             }
             state.session.warning?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            if (state.playSubscriptionActive && state.session.sessionToken == null) {
+                Text(
+                    "Google Play tiene una suscripción activa. Inicia sesión o vincúlala para usar la cuota.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+                OutlinedButton(
+                    onClick = onLink,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Vincular suscripción") }
             }
         }
     }
@@ -277,12 +356,15 @@ private fun Notice(text: String, isError: Boolean, onDismiss: () -> Unit) {
 @Composable
 private fun ReauthDialog(
     isBusy: Boolean,
-    googleConfigured: Boolean,
+    providers: List<String>,
+    error: String?,
     onGoogle: () -> Unit,
     onPassword: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var password by remember { mutableStateOf("") }
+    val showGoogle = providers.isEmpty() || providers.any { it == "google.com" }
+    val showPassword = providers.isEmpty() || providers.any { it == "password" }
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
         title = { Text("Confirma que eres tú") },
@@ -293,26 +375,31 @@ private fun ReauthDialog(
                         "Después reintentaremos el borrado automáticamente.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                if (googleConfigured) {
+                if (showGoogle) {
                     Button(
                         onClick = onGoogle,
                         enabled = !isBusy,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("Reautenticar con Google") }
                 }
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Contraseña actual") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                TextButton(
-                    onClick = { onPassword(password) },
-                    enabled = !isBusy && password.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) { Text("Reautenticar con contraseña") }
+                if (showPassword) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Contraseña actual") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        onClick = { onPassword(password) },
+                        enabled = !isBusy && password.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Reautenticar con contraseña") }
+                }
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {},

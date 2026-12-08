@@ -49,6 +49,7 @@ data class DeleteAccountCopy(
     val title: String,
     val accountScope: String,
     val purchaseScope: String,
+    val subscriptionWarning: String,
     val localDataScope: String,
     val confirmLabel: String,
     val checkboxLabel: String
@@ -201,11 +202,16 @@ fun proPurchaseStateFromBilling(
 fun deleteAccountCopy(): DeleteAccountCopy = DeleteAccountCopy(
     title = "Eliminar cuenta",
     accountScope = "Se borran tu perfil y el acceso a Pro.",
-    purchaseScope = "La compra de Google Play se conserva y se puede restaurar.",
+    purchaseScope = "La compra única finai_premium (5,99 €, pago único) se conserva en Google Play y se puede restaurar.",
+    subscriptionWarning = "Si tienes la Suscripción IA finai_ai_150 activa, borrar la cuenta NO cancela la renovación en Google Play. Cáncelala en Play → Suscripciones antes de borrar si no quieres seguir pagando.",
     localDataScope = "Tus movimientos y datos de este móvil se borran solo si marcas la casilla.",
     confirmLabel = "Eliminar cuenta",
     checkboxLabel = "Borrar también los datos de este móvil"
 )
+
+/** Enlace oficial para gestionar/cancelar la suscripción comprada con esta app. */
+const val GOOGLE_PLAY_SUBSCRIPTIONS_URL =
+    "https://play.google.com/store/account/subscriptions?package=com.gastos.ingresos"
 
 /**
  * El gate de cuenta solo aplica a comprar/restaurar/vincular Pro. En Fase A está

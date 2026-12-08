@@ -39,12 +39,19 @@ data class SubscriptionStatus(
     val byokFallback: Boolean
 )
 
+data class AiChatMessage(
+    val rol: String,
+    val texto: String
+)
+
 data class AiChatRequest(
     val modo: String,
     val paisFiscal: String?,
     val monedaDefecto: String?,
-    val mensajes: List<String>,
-    val contextoResumen: String? = null
+    val mensajes: List<AiChatMessage>,
+    val contextoResumen: String? = null,
+    /** Se reutiliza en el reintento tras TOKEN_INVALIDO; si es null, el cliente genera UUID v4. */
+    val idempotencyKey: String? = null
 )
 
 data class AiFile(
@@ -103,6 +110,7 @@ interface FinAiApiClient {
     suspend fun ocr(
         sessionToken: String,
         file: AiFile,
-        metadataJson: String
+        metadataJson: String,
+        idempotencyKey: String? = null
     ): ApiResult<AiProxyResponse>
 }

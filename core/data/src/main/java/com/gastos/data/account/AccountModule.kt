@@ -5,7 +5,6 @@ import com.gastos.repository.AccountSessionStore
 import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.AiSessionProvider
 import com.gastos.repository.FinAiApiClient
-import com.gastos.repository.LocalDataCleaner
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -36,7 +35,6 @@ abstract class AccountModule {
     @Singleton
     abstract fun bindAiSessionProvider(impl: AccountSubscriptionManager): AiSessionProvider
 
-    @Binds
-    @Singleton
-    abstract fun bindLocalDataCleaner(impl: AndroidLocalDataCleaner): LocalDataCleaner
+    // LocalDataCleaner se compone en :app (Room + SettingsRepository) para no acoplar core:data
+    // a feature:settings. Ver AppModule.provideLocalDataCleaner.
 }

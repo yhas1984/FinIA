@@ -3,12 +3,16 @@ package com.gastos.feature.settings
 import com.gastos.domain.account.AccountAuthResult
 import com.gastos.domain.account.AccountAuthState
 import com.gastos.domain.account.AccountProfileType
+import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.AccountUser
+import com.gastos.domain.account.SubscriptionLinkState
+import com.gastos.domain.account.SubscriptionPurchase
 import com.gastos.repository.AccountAuthRepository
 import com.gastos.repository.AccountProfile
 import com.gastos.repository.AiChatRequest
 import com.gastos.repository.AiFile
 import com.gastos.repository.AiProxyResponse
+import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.ApiResult
 import com.gastos.repository.FinAiApiClient
 import com.gastos.repository.LocalDataCleaner
@@ -54,12 +58,26 @@ class AccountDeletionCoordinatorTest {
         override suspend fun verifySubscription(idToken: String, request: VerifySubscriptionRequest): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun subscriptionStatus(sessionToken: String, refresh: Boolean, purchaseToken: String?): ApiResult<SubscriptionStatus> = error("not used")
         override suspend fun chat(sessionToken: String, request: AiChatRequest): ApiResult<AiProxyResponse> = error("not used")
-        override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String): ApiResult<AiProxyResponse> = error("not used")
+        override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String, idempotencyKey: String?): ApiResult<AiProxyResponse> = error("not used")
     }
 
-    private class FakeCleaner : LocalDataCleaner {
+    private class FakeSubscriptions : AccountSubscriptionRepository {
+        override val sessionState = MutableStateFlow(AccountSessionState(sessionToken = "session"))
+        override val linkState = MutableStateFlow(SubscriptionLinkState())
+        var signedOut = 0
+        override suspend fun verifyAiSubscription(purchase: SubscriptionPurchase): ApiResult<VerifiedSubscription> = error("not used")
+        override suspend fun retryLink(): ApiResult<VerifiedSubscription> = error("not used")
+        override suspend fun linkLegacyPremium(purchaseToken: String): ApiResult<Unit> = error("not used")
+        override suspend fun refreshStatus(): ApiResult<SubscriptionStatus> = error("not used")
+        override suspend fun signOutLocal() { signedOut++ }
+    }
+
+    private class FakeCleaner(var fail: Boolean = false) : LocalDataCleaner {
         var cleared = 0
-        override suspend fun clearLocalData() { cleared++ }
+        override suspend fun clearLocalData() {
+            if (fail) error("Room bloqueada")
+            cleared++
+        }
     }
 
     @Test
@@ -67,7 +85,7 @@ class AccountDeletionCoordinatorTest {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val api = FakeApi(ApiResult.Failure(401, "REAUTH_REQUIRED", "Vuelve a iniciar sesión"))
-        val coordinator = AccountDeletionCoordinator(auth, api, cleaner)
+        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner)
 
         val result = coordinator.delete(deleteLocalData = true)
 
@@ -81,11 +99,13 @@ class AccountDeletionCoordinatorTest {
     fun `delete account keeps Room data when checkbox is unchecked by default`() = runBlocking {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
-        val coordinator = AccountDeletionCoordinator(auth, FakeApi(ApiResult.Success(Unit)), cleaner)
+        val coordinator = AccountDeletionCoordinator(
+            auth, FakeApi(ApiResult.Success(Unit)), FakeSubscriptions(), cleaner
+        )
 
         val result = coordinator.delete(deleteLocalData = false)
 
-        assertEquals(DeleteAccountResult.Deleted, result)
+        assertEquals(DeleteAccountResult.Deleted(), result)
         assertEquals(1, auth.signedOut)
         assertEquals(0, cleaner.cleared)
     }
@@ -94,13 +114,34 @@ class AccountDeletionCoordinatorTest {
     fun `delete account wipes Room only when the user checked the box`() = runBlocking {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
-        val coordinator = AccountDeletionCoordinator(auth, FakeApi(ApiResult.Success(Unit)), cleaner)
+
+        val subscriptions = FakeSubscriptions()
+        val coordinator = AccountDeletionCoordinator(
+            auth, FakeApi(ApiResult.Success(Unit)), subscriptions, cleaner
+        )
 
         val result = coordinator.delete(deleteLocalData = true)
 
-        assertEquals(DeleteAccountResult.Deleted, result)
+        assertEquals(DeleteAccountResult.Deleted(), result)
         assertEquals(1, auth.signedOut)
+        assertEquals(1, subscriptions.signedOut)
         assertEquals(1, cleaner.cleared)
+    }
+
+    @Test
+    fun `local cleanup failure is reported without undoing account deletion`() = runBlocking {
+        val auth = FakeAuth()
+        val coordinator = AccountDeletionCoordinator(
+            auth,
+            FakeApi(ApiResult.Success(Unit)),
+            FakeSubscriptions(),
+            FakeCleaner(fail = true)
+        )
+
+        val result = coordinator.delete(deleteLocalData = true)
+
+        assertEquals(DeleteAccountResult.Deleted(localCleanupFailed = true), result)
+        assertEquals(1, auth.signedOut)
     }
 
     @Test
@@ -110,6 +151,7 @@ class AccountDeletionCoordinatorTest {
         val coordinator = AccountDeletionCoordinator(
             auth,
             FakeApi(ApiResult.Failure(500, "ERROR_INTERNO", "Fallo temporal")),
+            FakeSubscriptions(),
             cleaner
         )
 
@@ -125,13 +167,13 @@ class AccountDeletionCoordinatorTest {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val api = FakeApi(ApiResult.Failure(401, "REAUTH_REQUIRED", "reauth"))
-        val coordinator = AccountDeletionCoordinator(auth, api, cleaner)
+        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner)
 
         assertEquals(DeleteAccountResult.ReauthRequired, coordinator.delete(deleteLocalData = false))
         api.deleteResult = ApiResult.Success(Unit)
         val retried = coordinator.retryAfterReauth(deleteLocalData = false)
 
-        assertEquals(DeleteAccountResult.Deleted, retried)
+        assertEquals(DeleteAccountResult.Deleted(), retried)
         assertEquals(2, api.deleteCalls)
         assertEquals(0, cleaner.cleared)
         assertFalse(cleaner.cleared > 0)

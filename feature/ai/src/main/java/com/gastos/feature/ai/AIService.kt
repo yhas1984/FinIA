@@ -31,6 +31,7 @@ import com.gastos.repository.ApiResult
 import com.gastos.repository.CurrencyPreference
 import com.gastos.repository.FinAiApiClient
 import com.gastos.repository.AiChatRequest
+import com.gastos.repository.AiChatMessage
 import com.gastos.repository.AiFile
 import com.gastos.repository.AiProxyResponse
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -223,7 +224,7 @@ class AIService @Inject constructor(
                 return@withLock AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
             }
             if (managedAvailable()) {
-                val managed = managedChat("chat", listOf(command))
+                val managed = managedChat("chat", command)
                 if (managed is ApiResult.Success) {
                     recordTurn(command, managed.value.text)
                     return@withLock parseCommandResponse(managed.value.text, command)
@@ -257,7 +258,7 @@ class AIService @Inject constructor(
                     throw IllegalStateException(GeminiConsentGate.BLOCK_MESSAGE)
                 }
                 if (managedAvailable()) {
-                    val managed = managedChat("chat", listOf(userMsg))
+                    val managed = managedChat("chat", userMsg)
                     if (managed is ApiResult.Success) {
                         recordTurn(userMsg, managed.value.text)
                         emit(managed.value.text)
@@ -489,16 +490,29 @@ class AIService @Inject constructor(
 
     private suspend fun managedChat(
         modo: String,
-        messages: List<String>
+        currentMessage: String
     ): ApiResult<AiProxyResponse> {
+        var token = aiSessionProvider.sessionToken()
+            ?: aiSessionProvider.sessionToken(forceRefresh = true)
+            ?: return ApiResult.Failure(401, "TOKEN_INVALIDO", "No hay una sesión de IA activa.")
         val request = AiChatRequest(
             modo = modo,
             paisFiscal = currentFiscalCountry,
             monedaDefecto = getDefaultCurrency(),
-            mensajes = messages
+            mensajes = buildManagedChatMessages(
+                history = chatHistory.mapNotNull { content ->
+                    val text = content.textParts.joinToString(" ") { it.text }.trim().takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    AiChatMessage(
+                        rol = if (content.role == ROLE_MODEL) "model" else "user",
+                        texto = text.take(MANAGED_MAX_CHARS_PER_MESSAGE)
+                    )
+                },
+                currentMessage = currentMessage
+            ),
+            // La misma clave en el reintento tras TOKEN_INVALIDO evita duplicar la operación.
+            idempotencyKey = java.util.UUID.randomUUID().toString()
         )
-        var token = aiSessionProvider.sessionToken()
-            ?: return ApiResult.Failure(401, "TOKEN_INVALIDO", "No hay una sesión de IA activa.")
         var result = finAiApiClient.chat(token, request)
         if (result is ApiResult.Failure && result.code == "TOKEN_INVALIDO") {
             token = aiSessionProvider.sessionToken(forceRefresh = true)
@@ -509,7 +523,7 @@ class AIService @Inject constructor(
     }
 
     private suspend fun queryManaged(query: String, hoy: String): AIResult? {
-        val first = managedChat("query", listOf(query))
+        val first = managedChat("query", query)
         if (first is ApiResult.Failure) {
             return if (byokConfigured() && canFallbackToByok(first)) {
                 null
@@ -522,10 +536,8 @@ class AIService @Inject constructor(
         if (errores.isNotEmpty()) {
             val corrected = managedChat(
                 "query",
-                listOf(
-                    query + "\n\nLa respuesta anterior no es válida: " + errores.joinToString() +
-                        "\nDevuelve SOLO el JSON corregido."
-                )
+                query + "\n\nLa respuesta anterior no es válida: " + errores.joinToString() +
+                    "\nDevuelve SOLO el JSON corregido."
             )
             if (corrected is ApiResult.Success &&
                 QuerySpecValidator.validate(corrected.value.text, hoy).isEmpty()
@@ -554,13 +566,15 @@ class AIService @Inject constructor(
             .put("perfil_ocr", profile.name.lowercase(Locale.ROOT))
             .toString()
         var token = aiSessionProvider.sessionToken()
+            ?: aiSessionProvider.sessionToken(forceRefresh = true)
             ?: return DocumentReadResult.Failure(
                 managedFailureMessage(ApiResult.Failure(401, "TOKEN_INVALIDO", "No hay una sesión de IA activa."))
             )
-        var result = finAiApiClient.ocr(token, file, metadata)
+        val idempotencyKey = java.util.UUID.randomUUID().toString()
+        var result = finAiApiClient.ocr(token, file, metadata, idempotencyKey)
         if (result is ApiResult.Failure && result.code == "TOKEN_INVALIDO") {
             val refreshedToken = aiSessionProvider.sessionToken(forceRefresh = true)
-            if (refreshedToken != null) result = finAiApiClient.ocr(refreshedToken, file, metadata)
+            if (refreshedToken != null) result = finAiApiClient.ocr(refreshedToken, file, metadata, idempotencyKey)
         }
         result = trackManagedProxy(result)
         if (result is ApiResult.Failure) {
@@ -586,12 +600,19 @@ class AIService @Inject constructor(
     }
 
     private suspend fun proxyFile(uri: Uri, isPdf: Boolean): AiFile? = withContext(Dispatchers.IO) {
+        // Comprueba el tamaño declarado antes de leer el stream completo.
+        val declaredLength = runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull()
         if (isPdf) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return@withContext null
+            if (declaredLength != null && declaredLength > MAX_PROXY_PDF_BYTES) return@withContext null
+            val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                input.readBytesLimited(MAX_PROXY_PDF_BYTES)
+            } ?: return@withContext null
             if (bytes.size > MAX_PROXY_PDF_BYTES) return@withContext null
             AiFile(bytes, "documento.pdf", "application/pdf")
         } else {
+            if (declaredLength != null && declaredLength > MAX_PROXY_IMAGE_SOURCE_BYTES) return@withContext null
             val bitmap = uriToBitmap(uri) ?: return@withContext null
             val opaque = if (bitmap.hasAlpha()) bitmap.toOpaqueBitmap() else bitmap
             val output = ByteArrayOutputStream()
@@ -1186,6 +1207,7 @@ class AIService @Inject constructor(
         private const val MIME_TYPE_JPEG = "image/jpeg"
         private const val MAX_PROXY_PDF_BYTES = 10 * 1024 * 1024
         private const val MAX_PROXY_IMAGE_BYTES = 6 * 1024 * 1024
+        private const val MAX_PROXY_IMAGE_SOURCE_BYTES = 25 * 1024 * 1024
         private const val CHAT_THINKING_LEVEL = "low"
         private const val QUERY_THINKING_LEVEL = "low"
         private const val OCR_RESPONSE_MIME_TYPE = "application/json"
@@ -1350,6 +1372,43 @@ private object InactiveFinAiApiClient : FinAiApiClient {
     override suspend fun ocr(
         sessionToken: String,
         file: com.gastos.repository.AiFile,
-        metadataJson: String
+        metadataJson: String,
+        idempotencyKey: String?
     ) = unavailable()
+}
+
+internal const val MANAGED_MAX_MESSAGES = 12
+internal const val MANAGED_MAX_CHARS_PER_MESSAGE = 2_000
+internal const val MANAGED_MAX_TOTAL_CHARS = 16_000
+
+/** Historial + mensaje actual en el formato `{rol, texto}` del proxy, recortado al contrato. */
+internal fun buildManagedChatMessages(
+    history: List<AiChatMessage>,
+    currentMessage: String
+): List<AiChatMessage> {
+    val all = (history + AiChatMessage("user", currentMessage))
+        .takeLast(MANAGED_MAX_MESSAGES)
+    val selected = ArrayDeque<AiChatMessage>()
+    var totalChars = 0
+    for (message in all.asReversed()) {
+        val text = message.texto.take(MANAGED_MAX_CHARS_PER_MESSAGE)
+        if (selected.isNotEmpty() && totalChars + text.length > MANAGED_MAX_TOTAL_CHARS) break
+        selected.addFirst(AiChatMessage(message.rol, text))
+        totalChars += text.length
+    }
+    return selected.toList()
+}
+
+private fun java.io.InputStream.readBytesLimited(maxBytes: Int): ByteArray? {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val read = read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
 }

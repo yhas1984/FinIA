@@ -91,6 +91,33 @@ fun PremiumScreen(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }
+            accountState.linkError?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            accountState.error?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            accountState.message?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             // Icono principal
             Icon(
                 Icons.Filled.Star,
@@ -352,12 +379,14 @@ fun PremiumScreen(
                 Spacer(modifier = Modifier.height(24.dp))
                 AiIncludedSection(
                     monthlyPrice = uiState.aiPlanOffers
-                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_MONTHLY }?.formattedPrice,
+                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_MONTHLY }?.priceSummary,
                     annualPrice = uiState.aiPlanOffers
-                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.formattedPrice,
+                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.priceSummary,
                     isLaunchOffer = uiState.aiPlanOffers.any { it.isLaunchOffer },
-                    isActive = uiState.isAiSubscriptionActive,
+                    isPlayActive = uiState.isAiSubscriptionActive,
+                    isLinked = accountState.session.sessionToken != null,
                     warning = accountState.session.warning,
+                    onLink = { accountViewModel.linkSubscription() },
                     onActivate = { basePlanId ->
                         val activity = context as? android.app.Activity
                         if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.SUBSCRIBE) != null) {
@@ -531,8 +560,10 @@ internal fun AiIncludedSection(
     monthlyPrice: String?,
     annualPrice: String?,
     isLaunchOffer: Boolean = false,
-    isActive: Boolean = false,
+    isPlayActive: Boolean = false,
+    isLinked: Boolean = false,
     warning: String? = null,
+    onLink: () -> Unit = {},
     onActivate: (basePlanId: String) -> Unit
 ) {
     Card(
@@ -547,12 +578,23 @@ internal fun AiIncludedSection(
                 text = "IA Incluida · opcional",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
-            if (isActive) {
-                Text(
-                    "Suscripción activa. La IA usa la cuota gestionada sin configurar clave.",
+            when {
+                isLinked -> Text(
+                    "Suscripción activa y vinculada. La IA usa la cuota gestionada sin configurar clave.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+                isPlayActive -> {
+                    Text(
+                        "Google Play tiene una suscripción activa, pero aún no está vinculada a tu cuenta FinAI.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    OutlinedButton(
+                        onClick = onLink,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Vincular mi suscripción") }
+                }
             }
             if (isLaunchOffer) {
                 Text(
@@ -573,18 +615,16 @@ internal fun AiIncludedSection(
             warning?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
-            val monthlyText = monthlyPrice?.let { "$it/mes" } ?: "Consultando precio…"
-            val annualText = annualPrice?.let { "$it/año" } ?: "Consultando precio…"
             OutlinedButton(
                 onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_MONTHLY) },
-                enabled = monthlyPrice != null && !isActive,
+                enabled = monthlyPrice != null && !isLinked,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("Activar mensual · $monthlyText") }
+            ) { Text("Activar mensual · ${monthlyPrice ?: "Consultando precio…"}") }
             OutlinedButton(
                 onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_ANNUAL) },
-                enabled = annualPrice != null && !isActive,
+                enabled = annualPrice != null && !isLinked,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("Activar anual · $annualText") }
+            ) { Text("Activar anual · ${annualPrice ?: "Consultando precio…"}") }
         }
     }
 }

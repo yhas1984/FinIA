@@ -18,6 +18,8 @@ sealed interface AccountAuthState {
 sealed interface AccountAuthResult {
     data class Success(val user: AccountUser) : AccountAuthResult
     data class Failure(val code: String?, val message: String) : AccountAuthResult
+    /** Operación sin usuario resultante (p. ej. recuperación de contraseña). */
+    data object RequestAccepted : AccountAuthResult
 }
 
 /** Tipo de perfil que se sincroniza con `PUT /v2/account/profile`. */
@@ -26,8 +28,12 @@ enum class AccountProfileType(val wireValue: String) {
     AUTONOMO("autonomo");
 
     companion object {
-        fun fromSettingsMode(mode: String?): AccountProfileType =
-            if (mode?.equals("PARTICULAR", ignoreCase = true) == true) PARTICULAR else AUTONOMO
+        /** Devuelve null si el usuario aún no eligió perfil: nunca inventar Autónomo. */
+        fun fromSettingsMode(mode: String?): AccountProfileType? = when (mode?.uppercase()) {
+            "PARTICULAR" -> PARTICULAR
+            "AUTONOMO" -> AUTONOMO
+            else -> null
+        }
     }
 }
 
@@ -55,14 +61,18 @@ data class AccountSessionState(
     val subscription: SubscriptionInfo? = null,
     val quota: QuotaSnapshot = QuotaSnapshot(),
     val managedAiEnabled: Boolean = false,
-    val warning: String? = null,
-    val purchaseToken: String? = null,
-    val productId: String? = null,
-    val basePlanId: String? = null
+    val warning: String? = null
 ) {
     val hasActiveSubscription: Boolean
         get() = sessionToken != null && subscription?.estado in setOf("ACTIVA", "EN_GRACIA", "CANCELADA_CON_ACCESO")
 }
+
+/** Estado de UI del vínculo entre la compra de Play y la sesión de IA. */
+data class SubscriptionLinkState(
+    val linking: Boolean = false,
+    val linked: Boolean = false,
+    val error: String? = null
+)
 
 /** Compra de suscripción que Play entrega al cliente y hay que verificar en `/v2`. */
 data class SubscriptionPurchase(

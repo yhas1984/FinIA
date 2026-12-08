@@ -151,7 +151,11 @@ class ProFlowTest {
         val copy = deleteAccountCopy()
         assertTrue(copy.accountScope.contains("perfil", ignoreCase = true))
         assertTrue(copy.purchaseScope.contains("se conserva", ignoreCase = true))
+        assertTrue(copy.purchaseScope.contains("finai_premium"))
+        assertTrue(copy.subscriptionWarning.contains("NO cancela"))
+        assertTrue(copy.subscriptionWarning.contains("finai_ai_150"))
         assertTrue(copy.localDataScope.contains("solo si marcas", ignoreCase = true))
+        assertTrue(GOOGLE_PLAY_SUBSCRIPTIONS_URL.contains("package=com.gastos.ingresos"))
         assertEquals("Borrar también los datos de este móvil", copy.checkboxLabel)
     }
 }

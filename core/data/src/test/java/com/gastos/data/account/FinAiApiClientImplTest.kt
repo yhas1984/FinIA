@@ -1,5 +1,6 @@
 package com.gastos.data.account
 
+import com.gastos.repository.AiChatMessage
 import com.gastos.repository.AiChatRequest
 import com.gastos.repository.AiFile
 import com.gastos.repository.ApiResult
@@ -27,7 +28,9 @@ class FinAiApiClientImplTest {
         client = FinAiApiClientImpl(
             baseUrl = server.url("/").toString().trimEnd('/'),
             packageName = "com.gastos.ingresos.dev",
-            httpClient = OkHttpClient()
+            httpClient = OkHttpClient(),
+            deviceInstanceId = "device-hash",
+            allowInsecure = true
         )
     }
 
@@ -86,6 +89,7 @@ class FinAiApiClientImplTest {
         assertEquals(148, value.quota.escaneosRestantes)
         val request = server.takeRequest()
         assertEquals("/v2/subscriptions/verify", request.path)
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
         assertTrue(request.body.readUtf8().contains("\"purchase_token\""))
     }
 
@@ -95,7 +99,7 @@ class FinAiApiClientImplTest {
 
         val result = client.chat(
             "session-1",
-            AiChatRequest("chat", "ES", "EUR", listOf("hola"))
+            AiChatRequest("chat", "ES", "EUR", listOf(AiChatMessage("user", "hola")))
         )
 
         assertTrue(result is ApiResult.Success)
@@ -117,7 +121,7 @@ class FinAiApiClientImplTest {
                 .setBody("""{"ok":false,"codigo":"CUOTA_AGOTADA","mensaje":"Cuota agotada"}""")
         )
 
-        val result = client.chat("session-1", AiChatRequest("query", "ES", "EUR", listOf("gastos")))
+        val result = client.chat("session-1", AiChatRequest("query", "ES", "EUR", listOf(AiChatMessage("user", "gastos"))))
 
         assertTrue(result is ApiResult.Failure)
         result as ApiResult.Failure
@@ -130,11 +134,11 @@ class FinAiApiClientImplTest {
     @Test
     fun `subscription status maps invalid entry and subscription missing`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(400).setBody("""{"codigo":"ENTRADA_INVALIDA","mensaje":"Falta la clave"}"""))
-        val invalid = client.chat("session-1", AiChatRequest("chat", "ES", "EUR", listOf("x")))
+        val invalid = client.chat("session-1", AiChatRequest("chat", "ES", "EUR", listOf(AiChatMessage("user", "x"))))
         assertEquals("ENTRADA_INVALIDA", (invalid as ApiResult.Failure).code)
 
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"codigo":"SIN_SUSCRIPCION","mensaje":"Sin suscripción"}"""))
-        val forbidden = client.chat("session-1", AiChatRequest("chat", "ES", "EUR", listOf("x")))
+        val forbidden = client.chat("session-1", AiChatRequest("chat", "ES", "EUR", listOf(AiChatMessage("user", "x"))))
         assertEquals("SIN_SUSCRIPCION", (forbidden as ApiResult.Failure).code)
     }
 
@@ -156,6 +160,35 @@ class FinAiApiClientImplTest {
         assertTrue(body.contains("name=\"metadata\""))
         assertTrue(body.contains("pais_fiscal"))
         assertEquals("com.gastos.ingresos.dev", request.getHeader("X-App-Package"))
+    }
+
+    @Test
+    fun `delete account requires ok true or deleted status`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":false}"""))
+        val rejected = client.deleteAccount("id-token")
+        assertTrue(rejected is ApiResult.Failure)
+        assertEquals("CONFIRMACION_INVALIDA", (rejected as ApiResult.Failure).code)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"status":"deleted"}"""))
+        assertTrue(client.deleteAccount("id-token") is ApiResult.Success)
+    }
+
+    @Test
+    fun `chat messages use rol and texto objects`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"respuesta":"ok"}"""))
+        client.chat(
+            "session-1",
+            AiChatRequest(
+                modo = "chat",
+                paisFiscal = "ES",
+                monedaDefecto = "EUR",
+                mensajes = listOf(AiChatMessage("user", "hola"), AiChatMessage("model", "respuesta"))
+            )
+        )
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body.contains("\"rol\":\"user\""))
+        assertTrue(body.contains("\"texto\":\"hola\""))
+        assertTrue(body.contains("\"rol\":\"model\""))
     }
 
     private companion object {

@@ -35,8 +35,16 @@ import javax.inject.Singleton
 class FinAiApiClientImpl internal constructor(
     private val baseUrl: String,
     private val packageName: String,
-    private val httpClient: OkHttpClient
+    private val httpClient: OkHttpClient,
+    private val deviceInstanceId: String? = null,
+    private val allowInsecure: Boolean = false
 ) : FinAiApiClient {
+
+    init {
+        require(allowInsecure || baseUrl.startsWith("https://")) {
+            "FINAI_API_BASE_URL debe usar https:// en release."
+        }
+    }
 
     @Inject
     constructor(@ApplicationContext context: Context) : this(
@@ -46,7 +54,9 @@ class FinAiApiClientImpl internal constructor(
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
-            .build()
+            .build(),
+        deviceInstanceId = DeviceInstanceIdProvider.get(context),
+        allowInsecure = BuildConfig.DEBUG
     )
 
     override suspend fun getProfile(idToken: String): ApiResult<AccountProfile> =
@@ -82,8 +92,23 @@ class FinAiApiClientImpl internal constructor(
         )
     }
 
-    override suspend fun deleteAccount(idToken: String): ApiResult<Unit> =
-        authorizedJson("DELETE", "/v2/account", idToken, body = null).map { }
+    override suspend fun deleteAccount(idToken: String): ApiResult<Unit> {
+        return when (val result = authorizedJson("DELETE", "/v2/account", idToken, body = null)) {
+            is ApiResult.Success -> {
+                val json = result.value.json
+                if (json.optBoolean("ok", false) || json.optString("status") == "deleted") {
+                    ApiResult.Success(Unit)
+                } else {
+                    ApiResult.Failure(
+                        httpStatus = 200,
+                        code = "CONFIRMACION_INVALIDA",
+                        message = "El servidor no confirmó el borrado de la cuenta."
+                    )
+                }
+            }
+            is ApiResult.Failure -> result
+        }
+    }
 
     override suspend fun verifySubscription(
         idToken: String,
@@ -98,7 +123,13 @@ class FinAiApiClientImpl internal constructor(
                 request.basePlanId?.let { put("base_plan_id", it) }
                 request.playIntegrityToken?.let { put("play_integrity_token", it) }
             }
-        return authorizedJson("POST", "/v2/subscriptions/verify", idToken, body).map { payload ->
+        return authorizedJson(
+            "POST",
+            "/v2/subscriptions/verify",
+            idToken,
+            body,
+            extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
+        ).map { payload ->
             val json = payload.json
             VerifiedSubscription(
                 sessionToken = json.optStringOrNull("session_token"),
@@ -141,19 +172,27 @@ class FinAiApiClientImpl internal constructor(
     ): ApiResult<AiProxyResponse> {
         val body = JSONObject()
             .put("modo", request.modo)
-            .put("mensajes", org.json.JSONArray(request.mensajes))
+            .put(
+                "mensajes",
+                org.json.JSONArray().apply {
+                    request.mensajes.forEach { message ->
+                        put(JSONObject().put("rol", message.rol).put("texto", message.texto))
+                    }
+                }
+            )
             .apply {
                 request.paisFiscal?.let { put("pais_fiscal", it) }
                 request.monedaDefecto?.let { put("moneda_defecto", it) }
                 request.contextoResumen?.let { put("contexto_resumen", it) }
             }
-        return proxyJson("/v2/ai/chat", sessionToken, body)
+        return proxyJson("/v2/ai/chat", sessionToken, body, request.idempotencyKey)
     }
 
     override suspend fun ocr(
         sessionToken: String,
         file: AiFile,
-        metadataJson: String
+        metadataJson: String,
+        idempotencyKey: String?
     ): ApiResult<AiProxyResponse> = withContext(Dispatchers.IO) {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -168,7 +207,7 @@ class FinAiApiClientImpl internal constructor(
             .url(url("/v2/ai/ocr"))
             .post(multipart)
             .header("Authorization", "Bearer $sessionToken")
-            .header("X-Idempotency-Key", UUID.randomUUID().toString())
+            .header("X-Idempotency-Key", idempotencyKey ?: UUID.randomUUID().toString())
             .header("X-App-Package", packageName)
             .build()
         call(request).map(::proxyResponse)
@@ -177,13 +216,14 @@ class FinAiApiClientImpl internal constructor(
     private suspend fun proxyJson(
         path: String,
         sessionToken: String,
-        body: JSONObject
+        body: JSONObject,
+        idempotencyKey: String?
     ): ApiResult<AiProxyResponse> = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url(path))
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .header("Authorization", "Bearer $sessionToken")
-            .header("X-Idempotency-Key", UUID.randomUUID().toString())
+            .header("X-Idempotency-Key", idempotencyKey ?: UUID.randomUUID().toString())
             .header("X-App-Package", packageName)
             .build()
         call(request).map(::proxyResponse)
@@ -204,12 +244,14 @@ class FinAiApiClientImpl internal constructor(
         method: String,
         path: String,
         idToken: String,
-        body: JSONObject?
+        body: JSONObject?,
+        extraHeaders: Map<String, String> = emptyMap()
     ): ApiResult<ApiPayload> = withContext(Dispatchers.IO) {
         val builder = Request.Builder()
             .url(url(path))
             .header("Authorization", "Bearer $idToken")
             .header("X-App-Package", packageName)
+        extraHeaders.forEach { (name, value) -> builder.header(name, value) }
         if (body == null) {
             builder.method(method, null)
         } else {

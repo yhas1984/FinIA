@@ -30,6 +30,8 @@ data class AccountUiState(
     val reauthRequired: Boolean = false,
     val accountDeleted: Boolean = false,
     val isPremium: Boolean = false,
+    val playSubscriptionActive: Boolean = false,
+    val linkError: String? = null,
     val googleConfigured: Boolean = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
 ) {
     val isSignedIn: Boolean get() = authState is AccountAuthState.SignedIn
@@ -70,11 +72,30 @@ class AccountViewModel @Inject constructor(
                 _uiState.update { it.copy(isPremium = isPremium) }
             }
         }
+        viewModelScope.launch {
+            billingManager.isAiSubscriptionActive.collect { active ->
+                _uiState.update { it.copy(playSubscriptionActive = active) }
+            }
+        }
+        viewModelScope.launch {
+            subscriptionRepository.linkState.collect { link ->
+                _uiState.update { it.copy(linkError = link.error) }
+            }
+        }
     }
 
     fun refreshSubscription() = launchBusy {
         when (val result = subscriptionRepository.refreshStatus()) {
             is ApiResult.Success -> message("Estado de la suscripción actualizado.")
+            is ApiResult.Failure -> error(result.message)
+        }
+    }
+
+    /** Botón manual para vincular la compra que Play ya tiene en este dispositivo. */
+    fun linkSubscription() = launchBusy {
+        billingManager.refreshNow(force = true)
+        when (val result = subscriptionRepository.retryLink()) {
+            is ApiResult.Success -> message("Suscripción de IA vinculada a tu cuenta.")
             is ApiResult.Failure -> error(result.message)
         }
     }
@@ -87,6 +108,10 @@ class AccountViewModel @Inject constructor(
         }
         val settings = settingsRepository.settings.first()
         val type = AccountProfileType.fromSettingsMode(settings.userProfileMode?.name)
+        if (type == null) {
+            error("Elige Particular o Autónomo antes de sincronizar el perfil.")
+            return@launchBusy
+        }
         when (val result = api.updateProfile(idToken, type)) {
             is ApiResult.Success -> message("Perfil sincronizado con la nube.")
             is ApiResult.Failure -> error(result.message)
@@ -109,6 +134,7 @@ class AccountViewModel @Inject constructor(
 
     fun sendPasswordReset(email: String) = launchBusy {
         when (val result = auth.sendPasswordReset(email)) {
+            AccountAuthResult.RequestAccepted,
             is AccountAuthResult.Success -> message("Te hemos enviado un correo para restablecer la contraseña.")
             is AccountAuthResult.Failure -> error(result.message)
         }
@@ -163,21 +189,17 @@ class AccountViewModel @Inject constructor(
     private suspend fun completeAuth(result: AccountAuthResult) {
         when (result) {
             is AccountAuthResult.Success -> {
-                val settings = settingsRepository.settings.first()
-                auth.currentIdToken(forceRefresh = false)?.let { idToken ->
-                    api.updateProfile(
-                        idToken,
-                        AccountProfileType.fromSettingsMode(settings.userProfileMode?.name)
-                    )
-                }
+                // El perfil se sincroniza en segundo plano (AccountCoordinator); no bloquear
+                // la compra ni afirmar que se guardó si el PUT aún no ha terminado.
                 _uiState.update {
                     it.copy(
                         authState = auth.state.value,
                         error = null,
-                        message = "Sesión iniciada. Tu perfil se guarda en la nube; tus movimientos siguen aquí."
+                        message = "Sesión iniciada. Tus movimientos siguen en este móvil."
                     )
                 }
             }
+            AccountAuthResult.RequestAccepted -> Unit
             is AccountAuthResult.Failure -> error(result.message)
         }
     }
@@ -185,26 +207,30 @@ class AccountViewModel @Inject constructor(
     private suspend fun completeReauth(result: AccountAuthResult) {
         when (result) {
             is AccountAuthResult.Success -> {
-                _uiState.update { it.copy(reauthRequired = false) }
+                _uiState.update { it.copy(reauthRequired = false, error = null) }
                 val retry = deletion.retryAfterReauth(pendingDeleteLocalData)
                 handleDeletion(retry)
             }
-            is AccountAuthResult.Failure -> error(result.message)
+            AccountAuthResult.RequestAccepted -> Unit
+            is AccountAuthResult.Failure -> _uiState.update {
+                it.copy(isBusy = false, error = result.message)
+            }
         }
     }
 
     private suspend fun handleDeletion(result: DeleteAccountResult) {
         when (result) {
-            DeleteAccountResult.Deleted -> {
+            is DeleteAccountResult.Deleted -> {
                 aiService.setManagedAiEnabled(false)
                 _uiState.update {
                     it.copy(
                         accountDeleted = true,
                         reauthRequired = false,
-                        message = if (pendingDeleteLocalData) {
-                            "Cuenta eliminada y datos de este móvil borrados."
-                        } else {
-                            "Cuenta eliminada. Tus datos locales se conservan en este móvil."
+                        message = when {
+                            result.localCleanupFailed ->
+                                "Cuenta eliminada, pero no se pudieron borrar todos los datos locales. Revisa Ajustes o reinstala."
+                            pendingDeleteLocalData -> "Cuenta eliminada y datos de este móvil borrados."
+                            else -> "Cuenta eliminada. Tus datos locales se conservan en este móvil."
                         }
                     )
                 }
@@ -233,6 +259,12 @@ class AccountViewModel @Inject constructor(
             _uiState.update { it.copy(isBusy = true, message = null, error = null) }
             try {
                 block()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { state ->
+                    state.copy(isBusy = false, error = error.message ?: "No se pudo completar la operación.")
+                }
             } finally {
                 _uiState.update { it.copy(isBusy = false) }
             }

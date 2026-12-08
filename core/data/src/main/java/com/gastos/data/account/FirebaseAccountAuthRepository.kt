@@ -80,9 +80,13 @@ class FirebaseAccountAuthRepository @Inject constructor(
         user.toAccountUser()
     }
 
-    override suspend fun sendPasswordReset(email: String): AccountAuthResult = runAuth {
+    override suspend fun sendPasswordReset(email: String): AccountAuthResult = try {
         requireAuth().sendPasswordResetEmail(email.trim()).awaitResult()
-        currentUser() ?: AccountUser(uid = "", email = email.trim(), displayName = null, providers = emptyList())
+        AccountAuthResult.RequestAccepted
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        authFailure(error)
     }
 
     override suspend fun reauthenticateWithGoogle(idToken: String): AccountAuthResult = runAuth {
@@ -132,22 +136,26 @@ class FirebaseAccountAuthRepository @Inject constructor(
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
-        val code = (error as? FirebaseAuthException)?.errorCode
-        AccountAuthResult.Failure(code, friendlyAuthMessage(code, error))
+        authFailure(error)
     }
 
-    private fun friendlyAuthMessage(code: String?, error: Exception): String = when (code) {
+    private fun authFailure(error: Exception): AccountAuthResult.Failure {
+        val code = (error as? FirebaseAuthException)?.errorCode
+        return AccountAuthResult.Failure(code, friendlyAuthMessage(code))
+    }
+
+    /** Anti-enumeración: nunca revelar si un correo existe o si la contraseña era la incorrecta. */
+    private fun friendlyAuthMessage(code: String?): String = when (code) {
         "ERROR_INVALID_EMAIL" -> "El correo no tiene un formato válido."
-        "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL", "ERROR_INVALID_LOGIN_CREDENTIALS" ->
-            "Correo o contraseña incorrectos."
-        "ERROR_USER_NOT_FOUND" -> "No existe una cuenta con ese correo."
-        "ERROR_EMAIL_ALREADY_IN_USE" -> "Ya existe una cuenta con ese correo."
+        "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL", "ERROR_INVALID_LOGIN_CREDENTIALS",
+        "ERROR_USER_NOT_FOUND" -> "Correo o contraseña incorrectos."
+        "ERROR_EMAIL_ALREADY_IN_USE" -> "No se pudo crear la cuenta con esos datos. Prueba a entrar o recuperar la contraseña."
         "ERROR_WEAK_PASSWORD" -> "La contraseña es demasiado débil (mínimo 8 caracteres)."
         "ERROR_TOO_MANY_REQUESTS" -> "Demasiados intentos. Espera un momento y reinténtalo."
         "ERROR_NETWORK_REQUEST_FAILED" -> "Sin conexión. Revisa tu red e inténtalo de nuevo."
         "ERROR_REQUIRES_RECENT_LOGIN" -> "Vuelve a iniciar sesión para confirmar esta acción."
         "ERROR_OPERATION_NOT_ALLOWED" -> "Este método de acceso no está activado en Firebase."
-        else -> error.message ?: "No se pudo completar la operación de cuenta."
+        else -> "No se pudo completar la operación de cuenta. Inténtalo de nuevo."
     }
 }
 

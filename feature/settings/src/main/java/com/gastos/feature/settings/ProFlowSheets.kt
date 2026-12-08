@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,6 +49,7 @@ fun ProAccountSheet(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val copy = proAccountCopy(mode, action, staticFlow = false)
     var loginTab by remember { mutableStateOf(mode == ProAccountMode.LOGIN) }
@@ -108,7 +110,7 @@ fun ProAccountSheet(
                 if (state.googleConfigured) {
                     Button(
                         onClick = { viewModel.signInWithGoogle(context) },
-                        enabled = !state.isBusy,
+                        enabled = !state.isBusy && legalAccepted,
                         colors = ButtonDefaults.buttonColors(containerColor = GoogleBlue),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                     ) {
@@ -167,20 +169,28 @@ fun ProAccountSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 )
 
-                if (!loginTab) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = legalAccepted, onCheckedChange = { legalAccepted = it })
-                        Text(
-                            text = "Acepto los términos y la privacidad de FinAI.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = legalAccepted, onCheckedChange = { legalAccepted = it })
+                    Text(
+                        text = "Acepto los términos y la privacidad de FinAI.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/terms.html") } },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("Términos") }
+                    TextButton(
+                        onClick = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/privacy.html") } },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text("Privacidad") }
                 }
 
                 Button(
@@ -276,6 +286,7 @@ fun DeleteAccountDialog(
     onConfirm: (deleteLocalData: Boolean) -> Unit
 ) {
     val copy = deleteAccountCopy()
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     var deleteLocal by remember {
         mutableStateOf(com.gastos.domain.onboarding.OnboardingConfig.DELETE_LOCAL_DATA_CHECKED_BY_DEFAULT)
     }
@@ -285,7 +296,16 @@ fun DeleteAccountDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(copy.accountScope, style = MaterialTheme.typography.bodyMedium)
-                Text(copy.purchaseScope, style = MaterialTheme.typography.bodyMedium)
+                Text(copy.purchaseScope, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    copy.subscriptionWarning,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(
+                    onClick = { runCatching { uriHandler.openUri(GOOGLE_PLAY_SUBSCRIPTIONS_URL) } },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Gestionar suscripción en Google Play") }
                 Text(copy.localDataScope, style = MaterialTheme.typography.bodySmall)
                 Row(
                     modifier = Modifier

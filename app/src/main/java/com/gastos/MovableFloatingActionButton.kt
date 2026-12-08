@@ -5,7 +5,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateValueAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -30,7 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,6 +49,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -56,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import android.provider.Settings
 import com.gastos.repository.FloatingButtonEdge
 import com.gastos.repository.FloatingButtonPosition
 import kotlinx.coroutines.delay
@@ -127,7 +138,12 @@ internal fun MovableFloatingActionButton(
     contentDescription: String,
     onClick: () -> Unit,
     onPositionChanged: (FloatingButtonPosition) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.large,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    elevation: Dp = 6.dp,
+    border: BorderStroke? = null
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -145,7 +161,15 @@ internal fun MovableFloatingActionButton(
     var isDragging by remember(id) { mutableStateOf(false) }
     var isSettling by remember(id) { mutableStateOf(false) }
     var isPositionReady by remember(id) { mutableStateOf(false) }
+    var isPressed by remember(id) { mutableStateOf(false) }
+    var hasFocus by remember(id) { mutableStateOf(false) }
     var pendingPosition by remember(id) { mutableStateOf<FloatingButtonPosition?>(null) }
+    val context = LocalContext.current
+    val animationsEnabled = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val resolvedElevation = if (isDark) 0.dp else elevation
 
     val bounds = remember(
         containerSize,
@@ -204,8 +228,22 @@ internal fun MovableFloatingActionButton(
         animationSpec = if (isDragging || !isSettling) snap() else spring(dampingRatio = 0.72f),
         label = "floatingButtonPosition"
     )
+    val buttonAlpha by animateFloatAsState(
+        targetValue = if (isPositionReady) 1f else 0f,
+        animationSpec = if (animationsEnabled) tween(durationMillis = 150) else snap(),
+        label = "floatingButtonAlpha"
+    )
     val scale by animateFloatAsState(
-        targetValue = if (isDragging) 1.1f else 1f,
+        targetValue = when {
+            isDragging -> 1.06f
+            isPressed -> 0.92f
+            else -> 1f
+        },
+        animationSpec = when {
+            !animationsEnabled -> snap()
+            isDragging -> tween(durationMillis = 120)
+            else -> tween(durationMillis = 100)
+        },
         label = "floatingButtonScale"
     )
     val previewEdge = offsetToPosition(targetOffset, bounds).edge
@@ -244,10 +282,14 @@ internal fun MovableFloatingActionButton(
                             Alignment.CenterEnd
                         }
                     )
-                    .fillMaxHeight(0.45f)
-                    .width(3.dp)
+                    .fillMaxHeight(0.40f)
+                    .width(4.dp)
+                    .padding(
+                        start = if (previewEdge == FloatingButtonEdge.LEFT) 10.dp else 0.dp,
+                        end = if (previewEdge == FloatingButtonEdge.RIGHT) 10.dp else 0.dp
+                    )
                     .background(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
                         RoundedCornerShape(99.dp)
                     )
             )
@@ -257,15 +299,24 @@ internal fun MovableFloatingActionButton(
             modifier = Modifier
                 .size(56.dp)
                 .onSizeChanged { buttonSize = it }
+                // Una sola sombra: nunca graphicsLayer/Surface/tonal a la vez.
+                .shadow(if (isDragging) 12.dp else resolvedElevation, shape, clip = false)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    shadowElevation = if (isDragging) 24f else 8f
-                    alpha = if (isPositionReady) 1f else 0f
+                    alpha = buttonAlpha
                 }
                 .offset {
                     IntOffset(animatedOffset.x.roundToInt(), animatedOffset.y.roundToInt())
                 }
+                .border(
+                    border = when {
+                        hasFocus -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                        border != null -> border
+                        else -> BorderStroke(0.dp, Color.Transparent)
+                    },
+                    shape = shape
+                )
                 .semantics(mergeDescendants = true) {
                     this.contentDescription = contentDescription
                     role = Role.Button
@@ -293,6 +344,7 @@ internal fun MovableFloatingActionButton(
                         }
                     )
                 }
+                .onFocusChanged { hasFocus = it.isFocused }
                 .focusable()
                 .onKeyEvent { event ->
                     val activates = event.type == KeyEventType.KeyUp && event.key in setOf(
@@ -309,7 +361,17 @@ internal fun MovableFloatingActionButton(
                     }
                 }
                 .pointerInput(id, onClick) {
-                    detectTapGestures(onTap = { onClick() })
+                    detectTapGestures(
+                        onPress = {
+                            isPressed = true
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                isPressed = false
+                            }
+                        },
+                        onTap = { onClick() }
+                    )
                 }
                 .pointerInput(id, bounds) {
                     detectDragGesturesAfterLongPress(
@@ -334,14 +396,21 @@ internal fun MovableFloatingActionButton(
                         }
                     )
                 },
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shadowElevation = if (isDragging) 12.dp else 6.dp,
-            tonalElevation = 6.dp
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null)
+                if (isPressed) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f))
+                    )
+                }
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
             }
         }
     }

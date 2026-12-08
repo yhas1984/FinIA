@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -33,7 +34,8 @@ class AccountCoordinator @Inject constructor(
     private val subscriptionRepository: AccountSubscriptionRepository,
     private val purchases: AccountPurchaseProvider,
     private val api: FinAiApiClient,
-    private val aiService: AIService
+    private val aiService: AIService,
+    private val billingManager: BillingManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
@@ -69,11 +71,19 @@ class AccountCoordinator @Inject constructor(
                 .filterNotNull()
                 .distinctUntilChangedBy { it.purchaseToken }
                 .collectLatest { purchase ->
-                    when (subscriptionRepository.verifyAiSubscription(purchase)) {
-                        is ApiResult.Success -> aiService.setManagedAiEnabled(true)
-                        is ApiResult.Failure -> aiService.setManagedAiEnabled(false)
-                    }
+                    linkWithBackoff(purchase)
                 }
+        }
+        scope.launch {
+            var wasActive = billingManager.isAiSubscriptionActive.value
+            billingManager.isAiSubscriptionActive.collect { active ->
+                if (wasActive && !active) {
+                    // Play revocó/expiró la compra: no conservar una sesión gestionada huérfana.
+                    subscriptionRepository.signOutLocal()
+                    aiService.setManagedAiEnabled(false)
+                }
+                wasActive = active
+            }
         }
         scope.launch {
             purchases.premiumPurchaseToken
@@ -94,19 +104,48 @@ class AccountCoordinator @Inject constructor(
     private suspend fun syncProfile() {
         val idToken = auth.currentIdToken(forceRefresh = false) ?: return
         val settings = settingsRepository.settings.first()
-        val type = AccountProfileType.fromSettingsMode(settings.userProfileMode?.name)
+        val localMode = settings.userProfileMode
+        if (localMode == null) {
+            // Primer login: leer el perfil remoto antes de inventar Autónomo y sobrescribirlo.
+            when (val remote = api.getProfile(idToken)) {
+                is ApiResult.Success -> when (remote.value.profileType?.lowercase()) {
+                    "particular" -> settingsRepository.updateUserProfileMode(
+                        com.gastos.domain.model.UserProfileMode.PARTICULAR
+                    )
+                    "autonomo" -> settingsRepository.updateUserProfileMode(
+                        com.gastos.domain.model.UserProfileMode.AUTONOMO
+                    )
+                }
+                is ApiResult.Failure -> Unit
+            }
+            return
+        }
+        val type = AccountProfileType.fromSettingsMode(localMode.name) ?: return
         api.updateProfile(idToken, type)
     }
 
     private suspend fun verifyPendingPurchases() {
-        purchases.aiSubscriptionPurchase.value?.let { purchase ->
-            when (subscriptionRepository.verifyAiSubscription(purchase)) {
-                is ApiResult.Success -> aiService.setManagedAiEnabled(true)
-                is ApiResult.Failure -> Unit
-            }
-        }
+        purchases.aiSubscriptionPurchase.value?.let { purchase -> linkWithBackoff(purchase) }
         purchases.premiumPurchaseToken.value?.let { token ->
             subscriptionRepository.linkLegacyPremium(token)
+        }
+    }
+
+    /** Reintento con backoff; un fallo transitorio no desactiva la IA ni borra la sesión. */
+    private suspend fun linkWithBackoff(purchase: com.gastos.domain.account.SubscriptionPurchase) {
+        val delays = longArrayOf(0L, 2_000L, 5_000L, 15_000L)
+        for ((index, wait) in delays.withIndex()) {
+            if (wait > 0) delay(wait)
+            when (val result = subscriptionRepository.verifyAiSubscription(purchase)) {
+                is ApiResult.Success -> {
+                    aiService.setManagedAiEnabled(true)
+                    return
+                }
+                is ApiResult.Failure -> {
+                    if (result.code == "SIN_CUENTA") return
+                    if (index == delays.lastIndex) return
+                }
+            }
         }
     }
 }
