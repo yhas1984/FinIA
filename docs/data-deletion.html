@@ -7,53 +7,475 @@
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
 <link rel="icon" href="finai-logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="finai-logo.png">
-  <title>FinAI - Eliminación de Datos</title>
-<meta name="description" content="Cómo eliminar los datos de FinAI: datos locales del dispositivo, copias cifradas en Google Drive y archivos exportados a Sheets.">
+  <title>FinAI - Eliminación de Datos y Cuenta</title>
+<meta name="description" content="Elimina tu cuenta de FinAI y tus datos: borrado directo desde la web con inicio de sesión, borrado desde la app y solicitud por correo verificado en un máximo de 15 días.">
 <link rel="canonical" href="https://finai.leadpilot.es/data-deletion.html">
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; color: #333; line-height: 1.6; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; color: #333; line-height: 1.6; overflow-wrap: anywhere; }
     h1, h2 { color: #6750A4; }
     h1 { border-bottom: 2px solid #6750A4; padding-bottom: 10px; }
-    .updated { color: #666; font-size: 0.9em; }
+    h2 { margin-top: 34px; }
+    .updated { color: #555; font-size: 0.9em; }
+    .owner { background:#f3e9ff; border:1px solid #d9c5ff; border-radius:8px; padding:10px 14px; font-size:.95em; margin: 16px 0 24px; }
+    .aviso { background:#fff8e1; border:1px solid #e0c26a; border-radius:8px; padding:12px 14px; margin: 18px 0; }
+    .aviso strong { display:block; margin-bottom:4px; }
+    .panel { border:1px solid #ddd; border-radius:10px; padding:16px; margin: 16px 0 24px; background:#fafafa; }
+    .panel h3 { margin:0 0 10px; color:#3f2a70; font-size:1.05em; }
+    code { background:#f4f4f6; padding:1px 5px; border-radius:4px; font-size:.95em; }
+    a { color:#5a3f97; }
+    a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline:3px solid #1a73e8; outline-offset:2px; }
+    table { width:100%; border-collapse:collapse; margin: 12px 0 20px; font-size:.94em; }
+    caption { text-align:left; font-weight:600; padding-bottom:8px; }
+    th, td { border:1px solid #ddd; padding:8px 10px; text-align:left; vertical-align:top; }
+    th { background:#f3e9ff; color:#3f2a70; }
+    .btn { display:inline-block; min-height:44px; padding:10px 18px; border-radius:8px; border:1px solid #6750A4; font:inherit; font-weight:600; cursor:pointer; text-decoration:none; line-height:1.4; }
+    .btn--primary { background:#6750A4; color:#fff; }
+    .btn--primary:hover { background:#553f8a; }
+    .btn--secondary { background:#fff; color:#4a3576; }
+    .btn--danger { background:#8a1f1f; border-color:#8a1f1f; color:#fff; }
+    .btn--danger:hover { background:#6f1717; }
+    .btn[disabled] { opacity:.6; cursor:not-allowed; }
+    .field { margin: 12px 0; }
+    .field label { display:block; font-weight:600; margin-bottom:4px; }
+    .field input { width:100%; box-sizing:border-box; min-height:44px; padding:10px 12px; border:1px solid #999; border-radius:8px; font:inherit; font-size:1rem; background:#fff; }
+    .fila { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+    .check { display:flex; gap:10px; align-items:flex-start; margin:14px 0; font-size:.96em; }
+    .check input { width:22px; height:22px; margin:1px 0 0; flex:none; }
+    .status { margin:14px 0 0; padding:10px 12px; border-radius:8px; background:#eef3ff; border:1px solid #b9c9ea; }
+    .status:empty { display:none; }
+    .status[data-kind="error"] { background:#fdecec; border-color:#d99; }
+    .status[data-kind="ok"] { background:#e9f7ee; border-color:#9c9; }
+    .status[data-kind="warn"] { background:#fff8e1; border-color:#e0c26a; }
+    .divider { border:0; border-top:1px solid #ddd; margin:18px 0; }
+    .cuenta { font-weight:600; }
+    [hidden] { display:none !important; }
+    @media (max-width: 520px) { body { padding:16px; } th, td { padding:6px 7px; } }
   </style>
 </head>
 <body>
   <h1>Eliminación de Datos de FinAI</h1>
-  <p class="updated">Última actualización: 4 de diciembre de 2026</p>
+  <p class="updated">Última actualización: 8 de diciembre de 2026</p>
 
-  <h2>1. ¿Qué datos se eliminan?</h2>
-  <p>Al desinstalar FinAI o borrar sus datos, se eliminan <strong>todos los datos almacenados en tu dispositivo</strong>:</p>
-  <ul>
-    <li>Gastos, ingresos, facturas, productos y categorías.</li>
-    <li>Configuración de la app (moneda, país, tema, instrucciones del asistente).</li>
-    <li>API key de Gemini que hayas configurado.</li>
-    <li>Claves locales y configuración del backup cifrado.</li>
-  </ul>
-  <p>En esta versión FinAI no crea cuentas, por lo que no hay datos de cuenta que eliminar. Cuando la cuenta FinAI esté disponible, podrás eliminarla desde Ajustes → Cuenta → Eliminar cuenta y desde esta misma página.</p>
-  <p>FinAI no copia tus movimientos financieros a un servidor propio. Si has comprado Premium, el servicio de verificación puede conservar el hash del token de compra de Google Play y el identificador del pedido; puedes pedir su eliminación escribiendo a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a>. Los archivos <code>.finai</code> exportados a una ubicación elegida por ti y los datos de Sheets/Drive no se eliminan al desinstalar; debes eliminarlos desde esa ubicación, desde FinAI o desde tu cuenta de Google.</p>
+  <div class="owner">
+    <strong>Aplicación:</strong> FinAI &middot;
+    <strong>Desarrollador:</strong> YHAS Dev &middot;
+    <strong>Contacto:</strong> <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> &middot;
+    <strong>Paquete:</strong> com.gastos.ingresos
+  </div>
 
-  <h2>2. ¿Cómo solicitar la eliminación?</h2>
-  <p>Para solicitar la eliminación de los datos asociados a tu cuenta de Google (si usaste la integración con Google Sheets o Drive):</p>
+  <p>Puedes eliminar tu cuenta de FinAI y los datos asociados desde la app, por <strong>correo verificado</strong> y, cuando el acceso web esté activado, <strong>directamente en esta página</strong>. El uso gratuito de FinAI no necesita cuenta: si nunca creaste una, no hay cuenta que borrar.</p>
+
+  <h2>1. Qué se elimina y qué se conserva</h2>
+  <table>
+    <caption>Alcance del borrado de cuenta</caption>
+    <thead>
+      <tr><th scope="col">Dato</th><th scope="col">Qué ocurre</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Cuenta de Firebase Authentication: <code>uid</code>, correo y credencial</td><td>Se elimina. La contraseña la gestiona Google con hash y FinAI nunca la recibe.</td></tr>
+      <tr><td>Perfil <code>users/{uid}</code>: correo, proveedor de acceso, tipo de perfil y fechas</td><td>Se elimina de inmediato.</td></tr>
+      <tr><td>Vínculo de tu <code>uid</code> con compras y suscripciones (<code>entitlements</code>)</td><td>Se pone a <code>null</code>: el registro de compra deja de estar asociado a ti.</td></tr>
+      <tr><td><code>token_hash</code> de la compra</td><td>Se conserva <strong>sin <code>uid</code> ni correo</strong>, como registro anónimo antifraude y de reconciliación con Google Play. Por sí solo no permite identificarte.</td></tr>
+      <tr><td>Contadores de cuota de la IA</td><td>Se conservan vinculados al <code>token_hash</code> anónimo. No contienen documentos ni conversaciones.</td></tr>
+      <tr><td>Registros de idempotencia de la IA</td><td>Se eliminan automáticamente en un máximo de 24 horas.</td></tr>
+      <tr><td>Datos del móvil (Room): movimientos, facturas, ajustes e historial</td><td><strong>No se borran desde la web.</strong> Los borras desde la app (con la opción de datos locales) o borrando los datos de la app o desinstalándola.</td></tr>
+      <tr><td>Archivos de tu Google Drive o Sheets y exportaciones <code>.finai</code></td><td><strong>No se borran automáticamente.</strong> Permanecen en tu cuenta de Google o en la ubicación que elegiste; bórralos allí o desde FinAI.</td></tr>
+    </tbody>
+  </table>
+  <p>El borrado no afecta a los registros que Google Play conserve por su cuenta como responsable del cobro, ni a las obligaciones legales de conservación con trascendencia contable o fiscal.</p>
+
+  <h2 id="web">2. Eliminar la cuenta directamente en la web</h2>
+  <p>Cuando el acceso web esté activado, si creaste tu cuenta con Google o con correo y contraseña podrás eliminarla aquí mismo, sin instalar la app. El proceso pide una confirmación explícita y, por seguridad, una reautenticación reciente (menos de 5 minutos) antes de borrar.</p>
+
+  <div class="aviso" id="borrado-no-disponible">
+    <strong>El borrado directo con inicio de sesión todavía no está activado en esta página.</strong>
+    Estamos terminando de vincular el acceso web con Firebase. Mientras tanto, usa la <a href="#correo">solicitud por correo verificado</a>: la atendemos en un plazo máximo de 15 días.
+  </div>
+
+  <noscript>
+    <div class="aviso">
+      <strong>El borrado directo necesita JavaScript.</strong>
+      Tu navegador lo tiene desactivado. Usa la <a href="#correo">solicitud por correo verificado</a>.
+    </div>
+  </noscript>
+
+  <!--
+    CONFIGURACIÓN PENDIENTE. No publicar la versión con cuentas hasta rellenar este bloque.
+    Firebase Console > Configuración del proyecto > Tus apps > Web.
+    Los valores de configuración web de Firebase son públicos, pero se dejan vacíos en el repositorio.
+    Requisitos:
+      1. Authentication > Sign-in method: activar Google y Correo electrónico/Contraseña.
+      2. Authentication > Settings > Authorized domains: añadir finai.leadpilot.es.
+      3. Worker desplegado con DELETE /v2/account y CORS para https://finai.leadpilot.es.
+    Mientras apiKey esté vacío no se carga ningún SDK ni se hace ninguna petición externa:
+    la página muestra el aviso de arriba y solo funciona la vía por correo.
+  -->
+  <div class="panel" id="borrado-directo" hidden>
+    <h3>Inicia sesión para eliminar tu cuenta</h3>
+
+    <div id="auth-anonimo">
+      <div class="fila">
+        <button type="button" class="btn btn--secondary" id="btn-google">Continuar con Google</button>
+      </div>
+      <hr class="divider">
+      <form id="form-email">
+        <div class="field">
+          <label for="email">Correo electrónico</label>
+          <input type="email" id="email" name="email" autocomplete="email" inputmode="email" required>
+        </div>
+        <div class="field">
+          <label for="password">Contraseña</label>
+          <input type="password" id="password" name="password" autocomplete="current-password" required>
+        </div>
+        <div class="fila">
+          <button type="submit" class="btn btn--primary" id="btn-entrar">Entrar con correo</button>
+          <button type="button" class="btn btn--secondary" id="btn-reset">He olvidado la contraseña</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="auth-sesion" hidden>
+      <p>Sesión iniciada como <span class="cuenta" id="cuenta-email"></span>.</p>
+      <div class="check">
+        <input type="checkbox" id="confirmo-borrado">
+        <label for="confirmo-borrado">Entiendo que se eliminará mi cuenta de FinAI y su perfil, que esta acción no se puede deshacer y que los datos del móvil y mis archivos de Google Drive/Sheets no se borran desde aquí.</label>
+      </div>
+      <div class="fila">
+        <button type="button" class="btn btn--danger" id="btn-eliminar">Eliminar mi cuenta definitivamente</button>
+        <button type="button" class="btn btn--secondary" id="btn-salir">Cerrar sesión</button>
+      </div>
+    </div>
+
+    <div id="reauth" hidden>
+      <p><strong>Necesitamos confirmar que eres tú.</strong> Por seguridad, el borrado exige un inicio de sesión de los últimos 5 minutos. Vuelve a identificarte y repetiremos la eliminación automáticamente.</p>
+      <div id="reauth-google" class="fila" hidden>
+        <button type="button" class="btn btn--secondary" id="btn-reauth-google">Confirmar con Google</button>
+      </div>
+      <form id="reauth-password" hidden>
+        <input type="text" id="reauth-user" autocomplete="username" hidden readonly>
+        <div class="field">
+          <label for="reauth-pass">Tu contraseña actual</label>
+          <input type="password" id="reauth-pass" autocomplete="current-password" required>
+        </div>
+        <div class="fila">
+          <button type="submit" class="btn btn--primary" id="btn-reauth-pass">Confirmar y eliminar</button>
+        </div>
+      </form>
+      <div class="fila" style="margin-top:10px;">
+        <button type="button" class="btn btn--secondary" id="btn-reauth-cancel">Cancelar</button>
+      </div>
+    </div>
+
+    <div id="borrado-hecho" hidden>
+      <p><strong>Tu cuenta de FinAI se ha eliminado.</strong> Hemos borrado el perfil y la cuenta de acceso, y hemos desvinculado tus compras. Los datos que sigan en tu móvil puedes borrarlos desde la app o desinstalándola. Los archivos de tu Google Drive o Sheets siguen en tu cuenta de Google.</p>
+    </div>
+
+    <p class="status" id="estado-borrado" role="status" aria-live="polite" tabindex="-1"></p>
+  </div>
+
+  <h2 id="app">3. Eliminar la cuenta desde la app</h2>
   <ol>
-    <li>Desde FinAI: ve a <strong>Backup → Backup automático en Drive → Eliminar copias de Drive</strong>.</li>
-    <li>Después puedes usar <strong>Cerrar sesión de Google</strong> para desvincular la cuenta.</li>
-    <li>O desde Google: <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a> → busca "FinAI" → "Quitar acceso".</li>
+    <li>Abre FinAI y ve a <strong>Ajustes → Cuenta</strong>.</li>
+    <li>Pulsa <strong>Eliminar cuenta</strong>.</li>
+    <li>Confirma. Puedes marcar además la casilla para borrar también los datos locales del móvil; está desmarcada por defecto para que no pierdas tus movimientos sin querer.</li>
   </ol>
-  <p>Si solo quieres eliminar los datos locales del dispositivo, desinstala la app desde Ajustes del sistema.</p>
+  <p>La app pide una reautenticación reciente y elimina la cuenta y el perfil en el servidor. Si solo quieres borrar los datos del móvil, usa <strong>Ajustes de Android → Aplicaciones → FinAI → Almacenamiento → Borrar datos</strong> o desinstala la app.</p>
 
-  <h2>3. Plazo de eliminación</h2>
-  <p>Los datos locales se eliminan al borrar los datos de la app o desinstalarla. El botón de eliminación borra inmediatamente los backups cifrados del espacio privado de Drive. Cerrar sesión o revocar permisos impide nuevos accesos, pero no borra por sí solo Sheets, fotos ni archivos exportados.</p>
-  <p>El consentimiento de IA se guarda solo en el móvil. Se borra al retirarlo en Ajustes o al desinstalar la app.</p>
+  <h2 id="correo">4. Solicitar la eliminación por correo verificado</h2>
+  <p>Si no puedes usar el borrado directo o compraste FinAI Pro sin crear cuenta, escríbenos desde la dirección asociada a tu cuenta o compra. Verificaremos la titularidad y eliminaremos los datos de cuenta o de compra asociados en un <strong>plazo máximo de 15 días</strong>.</p>
+  <p><a class="btn btn--secondary" href="mailto:ymiydev@gmail.com?subject=Eliminar%20cuenta%20FinAI&amp;body=Hola%2C%0A%0ASolicito%20la%20eliminaci%C3%B3n%20de%20mi%20cuenta%20de%20FinAI%20y%20de%20los%20datos%20asociados.%0A%0ACorreo%20de%20la%20cuenta%3A%20%0AID%20de%20pedido%20(solo%20si%20compraste%20sin%20cuenta)%3A%20%0A%0AResponder%C3%A9%20desde%20esta%20misma%20direcci%C3%B3n%20para%20verificar%20la%20titularidad.%0A%0AGracias.">Escribir el correo de solicitud</a></p>
+  <p>Incluye el correo de la cuenta y, si compraste sin cuenta, el identificador de pedido de Google Play. <strong>No envíes documentos, NIF, capturas de pago ni datos bancarios.</strong></p>
+  <p>Si quieres borrar solo los datos locales, no hace falta correo: desinstala la app o borra sus datos desde Android.</p>
 
-  <h2>4. Contacto</h2>
-  <p>Para cualquier duda sobre eliminación de datos, contacta a: <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a></p>
+  <h2>5. Plazos</h2>
+  <ul>
+    <li><strong>Borrado directo en la web:</strong> cuando esté activado, inmediato en cuanto confirmas y superas la reautenticación.</li>
+    <li><strong>Borrado desde la app:</strong> inmediato para la cuenta y el perfil; los datos locales se borran a la vez si marcas la casilla.</li>
+    <li><strong>Solicitud por correo:</strong> máximo 15 días desde la verificación de la titularidad.</li>
+    <li><strong>Registros de idempotencia de la IA:</strong> máximo 24 horas.</li>
+    <li><strong>Registros anónimos de compra:</strong> se conservan sin <code>uid</code> ni correo durante la vigencia de la compra y hasta 6 años después, por reclamaciones y obligaciones contables y fiscales.</li>
+    <li><strong>Datos locales y archivos de Google:</strong> dependen de ti; el borrado de la cuenta no los toca.</li>
+  </ul>
 
-<nav aria-label="Documentos de FinAI" style="margin-top:32px; padding-top:14px; border-top:1px solid #ddd; font-size:.95em;">
-  <a href="./">Inicio FinAI</a> ·
-  <a href="privacy.html">Política de privacidad</a> ·
-  <a href="terms.html">Términos y condiciones</a> ·
-  <a href="data-deletion.html">Eliminación de datos</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.gastos.ingresos" rel="noopener noreferrer">Google Play</a>
-</nav>
+  <h2>6. Contacto</h2>
+  <p>Para cualquier duda sobre eliminación de datos, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> o consulta la <a href="privacy.html">Política de Privacidad</a>.</p>
+
+  <nav aria-label="Documentos de FinAI" style="margin-top:32px; padding-top:14px; border-top:1px solid #ddd; font-size:.95em;">
+    <a href="./">Inicio FinAI</a> &middot;
+    <a href="privacy.html">Política de privacidad</a> &middot;
+    <a href="terms.html">Términos y condiciones</a> &middot;
+    <a href="data-deletion.html">Eliminación de datos</a> &middot;
+    <a href="https://play.google.com/store/apps/details?id=com.gastos.ingresos" rel="noopener noreferrer">Google Play</a>
+  </nav>
+
+  <script type="module">
+    /*
+      Configuración pública de Firebase Web. NO es un secreto, pero se deja vacía en el repositorio.
+      Rellenar tras vincular la app web en el proyecto finai-501616 y antes de publicar la versión con cuentas.
+      Mientras apiKey esté vacío, el bloque interactivo permanece oculto y solo funciona la vía por correo.
+    */
+    const FINAI_WEB_CONFIG = {
+      apiKey: "",
+      authDomain: "",
+      projectId: "",
+      appId: "",
+      apiBaseUrl: "https://finai-ai-proxy.ymiydev.workers.dev"
+    };
+
+    const SDK = "https://www.gstatic.com/firebasejs/10.14.1";
+
+    const cfgOk = [FINAI_WEB_CONFIG.apiKey, FINAI_WEB_CONFIG.authDomain, FINAI_WEB_CONFIG.projectId, FINAI_WEB_CONFIG.appId].every(Boolean);
+
+    const $ = (id) => document.getElementById(id);
+    const panel = $("borrado-directo");
+    const aviso = $("borrado-no-disponible");
+    const statusEl = $("estado-borrado");
+    const anon = $("auth-anonimo");
+    const sesion = $("auth-sesion");
+    const reauth = $("reauth");
+    const hecho = $("borrado-hecho");
+    const reauthGoogle = $("reauth-google");
+    const reauthPass = $("reauth-password");
+    const btnEliminar = $("btn-eliminar");
+    const confirmo = $("confirmo-borrado");
+
+    let auth = null;
+    let fb = null;
+    let borrada = false;
+
+    function setStatus(texto, tipo) {
+      statusEl.textContent = texto;
+      statusEl.dataset.kind = tipo || "info";
+      if (tipo === "error" || tipo === "ok") statusEl.focus({ preventScroll: false });
+    }
+
+    function show(el) { el.hidden = false; }
+    function hide(el) { el.hidden = true; }
+
+    function mensajeError(err) {
+      const code = err && err.code ? err.code : "";
+      const map = {
+        "auth/popup-closed-by-user": "Has cerrado la ventana de Google antes de terminar.",
+        "auth/cancelled-popup-request": "Se canceló la ventana de acceso.",
+        "auth/popup-blocked": "El navegador bloqueó la ventana de Google. Permite las ventanas emergentes para esta página e inténtalo de nuevo.",
+        "auth/unauthorized-domain": "Este dominio no está autorizado para el acceso con Firebase. Usa la vía por correo.",
+        "auth/operation-not-allowed": "Ese método de acceso no está activado. Usa la vía por correo.",
+        "auth/invalid-credential": "Correo o contraseña incorrectos.",
+        "auth/wrong-password": "Correo o contraseña incorrectos.",
+        "auth/user-not-found": "No existe una cuenta con ese correo.",
+        "auth/invalid-email": "El correo no tiene un formato válido.",
+        "auth/missing-password": "Escribe tu contraseña.",
+        "auth/weak-password": "La contraseña es demasiado débil.",
+        "auth/too-many-requests": "Demasiados intentos. Espera unos minutos o usa la vía por correo.",
+        "auth/network-request-failed": "No hay conexión con el servicio de acceso. Comprueba tu red e inténtalo de nuevo.",
+        "auth/requires-recent-login": "Tu sesión es antigua. Vuelve a iniciar sesión para continuar.",
+        "auth/user-disabled": "Esta cuenta está desactivada. Usa la vía por correo."
+      };
+      return map[code] || "No se pudo completar la operación. Inténtalo de nuevo o usa la vía por correo.";
+    }
+
+    async function borrarCuenta(user) {
+      btnEliminar.disabled = true;
+      setStatus("Eliminando tu cuenta…", "info");
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 20000);
+      try {
+        const token = await user.getIdToken(true);
+        const base = FINAI_WEB_CONFIG.apiBaseUrl.replace(/\/+$/, "");
+        const res = await fetch(base + "/v2/account", {
+          method: "DELETE",
+          headers: { "Authorization": "Bearer " + token },
+          mode: "cors",
+          credentials: "omit",
+          cache: "no-store",
+          signal: controller.signal
+        });
+        let body = null;
+        try { body = await res.json(); } catch (e) { body = null; }
+
+        if (res.ok && body && body.ok) {
+          borrada = true;
+          hide(sesion);
+          hide(reauth);
+          hide(anon);
+          show(hecho);
+          setStatus("Cuenta eliminada correctamente.", "ok");
+          try { await fb.signOut(auth); } catch (e) {}
+          return;
+        }
+        if (res.status === 401 && body && body.codigo === "REAUTH_REQUIRED") {
+          mostrarReauth(user);
+          setStatus("Necesitamos que vuelvas a iniciar sesión (menos de 5 minutos) para confirmar el borrado.", "warn");
+          return;
+        }
+        if (res.status === 401) {
+          setStatus("Tu sesión ha caducado. Vuelve a iniciar sesión para eliminar la cuenta.", "error");
+          try { await fb.signOut(auth); } catch (e) {}
+          return;
+        }
+        const detalle = body && (body.mensaje || body.codigo) ? (body.mensaje || body.codigo) : "error HTTP " + res.status;
+        setStatus("No se pudo eliminar la cuenta: " + detalle + " Usa la vía por correo si el problema continúa.", "error");
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          setStatus("La operación tardó demasiado. Comprueba tu conexión e inténtalo de nuevo o usa la vía por correo.", "error");
+        } else {
+          setStatus("No se pudo conectar con el servicio de eliminación. Comprueba tu conexión o usa la vía por correo.", "error");
+        }
+      } finally {
+        window.clearTimeout(timer);
+        btnEliminar.disabled = false;
+      }
+    }
+
+    function mostrarReauth(user) {
+      hide(sesion);
+      show(reauth);
+      $("reauth-user").value = user.email || "";
+      const esGoogle = user.providerData.some((p) => p.providerId === "google.com");
+      reauthGoogle.hidden = !esGoogle;
+      reauthPass.hidden = esGoogle;
+      if (esGoogle) {
+        $("btn-reauth-google").focus();
+      } else {
+        $("reauth-pass").focus();
+      }
+    }
+
+    function pintarSesion(user) {
+      if (borrada) return;
+      if (user) {
+        hide(anon);
+        hide(reauth);
+        show(sesion);
+        $("cuenta-email").textContent = user.email || "tu cuenta";
+      } else {
+        show(anon);
+        hide(sesion);
+        hide(reauth);
+        confirmo.checked = false;
+      }
+    }
+
+    async function arrancar() {
+      if (!cfgOk) return;
+      hide(aviso);
+      show(panel);
+      try {
+        const [appMod, authMod] = await Promise.all([
+          import(SDK + "/firebase-app.js"),
+          import(SDK + "/firebase-auth.js")
+        ]);
+        fb = authMod;
+        const app = appMod.initializeApp({
+          apiKey: FINAI_WEB_CONFIG.apiKey,
+          authDomain: FINAI_WEB_CONFIG.authDomain,
+          projectId: FINAI_WEB_CONFIG.projectId,
+          appId: FINAI_WEB_CONFIG.appId
+        });
+        auth = authMod.getAuth(app);
+        try { await authMod.setPersistence(auth, authMod.browserSessionPersistence); } catch (e) {}
+
+        $("btn-google").addEventListener("click", async () => {
+          setStatus("Abriendo el acceso con Google…", "info");
+          try {
+            const provider = new authMod.GoogleAuthProvider();
+            await authMod.signInWithPopup(auth, provider);
+          } catch (err) {
+            setStatus(mensajeError(err), "error");
+          }
+        });
+
+        $("form-email").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const email = $("email").value.trim();
+          const pass = $("password").value;
+          if (!email || !pass) {
+            setStatus("Escribe tu correo y tu contraseña.", "error");
+            return;
+          }
+          setStatus("Iniciando sesión…", "info");
+          try {
+            await authMod.signInWithEmailAndPassword(auth, email, pass);
+            $("password").value = "";
+          } catch (err) {
+            setStatus(mensajeError(err), "error");
+          }
+        });
+
+        $("btn-reset").addEventListener("click", async () => {
+          const email = $("email").value.trim();
+          if (!email) {
+            setStatus("Escribe primero tu correo para enviarte el enlace de recuperación.", "error");
+            $("email").focus();
+            return;
+          }
+          try {
+            await authMod.sendPasswordResetEmail(auth, email);
+            setStatus("Te hemos enviado un correo para restablecer la contraseña. Revisa también la carpeta de spam.", "ok");
+          } catch (err) {
+            setStatus(mensajeError(err), "error");
+          }
+        });
+
+        $("btn-salir").addEventListener("click", async () => {
+          try { await authMod.signOut(auth); } catch (e) {}
+          setStatus("Sesión cerrada.", "info");
+        });
+
+        $("btn-eliminar").addEventListener("click", () => {
+          if (!confirmo.checked) {
+            setStatus("Marca la casilla de confirmación antes de eliminar la cuenta.", "error");
+            confirmo.focus();
+            return;
+          }
+          if (!window.confirm("¿Eliminar definitivamente tu cuenta de FinAI? Esta acción no se puede deshacer.")) return;
+          if (auth.currentUser) borrarCuenta(auth.currentUser);
+        });
+
+        $("btn-reauth-google").addEventListener("click", async () => {
+          const user = auth.currentUser;
+          if (!user) return;
+          try {
+            await authMod.reauthenticateWithPopup(user, new authMod.GoogleAuthProvider());
+            await borrarCuenta(auth.currentUser);
+          } catch (err) {
+            setStatus(mensajeError(err), "error");
+          }
+        });
+
+        $("reauth-password").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const user = auth.currentUser;
+          const pass = $("reauth-pass").value;
+          if (!user || !pass) return;
+          try {
+            const cred = authMod.EmailAuthProvider.credential(user.email, pass);
+            await authMod.reauthenticateWithCredential(user, cred);
+            $("reauth-pass").value = "";
+            await borrarCuenta(auth.currentUser);
+          } catch (err) {
+            setStatus(mensajeError(err), "error");
+          }
+        });
+
+        $("btn-reauth-cancel").addEventListener("click", () => {
+          hide(reauth);
+          show(sesion);
+          setStatus("Borrado cancelado. Tu cuenta sigue activa.", "info");
+        });
+
+        authMod.onAuthStateChanged(auth, (user) => {
+          pintarSesion(user);
+          if (user) setStatus("Sesión iniciada. Marca la casilla y pulsa Eliminar mi cuenta.", "info");
+        });
+      } catch (err) {
+        hide(panel);
+        show(aviso);
+        setStatus("No se pudo cargar el inicio de sesión. Usa la vía por correo.", "error");
+      }
+    }
+
+    arrancar();
+  </script>
 </body>
 </html>

@@ -8,21 +8,34 @@
 <link rel="icon" href="finai-logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="finai-logo.png">
 <title>FinAI - Política de Privacidad</title>
-<meta name="description" content="Política de privacidad de FinAI, app Android de finanzas personales: qué datos se guardan en tu dispositivo, uso de Gemini, Google Sheets, Drive y Google Wallet.">
+<meta name="description" content="Política de privacidad de FinAI: uso local sin cuenta, cuenta opcional con Firebase, suscripción IA con procesamiento efímero, Google Sheets, Drive y Gemini.">
 <link rel="canonical" href="https://finai.leadpilot.es/privacy.html">
 <style>
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; color: #333; line-height: 1.6; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; color: #333; line-height: 1.6; overflow-wrap: anywhere; }
   h1, h2 { color: #6750A4; }
   h1 { border-bottom: 2px solid #6750A4; padding-bottom: 10px; }
-  .updated { color: #666; font-size: 0.9em; }
+  .updated { color: #555; font-size: 0.9em; }
+  .owner { background:#f3e9ff; border:1px solid #d9c5ff; border-radius:8px; padding:10px 14px; font-size:.95em; margin: 16px 0 24px; }
+  .aviso { background:#fff8e1; border:1px solid #e0c26a; border-radius:8px; padding:10px 14px; font-size:.95em; margin: 16px 0 24px; }
+  code { background:#f4f4f6; padding:1px 5px; border-radius:4px; font-size:.95em; }
+  a { color:#5a3f97; }
+  a:focus-visible, summary:focus-visible { outline:3px solid #1a73e8; outline-offset:2px; }
+  table { width:100%; border-collapse:collapse; margin: 12px 0 20px; font-size:.94em; }
+  caption { text-align:left; font-weight:600; padding-bottom:8px; }
+  th, td { border:1px solid #ddd; padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#f3e9ff; color:#3f2a70; }
+  @media (max-width: 520px) {
+    body { padding:16px; }
+    th, td { padding:6px 7px; }
+  }
 </style>
 </head>
 <body>
 
 <h1>Política de Privacidad de FinAI</h1>
-<p class="updated">Última actualización: 4 de diciembre de 2026</p>
+<p class="updated">Última actualización: 8 de diciembre de 2026</p>
 
-<div style="background:#f3e9ff; border:1px solid #d9c5ff; border-radius:8px; padding:10px 14px; font-size:.95em; margin: 16px 0 28px;">
+<div class="owner">
   <strong>Aplicación:</strong> FinAI &middot;
   <strong>Desarrollador:</strong> YHAS Dev &middot;
   <strong>Contacto:</strong> <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> &middot;
@@ -32,49 +45,84 @@
 <h2>1. Responsable</h2>
 <p>Esta aplicación es desarrollada y mantenida por <strong>YHAS Dev</strong> (<a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a>). Si tienes preguntas sobre esta política, contacta a través de ese correo o mediante el email del desarrollador en Google Play.</p>
 
-<h2>2. Datos que recopilamos</h2>
-<p>FinAI almacena principalmente en tu dispositivo los siguientes datos:</p>
+<h2>2. Resumen</h2>
 <ul>
-  <li><strong>Datos financieros</strong> que introduces manualmente o mediante IA: gastos, ingresos, facturas, productos, categorías.</li>
-  <li><strong>Configuración de la app</strong>: preferencias de moneda, país, tema, e instrucciones del asistente.</li>
-  <li><strong>API key de Gemini</strong>: la clave que proporcionas para usar el asistente IA se guarda localmente en tu dispositivo.</li>
-  <li><strong>Cuenta de Google</strong>: si conectas Sheets/Drive, la app obtiene y muestra el correo de la cuenta para identificar la sesión. No lo envía al desarrollador.</li>
+  <li><strong>Uso gratuito, sin cuenta y sin conexión obligatoria.</strong> Tus movimientos, facturas, tickets e historial se guardan solo en la base de datos local (Room) de tu móvil.</li>
+  <li><strong>La cuenta FinAI es opcional.</strong> Solo se pide para comprar, activar o restaurar FinAI Pro (la compra Premium de pago único) o la Suscripción IA. En la nube se guardan únicamente el identificador de usuario, el correo y el perfil mínimo; tus movimientos, tickets y documentos no se almacenan en servidores.</li>
+  <li><strong>La Suscripción IA procesa el contenido en memoria (RAM) y no lo almacena.</strong> El proxy en Cloudflare Workers y la API de Gemini en nivel de pago no guardan tickets, facturas, PDFs, chats ni NIF, y los logs no recogen ese contenido.</li>
 </ul>
 
-<h2>2 bis. Cuenta FinAI</h2>
-<p>En esta versión FinAI no crea cuentas ni envía tu perfil a ningún servidor. El registro manual, el resumen de IVA y el PDF funcionan sin cuenta. Si conectas Google Sheets o Drive, se usa la sesión de tu propia cuenta de Google, como se explica en las secciones 5 y 6. La cuenta FinAI para guardar la compra Pro llegará en una versión posterior; cuando exista, esta política se actualizará antes de activarla.</p>
-
-<h2>3. Datos que NO recopilamos</h2>
+<h2>3. Datos que se quedan en tu dispositivo</h2>
+<p>Salvo que actives una cuenta o una función en la nube, FinAI funciona en local. En el almacenamiento interno de la app se guardan:</p>
 <ul>
-  <li>No mantenemos una base propia de nombres, correos o direcciones.</li>
-  <li>No recopilamos datos de ubicación.</li>
-  <li>No vendemos tus datos ni los usamos para publicidad.</li>
-  <li>No copiamos tus movimientos financieros a un servidor propio. Algunos datos se transfieren directamente a servicios de Google cuando utilizas Gemini, Sheets o Drive, según se explica abajo. Si compras Premium, un servicio de verificación de compras puede guardar únicamente el hash del token de compra de Google Play y el identificador del pedido; no guarda gastos, ingresos, facturas ni documentos.</li>
+  <li><strong>Datos financieros</strong> que introduces a mano o mediante IA: gastos, ingresos, facturas, productos y categorías.</li>
+  <li><strong>Configuración:</strong> moneda, país, tema, instrucciones del asistente y preferencias de notificaciones.</li>
+  <li><strong>API key de Gemini</strong> (si usas tu propia clave), protegida con el almacenamiento cifrado de Android.</li>
+  <li><strong>Historial del asistente</strong> y el consentimiento de IA, que puedes borrar desde Ajustes.</li>
+  <li><strong>Claves locales del backup cifrado.</strong> FinAI no guarda tu contraseña de recuperación en Google Drive y no puede descifrar una copia sin ella.</li>
+</ul>
+<p>Estos datos se eliminan al borrar los datos de la app desde Android o al desinstalarla. Los archivos <code>.finai</code> que exportes a una ubicación elegida por ti no se borran con la app.</p>
+
+<h2>4. Cuenta FinAI (opcional)</h2>
+<p>Puedes usar FinAI gratis sin crear ninguna cuenta. La cuenta solo es obligatoria cuando compras, activas o restauras <strong>FinAI Pro</strong> (la compra Premium de pago único) o la <strong>Suscripción IA</strong>, porque necesitamos vincular la compra a una identidad para poder restaurarla en otro dispositivo.</p>
+<p>Si creas una cuenta, se tratan estos datos:</p>
+<ul>
+  <li><strong>Identificador de usuario (<code>uid</code>)</strong> generado por Firebase Authentication.</li>
+  <li><strong>Dirección de correo electrónico.</strong></li>
+  <li><strong>Proveedor de acceso</strong>: Google o correo y contraseña. La contraseña la gestiona Firebase; FinAI nunca la recibe ni la guarda.</li>
+  <li><strong>Tipo de perfil</strong> (<code>particular</code> o <code>autonomo</code>), si lo eliges.</li>
+  <li><strong>Fechas de creación y actualización</strong> del perfil, y estado resumido de tus compras vinculadas.</li>
+</ul>
+<p>No pedimos ni guardamos nombre, teléfono, dirección postal, NIF ni datos bancarios en el perfil. El perfil se guarda en el documento <code>users/{uid}</code> de Cloud Firestore, con la autenticación en Firebase Authentication. Ambos servicios los presta <strong>Google Ireland Limited</strong> para usuarios del Espacio Económico Europeo y <strong>Google LLC</strong> en el resto de casos, como encargados del tratamiento. La base de datos de Firestore está configurada en la ubicación multirregión europea <code>eur3</code>.</p>
+<p>La sesión de la app se mantiene con tokens de Firebase. En la web de eliminación, el inicio de sesión usa el SDK Web de Firebase y guarda la sesión solo en la pestaña del navegador (<code>sessionStorage</code>), de modo que se pierde al cerrarla.</p>
+
+<h2>5. Suscripción IA (<code>finai_ai_150</code>)</h2>
+<p>La Suscripción IA es un producto opcional de Google Play Billing: <strong>7,99 €/mes</strong> o <strong>79,99 €/año</strong>, con <strong>150 escaneos y 150 consultas al mes</strong>. El cobro, la renovación y la factura los gestiona Google Play. FinAI no recibe ni almacena los datos de tu tarjeta.</p>
+<p>Cuando usas la suscripción, el contenido necesario se envía a un proxy propio en <strong>Cloudflare Workers</strong> y desde allí a la <strong>API de Gemini</strong> de Google en su nivel de pago, con el Addendum de Protección de Datos de Clientes (CDPA) aceptado. El tratamiento es efímero y <strong>solo en memoria (RAM)</strong>:</p>
+<ul>
+  <li><strong>Qué se procesa:</strong> la imagen del ticket o factura (JPEG, PNG o WebP de hasta 6 MiB, o PDF de hasta 10 MiB y 20 páginas), el texto de tus consultas y los metadatos fiscales necesarios (país fiscal, moneda y tipo de documento).</li>
+  <li><strong>Qué no se guarda:</strong> tickets, facturas, PDFs, imágenes, NIF/CIF, importes, conversaciones ni sus resultados. No se escriben en Firestore, discos ni logs.</li>
+  <li><strong>Límites técnicos:</strong> 150 escaneos y 150 consultas por ciclo mensual, 5 páginas por escaneo, 20 páginas por PDF y 6 turnos por conversación.</li>
+</ul>
+<p>Para que la cuota funcione, en la nube se guardan registros mínimos sin contenido financiero:</p>
+<ul>
+  <li><code>entitlements/{token_hash}</code>: el <strong>hash</strong> del token de compra de Google Play (nunca el token completo), el tipo de producto, su estado y el <code>uid</code> vinculado. Incluye hasta 3 dispositivos activos en los últimos 30 días, identificados con un hash SHA-256 sin datos personales.</li>
+  <li><code>ai_quotas/{token_hash}_{periodo}</code>: contadores atómicos de escaneos y consultas del periodo.</li>
+  <li><code>ai_idempotency/{clave}</code>: clave UUID y estado de la operación para no cobrar dos veces un reintento; se borra automáticamente a las 24 horas.</li>
+</ul>
+<p>El proxy se aloja en Cloudflare, Inc. como encargado del tratamiento y no conserva el contenido que reenvía. El acceso a <code>/v2/ai/*</code> exige un token de sesión de 24 horas, la cabecera de idempotencia y el paquete de la app; la API rechaza peticiones sin esos elementos.</p>
+
+<h2>6. IA con tu propia clave (BYOK)</h2>
+<p>También puedes usar el asistente con una clave de Gemini propia y sin suscripción. En ese caso los mensajes e imágenes que elijas se envían directamente desde la app a la <strong>API de Gemini</strong> de Google. El contexto se limita a los últimos 3 turnos (10 si ya tienes Pro); las respuestas calculadas localmente se excluyen. El historial visible se conserva en la base local y puedes borrarlo desde la app.</p>
+<p><strong>Clave propia y facturación.</strong> La app no envía nada a Gemini hasta que confirmes en Ajustes que tu clave tiene facturación activa. En el Espacio Económico Europeo, Suiza y Reino Unido, las condiciones de Google exigen una clave con facturación activa. Si usas una clave gratuita, Google puede utilizar el contenido para mejorar sus servicios y revisores humanos pueden consultarlo, por lo que no debes enviar facturas, nóminas ni datos fiscales. El modo manual no envía ningún dato a Google. Puedes consultar la política de Google en <a href="https://policies.google.com/privacy">policies.google.com/privacy</a>.</p>
+
+<h2>7. Datos que NO recopilamos</h2>
+<ul>
+  <li>No recopilamos tu ubicación, contactos, calendario, salud ni datos de fitness.</li>
+  <li>No usamos el identificador de publicidad (AD_ID), ni analítica de uso, ni SDKs de publicidad.</li>
+  <li>No vendemos tus datos ni los usamos para publicidad o perfilado comercial.</li>
+  <li>Tus movimientos, facturas, tickets, NIF, importes y conversaciones no se guardan en nuestros servidores: la IA los procesa en memoria y no los persiste. En la nube solo viven la cuenta (correo y <code>uid</code>) y los registros técnicos de compra descritos en las secciones 4 y 5.</li>
+  <li>No guardamos datos de tarjetas ni de pago: los gestiona Google Play.</li>
+  <li>No guardamos tu nombre, teléfono ni dirección postal.</li>
+  <li>No leemos notificaciones de otras apps: solo las de Google Wallet y únicamente si activas esa función.</li>
 </ul>
 
-<h2>4. Google Gemini API</h2>
-<p>Cuando usas el asistente IA, los mensajes y las imágenes que eliges escanear se envían a la <strong>API de Gemini</strong> de Google para ser procesados. El contexto se limita a los últimos 3 turnos en el plan gratuito y 10 en Premium; las respuestas de consultas calculadas localmente se excluyen del contexto. Google trata esos datos conforme a sus condiciones y política. El historial visible se conserva en la base de datos local y puede borrarse desde la app.</p>
-<ul>
-  <li>Puedes consultar la política de Google en: <a href="https://policies.google.com/privacy">https://policies.google.com/privacy</a></li>
-</ul>
-<p><strong>Clave propia y facturación.</strong> El asistente usa la clave de Gemini que tú configuras; FinAI no incluye ni revende cuota de Gemini. La app no envía nada a Gemini hasta que confirmes en Ajustes que tu clave tiene facturación activa. En el Espacio Económico Europeo, Suiza y Reino Unido, las condiciones de Google exigen usar una clave con facturación activa. Si usas una clave gratuita, Google puede utilizar el contenido para mejorar sus servicios y revisores humanos pueden consultarlo, por lo que no debes enviar facturas, nóminas ni datos fiscales. El modo manual no envía ningún dato a Google.</p>
-
-<h2>4 bis. Tipos de cambio</h2>
+<h2>8. Tipos de cambio</h2>
 <p>La app consulta <code>open.er-api.com</code> para descargar tipos de cambio públicos. No envía a ese servicio tus facturas ni importes; como en cualquier conexión de red, el proveedor puede recibir datos técnicos como la dirección IP.</p>
 
-<h2>5. Google Sheets (exportación opcional)</h2>
+<h2>9. Google Sheets (exportación opcional)</h2>
 <p>Si decides exportar tus datos a Google Sheets, estos se transfieren a tu propia cuenta de Google. FinAI solo accede al spreadsheet que crea durante la exportación y únicamente con tu autorización OAuth. No almacenamos ni tenemos acceso a tus datos fuera de ese spreadsheet.</p>
 
-<h2>6. Google Drive (opcional)</h2>
-<p>Si eres Premium y has conectado Google, la foto de una factura escaneada puede subirse a tu Drive mediante el alcance <code>drive.file</code>. También puedes activar copias automáticas cifradas mediante el alcance <code>drive.appdata</code>; FinAI conserva hasta cinco versiones en el espacio privado de datos de la aplicación. Estas copias contienen datos financieros, historial, ajustes no sensibles e imágenes, pero no incluyen la API key de Gemini, credenciales OAuth ni el estado Premium. FinAI no guarda tu contraseña de recuperación en Drive y no puede descifrar las copias sin ella.</p>
+<h2>10. Google Drive (opcional)</h2>
+<p>Si tienes FinAI Pro y has conectado Google, la foto de una factura escaneada puede subirse a tu Drive mediante el alcance <code>drive.file</code>. También puedes activar copias automáticas cifradas mediante el alcance <code>drive.appdata</code>; FinAI conserva hasta cinco versiones en el espacio privado de datos de la aplicación. Estas copias contienen datos financieros, historial, ajustes no sensibles e imágenes, pero no incluyen la API key de Gemini, credenciales OAuth ni el estado Pro. FinAI no guarda tu contraseña de recuperación en Drive y no puede descifrar las copias sin ella.</p>
 
-<h2>7. Cámara y micrófono</h2>
+<h2>11. Cámara y micrófono</h2>
 <ul>
-  <li><strong>Cámara</strong>: se usa exclusivamente para escanear facturas mediante foto. No grabamos video ni accedemos a la cámara sin tu acción explícita.</li>
-  <li><strong>Micrófono</strong>: se usa exclusivamente para reconocimiento de voz cuando activas el botón de voz. FinAI utiliza el proveedor de reconocimiento disponible en el dispositivo (por ejemplo, servicios de voz de Google), que puede procesar el audio fuera del dispositivo según su propia política. No hay grabación en segundo plano.</li>
+  <li><strong>Cámara</strong>: se usa exclusivamente para escanear facturas mediante foto. No grabamos vídeo ni accedemos a la cámara sin tu acción explícita.</li>
+  <li><strong>Micrófono</strong>: se usa exclusivamente para reconocimiento de voz cuando activas el botón de voz. FinAI utiliza el proveedor de reconocimiento disponible en el dispositivo (por ejemplo, servicios de voz de Google), que puede procesar el audio fuera del dispositivo según su propia política. No hay grabación en segundo plano ni se guardan archivos de audio.</li>
 </ul>
 
-<h2>7 bis. Notificaciones de pagos (Google Wallet)</h2>
+<h2>12. Notificaciones de pagos (Google Wallet)</h2>
 <p>FinAI puede leer las notificaciones de pago que genera <strong>Google Wallet</strong> en tu dispositivo para proponerte el gasto con el importe y el comercio ya rellenados. Esta función es <strong>opcional y está desactivada por defecto</strong>: solo se activa si tú lo haces expresamente desde Ajustes de FinAI.</p>
 <ul>
   <li><strong>Qué se lee</strong>: únicamente las notificaciones emitidas por la app de Google Wallet (paquete <code>com.google.android.apps.walletnfcrel</code>). FinAI no lee notificaciones de ninguna otra aplicación, ni de mensajes, ni de correo, ni de bancos.</li>
@@ -83,45 +131,78 @@
   <li><strong>Cómo se revoca</strong>: desactivando la opción en Ajustes de FinAI o retirando el permiso de acceso a notificaciones en los ajustes de Android. Al revocarlo, FinAI deja de recibir notificaciones de inmediato.</li>
 </ul>
 
-<h2>8. Almacenamiento de datos</h2>
-<p>Tus datos se guardan en una base de datos local SQLite (Room) dentro del almacenamiento interno de la app. Si desinstalas la app, estos datos se eliminan. Los archivos <code>.finai</code> que exportes manualmente permanecen en la ubicación elegida. Las exportaciones a Sheets, las fotos y los backups Premium permanecen en tu cuenta de Google hasta que los elimines desde FinAI o mediante la gestión de aplicaciones de Google Drive.</p>
+<h2>13. Conservación de los datos</h2>
+<table>
+  <caption>Cuánto tiempo se conserva cada categoría</caption>
+  <thead>
+    <tr><th scope="col">Dato</th><th scope="col">Dónde</th><th scope="col">Plazo</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Movimientos, facturas, fotos y ajustes</td><td>Room, en tu móvil</td><td>Hasta que los borres, borres los datos de la app o la desinstales.</td></tr>
+    <tr><td>Cuenta: <code>uid</code>, correo, proveedor y tipo de perfil</td><td>Firebase Authentication y <code>users/{uid}</code> en Firestore</td><td>Mientras mantengas la cuenta. Al eliminarla, se borra de inmediato.</td></tr>
+    <tr><td>Vínculo de compra (<code>entitlements</code>)</td><td>Firestore</td><td>Durante la vigencia de la compra o suscripción y hasta 6 años después para atender reclamaciones, devoluciones y obligaciones contables y fiscales. Al borrar la cuenta queda sin <code>uid</code> ni correo.</td></tr>
+    <tr><td>Contadores de cuota</td><td>Firestore</td><td>Mientras la suscripción esté vinculada a la compra. No contienen contenido financiero ni se asocian a tu correo o <code>uid</code>.</td></tr>
+    <tr><td>Idempotencia</td><td>Firestore</td><td>24 horas.</td></tr>
+    <tr><td>Solicitudes de borrado por correo</td><td>Buzón del desarrollador</td><td>Hasta resolver la solicitud (máximo 15 días) y después se elimina, salvo obligación legal.</td></tr>
+    <tr><td>Copias cifradas en Drive</td><td>Tu cuenta de Google</td><td>Hasta 5 versiones; las borras desde FinAI o desde tu cuenta de Google.</td></tr>
+  </tbody>
+</table>
+<p>El proxy de IA no registra el contenido de documentos ni de chats, ni correos, NIF o importes: esa exclusión es una regla de diseño del servicio y no un plazo de conservación.</p>
 
-<h2>9. Seguridad</h2>
-<p>La API key de Gemini se protege mediante almacenamiento cifrado de Android. La base de datos financiera reside en el almacenamiento interno protegido por el sistema operativo, pero la app no aplica cifrado adicional a esa base. Tus movimientos no se copian a un servidor propio; la verificación de Premium, si se usa, solo conserva el hash del token de compra y el identificador del pedido.</p>
+<h2>14. Seguridad</h2>
+<p>Las conexiones con Firebase, Cloudflare y Google usan TLS. Firebase Authentication gestiona las contraseñas con hash y nunca las expone a FinAI. Los tokens de Firebase son de corta duración y el token de sesión de la IA caduca a las 24 horas. El borrado de cuenta exige una reautenticación reciente (menos de 5 minutos).</p>
+<p>La API key de Gemini se protege con el almacenamiento cifrado de Android. La base de datos financiera reside en el almacenamiento interno protegido por el sistema operativo, pero la app no aplica cifrado adicional a esa base. El backend no registra tokens de compra, tokens de sesión, correos, NIF, importes ni contenido de documentos o chats.</p>
 
-<h2>9 bis. Verificación de compras Premium</h2>
-<p>FinAI ofrece una compra Premium opcional gestionada por Google Play. Para comprobar que la compra es válida, la app puede consultar un servicio de verificación (previsto en Google Cloud, proyecto de facturación de FinAI). Ese servicio no recibe tus gastos, ingresos, facturas ni documentos. Solo puede conservar el hash del token de compra de Google Play, el identificador del pedido, el identificador del producto y el estado de la licencia.</p>
+<h2>15. Verificación de compras y suscripciones</h2>
+<p>FinAI ofrece una compra Premium de pago único y una Suscripción IA opcional, ambas gestionadas por Google Play. Para comprobar que la compra es válida, restaurarla y aplicar la cuota, el backend valida el token con Google Play (<code>purchases.products</code> y <code>subscriptionsv2</code>). Solo conserva el <strong>hash</strong> del token de compra, el identificador del pedido, el identificador del producto, el estado de la licencia y el <code>uid</code> vinculado. No recibe ni guarda tus gastos, ingresos, facturas ni documentos.</p>
 
-<h2>10. Tus derechos</h2>
-<p>Puedes en cualquier momento:</p>
+<h2>16. Bases jurídicas</h2>
 <ul>
-  <li>Eliminar todos tus datos desinstalando la app.</li>
-  <li>Exportar o restaurar tus datos mediante backup cifrado, CSV, PDF o Google Sheets.</li>
-  <li>Eliminar desde FinAI todas las copias cifradas almacenadas en Google Drive.</li>
-  <li>Dejar de usar la IA eliminando la API key en Ajustes.</li>
+  <li><strong>Ejecución de un contrato (art. 6.1.b RGPD):</strong> crear y mantener la cuenta, validar la compra o suscripción, prestar la IA contratada y restaurar el acceso.</li>
+  <li><strong>Obligación legal (art. 6.1.c RGPD):</strong> conservar los registros de compras con trascendencia contable o fiscal cuando corresponda.</li>
+  <li><strong>Interés legítimo (art. 6.1.f RGPD):</strong> seguridad del servicio, prevención de abuso, fraude y uso indebido de la cuota, con datos mínimos y sin perfilado publicitario.</li>
+  <li><strong>Consentimiento (art. 6.1.a RGPD):</strong> para funciones opcionales como conectar Google Sheets/Drive, usar la IA con tu propia clave o leer notificaciones de Google Wallet. Puedes retirarlo en cualquier momento.</li>
 </ul>
-<p>Puedes retirar el consentimiento de IA en Ajustes → IA opcional. Al retirarlo, FinAI deja de enviar datos a Gemini de inmediato y el consentimiento se borra del dispositivo.</p>
 
-<h2>11. Cambios en esta política</h2>
-<p>Esta política puede actualizarse ocasionalmente. La fecha de última actualización aparece al inicio del documento. El uso continuado de la app tras los cambios implica la aceptación de la nueva política.</p>
+<h2>17. Encargados y transferencias internacionales</h2>
+<p>Usamos estos proveedores, solo con los datos necesarios para cada función:</p>
+<ul>
+  <li><strong>Google Ireland Limited / Google LLC</strong>: Firebase Authentication, Cloud Firestore, API de Gemini y Google Play. Están adheridos al Marco de Privacidad de Datos UE-EE. UU. (DPF) y, cuando no aplica, el tratamiento se ampara en Cláusulas Contractuales Tipo (SCC) y en el Addendum de Protección de Datos de Google Cloud.</li>
+  <li><strong>Cloudflare, Inc.</strong>: proxy de la IA en Workers. No conserva el contenido que reenvía y aplica sus propias garantías contractuales de transferencia.</li>
+</ul>
+<p>Puedes consultar el <a href="https://www.dataprivacyframework.gov/list" rel="noopener noreferrer">listado del DPF</a> y el <a href="https://cloud.google.com/terms/data-processing-addendum" rel="noopener noreferrer">Addendum de tratamiento de Google Cloud</a>. No vendemos datos ni los compartimos con terceros para sus propios fines.</p>
 
-<h2>12. Permisos de Google y revocación</h2>
+<h2>18. Tus derechos</h2>
+<p>Puedes ejercer en cualquier momento los derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad, y retirar el consentimiento que hayas dado:</p>
+<ul>
+  <li><strong>Suprimir tu cuenta y sus datos</strong> desde FinAI: <strong>Ajustes → Cuenta → Eliminar cuenta</strong>. Puedes elegir además si borras los datos locales del móvil (esa casilla está desmarcada por defecto).</li>
+  <li><strong>Suprimir tu cuenta desde la web</strong>, sin instalar la app: <a href="data-deletion.html">finai.leadpilot.es/data-deletion.html</a>.</li>
+  <li><strong>Eliminar todos tus datos locales</strong> desinstalando la app o borrando sus datos desde Android.</li>
+  <li><strong>Exportar o restaurar</strong> tus datos mediante backup cifrado, CSV, PDF o Google Sheets.</li>
+  <li><strong>Eliminar las copias cifradas</strong> de Google Drive desde FinAI.</li>
+  <li><strong>Dejar de usar la IA</strong> eliminando la API key en Ajustes o retirando el consentimiento en <strong>Ajustes → IA opcional</strong>. Al retirarlo, FinAI deja de enviar datos a Gemini de inmediato y el consentimiento se borra del dispositivo.</li>
+</ul>
+<p>Para ejercerlos por correo, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> desde la dirección asociada a tu cuenta. Responderemos en el plazo máximo de un mes. También puedes reclamar ante la Agencia Española de Protección de Datos (<a href="https://www.aepd.es" rel="noopener noreferrer">aepd.es</a>).</p>
+
+<h2>19. Cambios en esta política</h2>
+<p>Esta política puede actualizarse ocasionalmente. La fecha de última actualización aparece al inicio del documento. Si el cambio afecta a datos ya tratados o a una finalidad nueva, se avisará en la app antes de aplicarlo.</p>
+
+<h2>20. Permisos de Google y revocación</h2>
 <p>FinAI utiliza las APIs de Google con los siguientes alcances (scopes) OAuth, únicamente para las funciones que tú actives de forma explícita:</p>
 <ul>
-  <li><strong>Google Sheets y archivos de Google Drive</strong> &mdash; <code>https://www.googleapis.com/auth/drive.file</code>: para crear y sincronizar el spreadsheet generado por FinAI y subir fotos de facturas cuando la función Premium está activa. La Aplicación solo accede a los archivos que ella misma crea.</li>
-  <li><strong>Datos privados de Google Drive</strong> &mdash; <code>https://www.googleapis.com/auth/drive.appdata</code>: para crear, listar, restaurar y eliminar tus backups Premium cifrados en el espacio privado de FinAI.</li>
+  <li><strong>Google Sheets y archivos de Google Drive</strong> &mdash; <code>https://www.googleapis.com/auth/drive.file</code>: para crear y sincronizar el spreadsheet generado por FinAI y subir fotos de facturas cuando la función Pro está activa. La Aplicación solo accede a los archivos que ella misma crea.</li>
+  <li><strong>Datos privados de Google Drive</strong> &mdash; <code>https://www.googleapis.com/auth/drive.appdata</code>: para crear, listar, restaurar y eliminar tus backups Pro cifrados en el espacio privado de FinAI.</li>
 </ul>
-<p>Puedes revocar cualquiera de estos permisos en cualquier momento desde <a href="https://myaccount.google.com/permissions">https://myaccount.google.com/permissions</a>. Tras la revocación, FinAI seguirá funcionando con almacenamiento local únicamente.</p>
+<p>Puedes revocar cualquiera de estos permisos en cualquier momento desde <a href="https://myaccount.google.com/permissions" rel="noopener noreferrer">myaccount.google.com/permissions</a>. Tras la revocación, FinAI seguirá funcionando con almacenamiento local únicamente.</p>
 
-<h2>13. Contacto</h2>
+<h2>21. Contacto</h2>
 <p>Para cualquier consulta sobre privacidad, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a>.</p>
 
-
 <nav aria-label="Documentos de FinAI" style="margin-top:32px; padding-top:14px; border-top:1px solid #ddd; font-size:.95em;">
-  <a href="./">Inicio FinAI</a> ·
-  <a href="privacy.html">Política de privacidad</a> ·
-  <a href="terms.html">Términos y condiciones</a> ·
-  <a href="data-deletion.html">Eliminación de datos</a> ·
+  <a href="./">Inicio FinAI</a> &middot;
+  <a href="privacy.html">Política de privacidad</a> &middot;
+  <a href="terms.html">Términos y condiciones</a> &middot;
+  <a href="data-deletion.html">Eliminación de datos</a> &middot;
   <a href="https://play.google.com/store/apps/details?id=com.gastos.ingresos" rel="noopener noreferrer">Google Play</a>
 </nav>
 </body>
