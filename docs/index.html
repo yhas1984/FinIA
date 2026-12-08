@@ -719,15 +719,23 @@
       "name": "¿FinAI es gratis?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Premium es un pago único (no una suscripción) y añade más turnos de memoria del asistente, la sincronización con Google Sheets, las fotos de facturas en Drive, el backup automático cifrado y la exportación del resumen de IVA."
+        "text": "Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. FinAI Premium es un pago único (no una suscripción) y añade más turnos de memoria del asistente, la sincronización con Google Sheets, las fotos de facturas en Drive, el backup automático cifrado y la exportación del resumen de IVA. La Suscripción IA es un producto opcional y aparte."
       }
     },
     {
       "@type": "Question",
-      "name": "¿Necesito una cuenta de Google?",
+      "name": "¿Necesito una cuenta?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Solo si quieres sincronizar con Google Sheets o Drive. La conexión es opcional, se hace con tu propia cuenta y puedes revocarla cuando quieras."
+        "text": "No para el uso básico. La cuenta FinAI es opcional y solo se pide para comprar o restaurar Premium o la Suscripción IA. La cuenta de Google solo se usa si quieres sincronizar con Sheets o Drive; es opcional y revocable."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "¿FinAI tiene una suscripción?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Sí, pero es opcional y distinta de Premium. La Suscripción IA (finai_ai_150) incluye 150 escaneos y 150 consultas al mes, desde 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año. Se renueva automáticamente y se cancela en Google Play → Suscripciones. FinAI Premium sigue siendo un pago único y no se renueva."
       }
     },
     {
@@ -735,7 +743,7 @@
       "name": "¿Dónde se guardan mis datos?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium, un servicio de verificación puede guardar solo el hash del token de compra de Google Play y el identificador del pedido, nunca tus gastos ni facturas."
+        "text": "En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium o la Suscripción IA, un servicio de verificación conserva el hash del token de compra de Google Play, el producto y su estado; nunca tus gastos ni facturas. El contenido que envías a la IA se procesa sin almacenamiento persistente en nuestros sistemas."
       }
     },
     {
@@ -751,7 +759,7 @@
       "name": "¿Qué necesita el asistente de IA?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Una API key de Gemini, que se guarda cifrada en el dispositivo. Sin esa clave, el asistente de IA no funciona."
+        "text": "El asistente necesita una API key de Gemini propia, que se guarda cifrada en el dispositivo, o la Suscripción IA. El modo manual funciona sin IA."
       }
     },
     {
@@ -1040,15 +1048,19 @@
         <div class="cards">
             <article class="feature">
               <h3>¿FinAI es gratis?</h3>
-              <p>Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Premium es un pago único (no una suscripción) y añade más turnos de memoria del asistente, la sincronización con Google Sheets, las fotos de facturas en Drive, el backup automático cifrado y la exportación del resumen de IVA.</p>
+              <p>Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. FinAI Premium es un pago único (no una suscripción) y añade más turnos de memoria del asistente, la sincronización con Google Sheets, las fotos de facturas en Drive, el backup automático cifrado y la exportación del resumen de IVA. La Suscripción IA es un producto opcional y aparte.</p>
             </article>
             <article class="feature">
-              <h3>¿Necesito una cuenta de Google?</h3>
-              <p>Solo si quieres sincronizar con Google Sheets o Drive. La conexión es opcional, se hace con tu propia cuenta y puedes revocarla cuando quieras.</p>
+              <h3>¿Necesito una cuenta?</h3>
+              <p>No para el uso básico. La cuenta FinAI es opcional y solo se pide para comprar o restaurar Premium o la Suscripción IA. La cuenta de Google solo se usa si quieres sincronizar con Sheets o Drive; es opcional y revocable.</p>
+            </article>
+            <article class="feature">
+              <h3>¿FinAI tiene una suscripción?</h3>
+              <p>Sí, pero es opcional y distinta de Premium. La Suscripción IA (finai_ai_150) incluye 150 escaneos y 150 consultas al mes, desde 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año. Se renueva automáticamente y se cancela en Google Play → Suscripciones. FinAI Premium sigue siendo un pago único y no se renueva.</p>
             </article>
             <article class="feature">
               <h3>¿Dónde se guardan mis datos?</h3>
-              <p>En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium, un servicio de verificación puede guardar solo el hash del token de compra de Google Play y el identificador del pedido, nunca tus gastos ni facturas.</p>
+              <p>En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium o la Suscripción IA, un servicio de verificación conserva el hash del token de compra de Google Play, el producto y su estado; nunca tus gastos ni facturas. El contenido que envías a la IA se procesa sin almacenamiento persistente en nuestros sistemas.</p>
             </article>
             <article class="feature">
               <h3>¿Cómo registro un gasto?</h3>
@@ -1056,7 +1068,7 @@
             </article>
             <article class="feature">
               <h3>¿Qué necesita el asistente de IA?</h3>
-              <p>Una API key de Gemini, que se guarda cifrada en el dispositivo. Sin esa clave, el asistente de IA no funciona.</p>
+              <p>El asistente necesita una API key de Gemini propia, que se guarda cifrada en el dispositivo, o la Suscripción IA. El modo manual funciona sin IA.</p>
             </article>
             <article class="feature">
               <h3>¿En qué idiomas está disponible?</h3>
