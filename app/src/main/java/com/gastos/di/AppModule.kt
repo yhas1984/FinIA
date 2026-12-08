@@ -340,12 +340,19 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideGoogleSessionSignOut(
+        service: com.gastos.feature.backup.SheetsExportService
+    ): com.gastos.repository.GoogleSessionSignOut = service
+
+    @Provides
+    @Singleton
     fun provideUserStorageCleaner(
         @ApplicationContext context: Context
     ): com.gastos.storage.UserStorageCleaner {
         val filesDir = context.filesDir
         val noBackupDir = context.noBackupFilesDir
         val cacheDir = context.cacheDir
+        val registry = com.gastos.storage.UserLocalDataRegistry
         return com.gastos.storage.UserStorageCleaner(
             directories = listOf(
                 // Snapshots completos del libro y archivo pendiente de subir a Drive.
@@ -365,7 +372,16 @@ object AppModule {
             files = listOf(
                 File(filesDir, "invoice_images.restore_swap"),
                 File(filesDir, "backup_restore_journal.json")
-            )
+            ),
+            cacheRoot = cacheDir,
+            cachePrefixes = registry.cachePrefixes,
+            sharedPreferencesNames = registry.sharedPreferencesNames,
+            clearSharedPreferences = { name ->
+                context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                    .edit()
+                    .clear()
+                    .commit()
+            }
         )
     }
 
@@ -391,8 +407,9 @@ object AppModule {
             clearUserFiles = { userStorageCleaner.clear() }
         )
 
-    /** `VACUUM` de Room deja la BD compactada; truncar el WAL evita restos de filas borradas. */
+    /** Compacta la BD y trunca el WAL para que no queden restos de filas borradas. */
     private fun truncateWal(database: androidx.room.RoomDatabase) {
+        database.openHelper.writableDatabase.execSQL("VACUUM")
         database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
     }
 

@@ -15,6 +15,7 @@ import com.gastos.repository.AiProxyResponse
 import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.ApiResult
 import com.gastos.repository.FinAiApiClient
+import com.gastos.repository.GoogleSessionSignOut
 import com.gastos.repository.LocalDataCleaner
 import com.gastos.repository.SubscriptionStatus
 import com.gastos.repository.VerifiedSubscription
@@ -81,12 +82,17 @@ class AccountDeletionCoordinatorTest {
         }
     }
 
+    private class FakeGoogleSignOut : GoogleSessionSignOut {
+        var signedOut = 0
+        override fun signOut() { signedOut++ }
+    }
+
     @Test
     fun `reauth required keeps account and local data untouched`() = runBlocking {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val api = FakeApi(ApiResult.Failure(401, "REAUTH_REQUIRED", "Vuelve a iniciar sesión"))
-        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner)
+        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner, FakeGoogleSignOut())
 
         val result = coordinator.delete(deleteLocalData = true)
 
@@ -101,7 +107,7 @@ class AccountDeletionCoordinatorTest {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val coordinator = AccountDeletionCoordinator(
-            auth, FakeApi(ApiResult.Success(Unit)), FakeSubscriptions(), cleaner
+            auth, FakeApi(ApiResult.Success(Unit)), FakeSubscriptions(), cleaner, FakeGoogleSignOut()
         )
 
         val result = coordinator.delete(deleteLocalData = false)
@@ -118,7 +124,7 @@ class AccountDeletionCoordinatorTest {
 
         val subscriptions = FakeSubscriptions()
         val coordinator = AccountDeletionCoordinator(
-            auth, FakeApi(ApiResult.Success(Unit)), subscriptions, cleaner
+            auth, FakeApi(ApiResult.Success(Unit)), subscriptions, cleaner, FakeGoogleSignOut()
         )
 
         val result = coordinator.delete(deleteLocalData = true)
@@ -136,7 +142,8 @@ class AccountDeletionCoordinatorTest {
             auth,
             FakeApi(ApiResult.Success(Unit)),
             FakeSubscriptions(),
-            FakeCleaner(fail = true)
+            FakeCleaner(fail = true),
+            FakeGoogleSignOut()
         )
 
         val result = coordinator.delete(deleteLocalData = true)
@@ -153,7 +160,8 @@ class AccountDeletionCoordinatorTest {
             auth,
             FakeApi(ApiResult.Failure(500, "ERROR_INTERNO", "Fallo temporal")),
             FakeSubscriptions(),
-            cleaner
+            cleaner,
+            FakeGoogleSignOut()
         )
 
         val result = coordinator.delete(deleteLocalData = false)
@@ -168,7 +176,7 @@ class AccountDeletionCoordinatorTest {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()
         val api = FakeApi(ApiResult.Failure(401, "REAUTH_REQUIRED", "reauth"))
-        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner)
+        val coordinator = AccountDeletionCoordinator(auth, api, FakeSubscriptions(), cleaner, FakeGoogleSignOut())
 
         assertEquals(DeleteAccountResult.ReauthRequired, coordinator.delete(deleteLocalData = false))
         api.deleteResult = ApiResult.Success(Unit)
@@ -179,4 +187,20 @@ class AccountDeletionCoordinatorTest {
         assertEquals(0, cleaner.cleared)
         assertFalse(cleaner.cleared > 0)
     }
+    @Test
+    fun `deleting the account closes the Google Sheets session too`() = runBlocking {
+        val google = FakeGoogleSignOut()
+        val coordinator = AccountDeletionCoordinator(
+            FakeAuth(),
+            FakeApi(ApiResult.Success(Unit)),
+            FakeSubscriptions(),
+            FakeCleaner(),
+            google
+        )
+
+        coordinator.delete(deleteLocalData = false)
+
+        assertEquals(1, google.signedOut)
+    }
+
 }

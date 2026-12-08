@@ -8,6 +8,7 @@ import com.gastos.repository.AccountPurchaseProvider
 import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.ApiResult
 import com.gastos.repository.FinAiApiClient
+import com.gastos.repository.VerifiedSubscription
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,7 +151,7 @@ class AccountCoordinator @Inject constructor(
         subscriptionLinkMutex.withLock {
             val tokenAtStart = subscriptionRepository.sessionState.value.sessionToken ?: return
             val query = billingManager.refreshAndAwaitSubscriptionQuery()
-            if (!query.completed) return
+            if (!query.completed || query.pending) return
             if (query.purchase != null || billingManager.isAiSubscriptionActive.value) return
             // Relee justo antes de borrar: si un vínculo guardó otro token, no lo pisamos.
             if (subscriptionRepository.sessionState.value.sessionToken != tokenAtStart) return
@@ -159,34 +160,46 @@ class AccountCoordinator @Inject constructor(
         }
     }
 
-    /** Reintento con backoff; un fallo transitorio no desactiva la IA ni borra la sesión. */
+    /** Reintento con backoff; el mutex solo se retiene durante cada verificación, no al esperar. */
     internal suspend fun linkWithBackoff(
         purchase: com.gastos.domain.account.SubscriptionPurchase,
         delays: LongArray = LINK_RETRY_DELAYS
     ) {
-        subscriptionLinkMutex.withLock {
-            for ((index, wait) in delays.withIndex()) {
-                if (wait > 0) delay(wait)
-                when (val result = subscriptionRepository.verifyAiSubscription(purchase)) {
-                    is ApiResult.Success -> {
-                        aiService.setManagedAiEnabled(true)
-                        return
-                    }
-                    is ApiResult.Failure -> {
-                        if (result.code == "SIN_CUENTA") return
-                        if (index == delays.lastIndex) {
-                            // Sin vínculo tras agotar reintentos: persistir la degradación y avisar.
+        for ((index, wait) in delays.withIndex()) {
+            if (wait > 0) delay(wait)
+            val result = subscriptionLinkMutex.withLock {
+                subscriptionRepository.verifyAiSubscription(purchase)
+            }
+            when (result) {
+                is ApiResult.Success -> {
+                    aiService.setManagedAiEnabled(true)
+                    return
+                }
+                is ApiResult.Failure -> {
+                    if (result.code == "SIN_CUENTA") return
+                    if (index == delays.lastIndex) {
+                        // Sin vínculo tras agotar reintentos: persistir la degradación y avisar.
+                        runCatching {
                             subscriptionRepository.disableManaged(
                                 "No se pudo verificar tu suscripción de IA con Google Play. " +
                                     "Vuelve a vincularla o sigue en modo manual."
                             )
-                            aiService.setManagedAiEnabled(false)
-                            return
                         }
+                        aiService.setManagedAiEnabled(false)
+                        return
                     }
                 }
             }
         }
+    }
+
+    /** Vínculo manual del botón «Vincular», serializado con el arranque y el backoff. */
+    internal suspend fun linkOnce(
+        purchase: com.gastos.domain.account.SubscriptionPurchase
+    ): ApiResult<VerifiedSubscription> = subscriptionLinkMutex.withLock {
+        val result = subscriptionRepository.verifyAiSubscription(purchase)
+        if (result is ApiResult.Success) aiService.setManagedAiEnabled(true)
+        result
     }
 
     private companion object {

@@ -77,7 +77,7 @@ class SheetsExportService @Inject constructor(
     private val sheetsLinkStore: SheetsLinkStore,
     private val operationCoordinator: SheetsOperationCoordinator,
     private val fiscalProfile: com.gastos.repository.FiscalProfilePreference
-) {
+) : com.gastos.repository.GoogleSessionSignOut {
     private val _appearance = kotlinx.coroutines.flow.MutableStateFlow(SheetsAppearanceState())
     val appearance: kotlinx.coroutines.flow.StateFlow<SheetsAppearanceState> = _appearance
     private val fiscalManualInputsStore = FiscalManualInputsStore(context)
@@ -108,7 +108,7 @@ class SheetsExportService @Inject constructor(
     fun getSignInIntent(): Intent = getSignInClient().signInIntent
 
     /** Cierra la misma sesión/scopes utilizados por el flujo de Sheets. */
-    fun signOut() {
+    override fun signOut() {
         getSignInClient().signOut()
     }
 

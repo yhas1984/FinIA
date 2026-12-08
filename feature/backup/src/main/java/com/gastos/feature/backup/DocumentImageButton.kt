@@ -49,7 +49,7 @@ class DocumentImageViewModel @Inject constructor(private val cache: DriveImageCa
     suspend fun load(local: String?, remote: String?, account: String?, hash: String?, page: Int = 0): Bitmap = withContext(Dispatchers.IO) {
         val file = cache.resolve(local, remote, account, hash)
         val pdf = file.inputStream().use { ByteArray(5).let { bytes -> it.read(bytes); String(bytes, Charsets.US_ASCII) } == "%PDF-" }
-        val preview: java.io.File? = if (pdf) java.io.File.createTempFile("pdf_preview_", ".png", context.cacheDir) else null
+        val preview: java.io.File? = if (pdf) java.io.File.createTempFile(com.gastos.storage.UserLocalDataRegistry.CACHE_PDF_PREVIEW_PREFIX, ".png", context.cacheDir) else null
         try {
             if (preview != null) com.gastos.storage.PdfSandbox.render(context, file, page, preview)
             val source = preview ?: file

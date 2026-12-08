@@ -21,7 +21,7 @@ class DriveImageCache @Inject constructor(
     private val imageStorage: InvoiceImageStorage
 ) {
     private val mutex = Mutex()
-    private val directory get() = File(context.cacheDir, "drive_images").apply { mkdirs() }
+    private val directory get() = File(context.cacheDir, com.gastos.storage.UserLocalDataRegistry.CACHE_DRIVE_IMAGES).apply { mkdirs() }
 
     suspend fun resolve(localUri: String?, fileId: String?, accountId: String?, contentHash: String?): File = withContext(Dispatchers.IO) {
         imageStorage.managedFile(localUri)?.let { return@withContext it }

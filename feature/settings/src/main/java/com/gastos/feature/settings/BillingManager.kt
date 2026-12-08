@@ -109,7 +109,8 @@ class BillingManager internal constructor(
     /** Resultado de una consulta explícita a Play; [completed] separa «sin compra» de «sin respuesta». */
     data class AiSubscriptionQuery(
         val purchase: SubscriptionPurchase?,
-        val completed: Boolean
+        val completed: Boolean,
+        val pending: Boolean = false
     )
 
     val isDebugBuild: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -427,8 +428,12 @@ class BillingManager internal constructor(
         if (response == null || response.first.responseCode != BillingClient.BillingResponseCode.OK) {
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
+        val pending = response.second.any {
+            it.products.contains(AI_SUBSCRIPTION_SKU) &&
+                it.purchaseState == Purchase.PurchaseState.PENDING
+        }
         handleSubscriptionPurchases(response.second)
-        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = true)
+        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = true, pending = pending)
     }
 
     /** Consulta las suscripciones activas; el vínculo con la cuenta lo hace `/v2`. */

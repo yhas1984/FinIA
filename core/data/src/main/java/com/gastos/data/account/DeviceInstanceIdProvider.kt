@@ -10,7 +10,7 @@ import java.util.UUID
  */
 object DeviceInstanceIdProvider {
 
-    private const val PREFS = "finai_device_instance"
+    private const val PREFS = com.gastos.storage.UserLocalDataRegistry.DEVICE_INSTANCE_PREFERENCES
     private const val KEY = "device_instance_hash"
 
     fun get(context: Context): String {

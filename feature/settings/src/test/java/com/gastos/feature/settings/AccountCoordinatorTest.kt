@@ -143,4 +143,28 @@ class AccountCoordinatorTest {
         coVerify(exactly = 1) { subscriptions.disableManaged(any()) }
         verify(exactly = 1) { ai.setManagedAiEnabled(false) }
     }
+    @Test
+    fun `startup keeps the session while an AI purchase is pending`() = runBlocking {
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(
+            AccountSessionState(sessionToken = "session-1", managedAiEnabled = true)
+        )
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+        coEvery { billing.refreshAndAwaitSubscriptionQuery(any()) } returns
+            BillingManager.AiSubscriptionQuery(
+                purchase = null,
+                completed = true,
+                pending = true
+            )
+        val ai = mockk<AIService>(relaxed = true)
+        coEvery { subscriptions.signOutLocal() } just Runs
+        every { ai.setManagedAiEnabled(any()) } just Runs
+
+        coordinator(subscriptions, billing, ai).cleanupOrphanManagedSession()
+
+        coVerify(exactly = 0) { subscriptions.signOutLocal() }
+        verify(exactly = 0) { ai.setManagedAiEnabled(any()) }
+    }
+
 }

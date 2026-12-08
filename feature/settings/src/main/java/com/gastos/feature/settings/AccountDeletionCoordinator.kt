@@ -4,6 +4,7 @@ import com.gastos.repository.AccountAuthRepository
 import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.ApiResult
 import com.gastos.repository.FinAiApiClient
+import com.gastos.repository.GoogleSessionSignOut
 import com.gastos.repository.LocalDataCleaner
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,7 +26,8 @@ class AccountDeletionCoordinator @Inject constructor(
     private val auth: AccountAuthRepository,
     private val api: FinAiApiClient,
     private val subscriptionRepository: AccountSubscriptionRepository,
-    private val localDataCleaner: LocalDataCleaner
+    private val localDataCleaner: LocalDataCleaner,
+    private val googleSessionSignOut: GoogleSessionSignOut
 ) {
 
     suspend fun delete(deleteLocalData: Boolean): DeleteAccountResult {
@@ -34,6 +36,7 @@ class AccountDeletionCoordinator @Inject constructor(
         return when (val result = api.deleteAccount(idToken)) {
             is ApiResult.Success -> {
                 runCatching { auth.signOut() }
+                runCatching { googleSessionSignOut.signOut() }
                 runCatching { subscriptionRepository.signOutLocal() }
                 var cleanupFailed = false
                 if (deleteLocalData) {

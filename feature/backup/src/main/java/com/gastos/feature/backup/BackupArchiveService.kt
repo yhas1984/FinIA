@@ -644,8 +644,8 @@ class BackupArchiveService @Inject constructor(
         val MAGIC = "FINAIBK1".toByteArray(Charsets.US_ASCII)
         const val PAYLOAD_ENTRY = "backup.json"
         const val IMAGES_PREFIX = "images/"
-        const val RESTORE_DIRECTORY_PREFIX = "backup_restore_"
-        const val CLOUD_RESTORE_FILE_PREFIX = "cloud_restore_"
+        const val RESTORE_DIRECTORY_PREFIX = com.gastos.storage.UserLocalDataRegistry.CACHE_BACKUP_RESTORE_PREFIX
+        const val CLOUD_RESTORE_FILE_PREFIX = com.gastos.storage.UserLocalDataRegistry.CACHE_CLOUD_RESTORE_PREFIX
         const val LEGACY_PAYLOAD_FILE = ".legacy_payload.zip"
         const val MAX_HEADER_BYTES = 64 * 1024
         const val MAX_JSON_BYTES = 25L * 1024 * 1024

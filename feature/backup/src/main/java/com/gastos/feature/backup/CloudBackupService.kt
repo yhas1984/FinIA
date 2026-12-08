@@ -231,7 +231,7 @@ class CloudBackupService @Inject constructor(
         const val PROPERTY_VALUE = "encrypted-v1"
         const val MAX_CLOUD_BACKUPS = 5
         const val STALE_RESTORE_FILE_AGE_MS = 60 * 60 * 1000L
-        const val CLOUD_RESTORE_FILE_PREFIX = "cloud_restore_"
+        const val CLOUD_RESTORE_FILE_PREFIX = com.gastos.storage.UserLocalDataRegistry.CACHE_CLOUD_RESTORE_PREFIX
         const val FILE_FIELDS = "id,name,createdTime,size,md5Checksum,appProperties"
         const val TAG = "CloudBackupService"
     }

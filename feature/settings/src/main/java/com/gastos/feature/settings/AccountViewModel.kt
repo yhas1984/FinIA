@@ -106,7 +106,7 @@ class AccountViewModel @Inject constructor(
             error("No encontramos una suscripción activa en Google Play. Espera unos segundos y reintenta.")
             return@launchBusy
         }
-        when (val result = subscriptionRepository.verifyAiSubscription(purchase)) {
+        when (val result = coordinator.linkOnce(purchase)) {
             is ApiResult.Success -> message("Suscripción de IA vinculada a tu cuenta.")
             is ApiResult.Failure -> error(result.message)
         }

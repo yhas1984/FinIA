@@ -16,6 +16,10 @@ import java.io.IOException
 class UserStorageCleaner(
     private val directories: List<File>,
     private val files: List<File> = emptyList(),
+    private val cacheRoot: File? = null,
+    private val cachePrefixes: List<String> = emptyList(),
+    private val sharedPreferencesNames: List<String> = emptyList(),
+    private val clearSharedPreferences: (String) -> Boolean = { false },
     private val deleteDirectory: (File) -> Boolean = { it.deleteRecursively() },
     private val deleteFile: (File) -> Boolean = { it.delete() }
 ) {
@@ -31,6 +35,16 @@ class UserStorageCleaner(
             if (!file.exists()) return@forEach
             val deleted = runCatching { deleteFile(file) }.getOrDefault(false)
             if (!deleted || file.exists()) failures += file.name
+        }
+        cacheRoot?.listFiles()
+            ?.filter { child -> cachePrefixes.any { prefix -> child.name.startsWith(prefix) } }
+            ?.forEach { child ->
+                val deleted = runCatching { deleteDirectory(child) }.getOrDefault(false)
+                if (!deleted || child.exists()) failures += child.name
+            }
+        sharedPreferencesNames.forEach { name ->
+            val cleared = runCatching { clearSharedPreferences(name) }.getOrDefault(false)
+            if (!cleared) failures += "prefs:$name"
         }
         if (failures.isNotEmpty()) {
             throw IOException("No se pudieron borrar datos locales: ${failures.joinToString()}")
