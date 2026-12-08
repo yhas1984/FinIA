@@ -1,0 +1,107 @@
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runScheduled } from "../src/cron";
+import type { Deps } from "../src/deps";
+import type { Env } from "../src/env";
+import { sha256Base64Url } from "../src/util";
+import { makeDeps, makeEnv, makeKeys, MemoryFirestore, MockFetch, NOW, type TestKeys } from "./helpers";
+
+let keys: TestKeys;
+
+beforeAll(async () => {
+  keys = await makeKeys();
+});
+
+describe("daily cron", () => {
+  let env: Env;
+  let db: MemoryFirestore;
+  let mock: MockFetch;
+  let deps: Deps;
+
+  beforeEach(() => {
+    env = makeEnv({ GOOGLE_SERVICE_ACCOUNT_JSON: keys.serviceAccountJson });
+    db = new MemoryFirestore();
+    mock = new MockFetch({ keys, env, now: () => NOW });
+    deps = makeDeps(env, db, mock);
+  });
+
+  it("deletes expired idempotency records and expires ended subscriptions", async () => {
+    db.docs.set("ai_idempotency/old", { expira_en_ms: NOW - 1 });
+    db.docs.set("ai_idempotency/fresh", { expira_en_ms: NOW + 60_000 });
+    db.docs.set("entitlements/expired", {
+      tipo: "subscription",
+      estado: "ACTIVA",
+      fin_periodo_ms: NOW - 1,
+    });
+    db.docs.set("entitlements/grace-ended", {
+      tipo: "subscription",
+      estado: "EN_GRACIA",
+      fin_periodo_ms: NOW - 5000,
+    });
+    db.docs.set("entitlements/active", {
+      tipo: "subscription",
+      estado: "ACTIVA",
+      fin_periodo_ms: NOW + 86_400_000,
+    });
+    db.docs.set("entitlements/one-time", {
+      tipo: "one_time",
+      estado: "ACTIVA",
+      fin_periodo_ms: 0,
+    });
+
+    const result = await runScheduled(env, deps);
+    expect(result).toEqual({
+      idempotencyDeleted: 1,
+      entitlementsExpired: 2,
+      voidedRevoked: 0,
+    });
+    expect(db.docs.has("ai_idempotency/old")).toBe(false);
+    expect(db.docs.has("ai_idempotency/fresh")).toBe(true);
+    expect(db.docs.get("entitlements/expired")?.estado).toBe("EXPIRADA");
+    expect(db.docs.get("entitlements/grace-ended")?.estado).toBe("EXPIRADA");
+    expect(db.docs.get("entitlements/active")?.estado).toBe("ACTIVA");
+    expect(db.docs.get("entitlements/one-time")?.estado).toBe("ACTIVA");
+  });
+
+  it("revokes entitlements reported by Play voided purchases", async () => {
+    const token = "purchase_token_voided_abcdefghijklmnop";
+    const hash = await sha256Base64Url(token);
+    db.docs.set(`entitlements/${hash}`, {
+      token_hash: hash,
+      tokenHash: hash,
+      tipo: "one_time",
+      producto: "finai_premium",
+      productId: "finai_premium",
+      estado: "ACTIVA",
+      status: "active",
+    });
+    mock.voidedPurchases = [{ purchaseToken: token, orderId: "GPA.VOIDED" }];
+
+    const result = await runScheduled(env, deps);
+    expect(result.voidedRevoked).toBe(1);
+    const ent = db.docs.get(`entitlements/${hash}`);
+    expect(ent?.estado).toBe("REVOCADA");
+    expect(ent?.status).toBe("revoked");
+  });
+
+  it("does not revoke an active subscription when a renewal is voided", async () => {
+    const token = "purchase_token_sub_voided_abcdefghijklmnop";
+    const hash = await sha256Base64Url(token);
+    db.docs.set(`entitlements/${hash}`, {
+      token_hash: hash,
+      tipo: "subscription",
+      estado: "ACTIVA",
+      ai_incluida: true,
+      fin_periodo_ms: NOW + 86_400_000,
+    });
+    mock.voidedPurchases = [{ purchaseToken: token }];
+    mock.playSubscription = {
+      subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+      startTime: "2026-12-08T12:00:00Z",
+      lineItems: [{ productId: "finai_ai_150", expiryTime: "2027-01-08T12:00:00Z" }],
+    };
+
+    const result = await runScheduled(env, deps);
+    expect(result.voidedRevoked).toBe(0);
+    expect(db.docs.get(`entitlements/${hash}`)?.estado).toBe("ACTIVA");
+  });
+});

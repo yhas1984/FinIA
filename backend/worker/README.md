@@ -1,0 +1,135 @@
+# FinAI Worker · cuenta, suscripción IA y proxy Gemini
+
+Worker de Cloudflare para FinAI. Sustituye el proxy de IA planteado sobre Cloud Run y mantiene
+`backend/billing/` intacto para los clientes antiguos de `finai_premium`.
+
+- **Cuenta (Fase B):** perfil mínimo en Firestore y borrado de cuenta con reautenticación.
+- **Suscripción IA:** verificación server-side de Google Play (`subscriptionsv2` y `purchases.products`),
+  vinculación al `uid`, migración de `linkedPurchaseToken` y sesión de 24 h.
+- **Proxy IA:** OCR de tickets/facturas/nóminas/PDF y chat, con cuota mensual atómica, idempotencia,
+  reembolso ante fallos del proveedor y enrutado de modelos en servidor.
+- **Local-first:** los movimientos, tickets, PDFs, NIFs e importes **no se guardan** en Firestore,
+  D1, KV ni R2. Solo viven en RAM durante la petición, en la Cache API 15 min para reintentos de
+  red y en Room en el dispositivo.
+
+## Endpoints
+
+| Método | Ruta | Auth | Descripción |
+|---|---|---|---|
+| `GET` | `/` | — | Salud `{ "status": "ok" }` |
+| `GET` | `/healthz` | — | Salud `{ "status": "ok" }` |
+| `GET` | `/v2/account/profile` | Firebase ID token | Perfil mínimo + resumen de `entitlements` |
+| `PUT` | `/v2/account/profile` | Firebase ID token | `profile_type`: `particular` \| `autonomo` |
+| `DELETE` | `/v2/account` | Firebase ID token + `auth_time <= 300 s` | Borra perfil, desvincula compras y borra el usuario de Firebase Auth |
+| `POST` | `/v2/subscriptions/verify` | Firebase ID token | Verifica `subs` o `inapp`, reconoce la compra y emite `session_token` |
+| `GET` | `/v2/subscriptions/status` | `session_token` | Estado y cuota; `?refrescar=true` + `X-Purchase-Token` revalida contra Play |
+| `POST` | `/v2/ai/ocr` | `session_token` | `multipart/form-data` con `archivo` y `metadata` |
+| `POST` | `/v2/ai/chat` | `session_token` | Consultas, comandos de voz o chat |
+
+Cabeceras de cuota en respuestas de suscripción e IA:
+`X-FinAI-Periodo`, `X-FinAI-Escaneos-Restantes`, `X-FinAI-Consultas-Restantes`,
+`X-FinAI-Aviso-80`, `X-FinAI-Fecha-Reinicio`.
+
+Códigos estables: `TOKEN_INVALIDO`, `REAUTH_REQUIRED`, `SIN_SUSCRIPCION`, `INTEGRIDAD_FALLIDA`,
+`ENTRADA_INVALIDA`, `CONFLICTO_IDEMPOTENCIA`, `DOCUMENTO_ILEGIBLE`, `CUOTA_AGOTADA`,
+`RATE_LIMITED`, `ERROR_PROVEEDOR_IA`. Se añade `ERROR_INTERNO` para fallos de Play/Firebase
+no clasificables; el cliente debe tratarlo como error temporal.
+
+## Autenticación
+
+1. **Firebase ID token** (RS256) en `Authorization: Bearer ...` para cuenta y `verify`.
+   Se valida contra el JWKS oficial cacheado en el isolate: `iss`, `aud`, `sub`, `exp` y firma.
+2. **Session token** HS256 emitido por `verify`, TTL 24 h, claims
+   `{ sub, th, pkg, ai, iat, exp, iss }`. Se usa en `status` y en `/v2/ai/*`.
+3. `POST /v2/ai/*` exige además `X-Idempotency-Key` (UUID v4) y `X-App-Package`.
+4. `POST /v2/subscriptions/verify` acepta `X-Device-Instance-Id`; se guarda su SHA-256 y se
+   conservan como máximo 3 dispositivos vistos en 30 días por compra.
+
+## Cuota y modelos
+
+- 150 escaneos + 150 consultas por ciclo mensual.
+- Imagen: 1 escaneo. PDF: `ceil(páginas / 5)`, máximo 20 páginas.
+- Aviso al 80 % (`>= 120`) en cabecera y `aviso_80_por_ciento`.
+- Al 100 %: `429 CUOTA_AGOTADA` con `fecha_reinicio` y `fallback` a modo manual/BYOK.
+- OCR: `gemini-3.5-flash-lite` y escalado a `gemini-3.6-flash` **solo** si la respuesta no valida.
+  `gemini-3.8-flash` está prohibido en el servidor, incluso si se configura por error.
+- Chat: `gemini-3.5-flash-lite`, máximo 6 turnos / 12 mensajes, 2.000 caracteres por mensaje y
+  16.000 totales.
+- Los PDFs grandes (> 1,5 MiB por defecto) se suben a la Files API de Gemini para no convertir
+  10 MiB a Base64 en el Worker; se borran al terminar.
+
+## Firestore
+
+Base configurable con `FIRESTORE_DATABASE_ID` (`finai` o `(default)`).
+
+1. `users/{uid}`: `uid`, `email`, `auth_providers`, `profile_type`, `created_at`, `updated_at`.
+2. `entitlements/{token_hash}`: vínculo `uid`, `tipo` (`subscription`/`one_time`), producto,
+   estado, fin de periodo, `ai_incluida`, dispositivos recientes. **Nunca** guarda el
+   `purchaseToken`; solo su SHA-256 en base64url (el mismo `token_hash` que usa
+   `backend/billing`, para conservar a los compradores previos de `finai_premium`).
+3. `ai_quotas/{token_hash}_{periodo}`: contadores atómicos y fechas del ciclo.
+4. `ai_idempotency/{idempotency_key}`: estado `en_vuelo`/`completado`, hash de la petición,
+   unidades y código HTTP. **No guarda el cuerpo** con datos del ticket/factura: la respuesta se
+   cachea 15 min en la Cache API de Cloudflare para reintentos de red y luego desaparece.
+
+Las operaciones de cuota usan una transacción de Firestore (`beginTransaction` + `batchGet` +
+`commit`) y reintentan ante `ABORTED`. El Cron diario (`03:00 UTC`) borra idempotencia caducada,
+marca `EXPIRADA` las suscripciones cuyo periodo terminó y revoca las compras que aparecen en
+`purchases.voidedpurchases` de Play (in-app y suscripciones) durante los últimos 30 días.
+No puede revalidar el estado individual de una suscripción sin el `purchaseToken`; para eso están
+`verify` y `status?refrescar=true`.
+
+## Secretos y configuración
+
+`wrangler.toml` contiene solo variables no sensibles. Los secretos se cargan con:
+
+```bash
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON
+npx wrangler secret put SESSION_TOKEN_SECRET
+```
+
+La cuenta de servicio necesita acceso a Android Publisher, Firestore, Firebase Authentication
+(Identity Toolkit) y Play Integrity. `GOOGLE_SERVICE_ACCOUNT_JSON` es el JSON completo con
+`client_email` y `private_key`; nunca se sube al repositorio.
+
+`REQUIRE_PLAY_INTEGRITY=false` hasta que Play Console y la API estén vinculados de extremo a
+extremo. Cuando se active, se exige `PLAY_RECOGNIZED`, `MEETS_DEVICE_INTEGRITY`, `LICENSED` y
+un `timestampMillis` de menos de 5 minutos.
+
+## Desarrollo y pruebas
+
+```bash
+cd backend/worker
+npm install
+npm run typecheck
+npm test
+npx wrangler deploy --dry-run
+```
+
+La suite usa un Firestore en memoria y un `fetch` simulado para Play, Gemini, OAuth, JWKS y
+Firebase Auth. Cubre estados de `subscriptionsv2`, `linkedPurchaseToken`, Play Integrity,
+concurrencia de cuota, idempotencia, reembolsos 5xx vs 422, bloqueo de `3.8-flash`, validación
+de archivos/chat, cuenta y borrado, CORS y auditoría de logs.
+
+## Despliegue
+
+No se ha ejecutado ningún despliegue desde este repositorio. Cuando el usuario lo autorice:
+
+```bash
+cd backend/worker
+npx wrangler deploy
+```
+
+Antes de desplegar hay que crear la suscripción `finai_ai_150` en Play Console, vincular la
+cuenta de servicio, confirmar la base Firestore (`finai` o `(default)`) y cargar los secretos.
+
+## Limitaciones conocidas
+
+- El rate limit por usuario/minuto es en memoria del isolate (best-effort en Workers Free).
+  Para un límite global estricto haría falta Durable Objects o Firestore, con coste adicional.
+- El Cron revoca compras anuladas con `voidedpurchases.list` y expira suscripciones por fecha,
+  pero no revalida el estado individual de cada suscripción contra Play sin su `purchaseToken`.
+  Esa revalidación explícita está en `verify` y `status?refrescar=true`.
+- `backend/billing/` (Cloud Run) sigue siendo el backend legacy de `finai_premium`; este Worker
+  no sirve `/v1/*`.

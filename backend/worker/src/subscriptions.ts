@@ -1,0 +1,566 @@
+import type { Deps } from "./deps";
+import type { EntitlementDoc, Env, FirebaseUser } from "./env";
+import { hasManagedAiAccess, normalizeEntitlement, readEntitlement } from "./entitlements";
+import { ApiError } from "./errors";
+import { requireFirebaseUser, requireSession } from "./auth";
+import {
+  decodePlayIntegrity,
+  GoogleApiError,
+  playAcknowledgeProduct,
+  playAcknowledgeSubscription,
+  playGetProduct,
+  playGetSubscription,
+  type PlaySubscriptionV2,
+} from "./google";
+import {
+  buildQuotaDoc,
+  ensureQuota,
+  quotaPath,
+  quotaPayload,
+  readQuota,
+} from "./quota-store";
+import {
+  computePeriod,
+  isAnnualPlan,
+  limitesPayload,
+  periodForEntitlement,
+  quotaContext,
+  quotaHeaders,
+  quotaView,
+  type PeriodInfo,
+} from "./quota";
+import { createSessionToken } from "./session";
+import {
+  DEVICE_ID_RE,
+  PURCHASE_TOKEN_RE,
+  isPlainObject,
+  isoSeconds,
+  jsonResponse,
+  parseJsonBody,
+  sha256Base64Url,
+  sha256Hex,
+} from "./util";
+
+function allowedPackages(env: Env): string[] {
+  return [env.PLAY_PACKAGE_NAME, env.PLAY_PACKAGE_NAME_DEV].filter(Boolean) as string[];
+}
+
+function configuredSubscriptionIds(env: Env): string[] {
+  return env.PLAY_SUBSCRIPTION_IDS.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+interface ParsedVerifyBody {
+  purchase_token: string;
+  package_name?: string;
+  product_type: "subs" | "inapp";
+  product_id?: string;
+  base_plan_id?: string;
+  play_integrity_token?: string;
+}
+
+function parseVerifyBody(raw: string): ParsedVerifyBody {
+  const body = parseJsonBody(raw);
+  if (!isPlainObject(body)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "El cuerpo debe ser un objeto JSON.");
+  }
+  const purchaseToken = body.purchase_token;
+  if (typeof purchaseToken !== "string" || !PURCHASE_TOKEN_RE.test(purchaseToken)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "purchase_token ausente o con formato inválido.");
+  }
+  const productType = body.product_type ?? "subs";
+  if (productType !== "subs" && productType !== "inapp") {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "product_type debe ser 'subs' o 'inapp'.");
+  }
+  return {
+    purchase_token: purchaseToken,
+    package_name: typeof body.package_name === "string" ? body.package_name : undefined,
+    product_type: productType,
+    product_id: typeof body.product_id === "string" ? body.product_id : undefined,
+    base_plan_id: typeof body.base_plan_id === "string" ? body.base_plan_id : undefined,
+    play_integrity_token:
+      typeof body.play_integrity_token === "string" ? body.play_integrity_token : undefined,
+  };
+}
+
+function playStateToEstado(state: string | undefined, expiryMs: number, nowMs: number): string {
+  if (state === "SUBSCRIPTION_STATE_ACTIVE") return "ACTIVA";
+  if (state === "SUBSCRIPTION_STATE_IN_GRACE_PERIOD") return "EN_GRACIA";
+  if (state === "SUBSCRIPTION_STATE_CANCELED" && nowMs < expiryMs) return "CANCELADA_CON_ACCESO";
+  throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción no está activa.");
+}
+
+async function checkPlayIntegrity(
+  env: Env,
+  deps: Deps,
+  packageName: string,
+  token: string | undefined,
+): Promise<void> {
+  if (env.REQUIRE_PLAY_INTEGRITY !== "true") return;
+  if (!token) throw new ApiError(403, "INTEGRIDAD_FALLIDA", "Falta el token de Play Integrity.");
+  let payload;
+  try {
+    payload = await decodePlayIntegrity(env, deps.fetch, packageName, token);
+  } catch (error) {
+    if (error instanceof GoogleApiError) {
+      throw new ApiError(403, "INTEGRIDAD_FALLIDA", "Play Integrity rechazó la petición.");
+    }
+    throw error;
+  }
+  const timestamp = Number(payload.requestDetails?.timestampMillis ?? 0);
+  const fresh = timestamp > 0 && Math.abs(deps.now() - timestamp) <= 5 * 60 * 1000;
+  const valid =
+    payload.requestDetails?.requestPackageName === packageName &&
+    payload.appIntegrity?.appRecognitionVerdict === "PLAY_RECOGNIZED" &&
+    payload.deviceIntegrity?.deviceRecognitionVerdict?.includes("MEETS_DEVICE_INTEGRITY") === true &&
+    payload.accountDetails?.appLicensingVerdict === "LICENSED" &&
+    fresh;
+  if (!valid) throw new ApiError(403, "INTEGRIDAD_FALLIDA", "Verificación de integridad no superada.");
+}
+
+async function acknowledgeSubscriptionIfNeeded(
+  env: Env,
+  deps: Deps,
+  packageName: string,
+  productId: string,
+  purchaseToken: string,
+  play: PlaySubscriptionV2,
+): Promise<void> {
+  if (play.acknowledgementState !== "ACKNOWLEDGEMENT_STATE_PENDING") return;
+  try {
+    await playAcknowledgeSubscription(env, deps.fetch, packageName, productId, purchaseToken);
+  } catch (error) {
+    if (error instanceof GoogleApiError && (error.status === 400 || error.status === 409)) return;
+    throw new ApiError(502, "ERROR_INTERNO", "Google Play no confirmó el reconocimiento de la compra.");
+  }
+}
+
+async function acknowledgeProductIfNeeded(
+  env: Env,
+  deps: Deps,
+  packageName: string,
+  productId: string,
+  purchaseToken: string,
+  acknowledgementState: number | undefined,
+): Promise<void> {
+  if (acknowledgementState !== 0) return;
+  try {
+    await playAcknowledgeProduct(env, deps.fetch, packageName, productId, purchaseToken);
+  } catch (error) {
+    if (error instanceof GoogleApiError && (error.status === 400 || error.status === 409)) return;
+    throw new ApiError(502, "ERROR_INTERNO", "Google Play no confirmó el reconocimiento de la compra.");
+  }
+}
+
+function ensureEntitlementOwner(ent: EntitlementDoc | null, uid: string): void {
+  if (ent && ent.uid && ent.uid !== uid) {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "La compra ya está vinculada a otra cuenta.");
+  }
+}
+
+function mergeDevices(
+  existing: EntitlementDoc | null,
+  deviceHash: string | null,
+  nowMs: number,
+): Array<{ id_hash: string; visto_en_ms: number }> {
+  const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
+  let devices = Array.isArray(existing?.dispositivos)
+    ? existing.dispositivos.filter(
+        (item) => item && typeof item.id_hash === "string" && Number(item.visto_en_ms) >= cutoff,
+      )
+    : [];
+  if (deviceHash) {
+    devices = devices.filter((item) => item.id_hash !== deviceHash);
+    devices.push({ id_hash: deviceHash, visto_en_ms: nowMs });
+  }
+  devices.sort((a, b) => a.visto_en_ms - b.visto_en_ms);
+  return devices.slice(-3);
+}
+
+function subscriptionPayload(ent: EntitlementDoc, quota: Awaited<ReturnType<typeof ensureQuota>>) {
+  const view = quotaView(quota.escaneos_usados, quota.consultas_usadas);
+  return {
+    suscripcion: {
+      product_id: ent.product_id,
+      base_plan_id: ent.base_plan_id,
+      estado: ent.estado,
+      subscription_state_play: ent.subscription_state_play,
+      auto_renovacion: ent.auto_renovacion,
+      fin_periodo_play: isoSeconds(ent.fin_periodo_ms),
+    },
+    periodo: quota.periodo,
+    fecha_reinicio: isoSeconds(quota.reinicia_en_ms),
+    cuota_restante: { escaneos: view.escaneosRestantes, consultas: view.consultasRestantes },
+    cuota_usada: { escaneos: quota.escaneos_usados, consultas: quota.consultas_usadas },
+    limites: limitesPayload(),
+    aviso_80_por_ciento: view.aviso80,
+  };
+}
+
+export async function verifySubscription(
+  request: Request,
+  env: Env,
+  deps: Deps,
+): Promise<Response> {
+  const user = await requireFirebaseUser(request, env, deps);
+  const body = parseVerifyBody(await request.text());
+
+  if ((body.product_type ?? "subs") === "inapp") {
+    return verifyInApp(env, deps, user, body);
+  }
+
+  const packageName = body.package_name ?? env.PLAY_PACKAGE_NAME;
+  if (!allowedPackages(env).includes(packageName)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "package_name no permitido.");
+  }
+  const productId = body.product_id;
+  if (!productId || !configuredSubscriptionIds(env).includes(productId)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "product_id de suscripción no permitido.");
+  }
+
+  let deviceHash: string | null = null;
+  const rawDeviceId = request.headers.get("x-device-instance-id");
+  if (rawDeviceId) {
+    if (!DEVICE_ID_RE.test(rawDeviceId)) {
+      throw new ApiError(400, "ENTRADA_INVALIDA", "X-Device-Instance-Id inválido.");
+    }
+    deviceHash = await sha256Hex(rawDeviceId);
+  }
+
+  await checkPlayIntegrity(env, deps, packageName, body.play_integrity_token);
+
+  let play: PlaySubscriptionV2;
+  try {
+    play = await playGetSubscription(env, deps.fetch, packageName, body.purchase_token);
+  } catch (error) {
+    if (error instanceof GoogleApiError) {
+      if (error.status === 400 || error.status === 404) {
+        throw new ApiError(403, "SIN_SUSCRIPCION", "Google Play no reconoce esta suscripción.");
+      }
+      throw new ApiError(502, "ERROR_INTERNO", "Google Play no respondió al verificar la suscripción.");
+    }
+    throw error;
+  }
+
+  const lineItem = play.lineItems?.[0];
+  if (!lineItem || lineItem.productId !== productId || !lineItem.expiryTime) {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "La compra no contiene la suscripción esperada.");
+  }
+  const nowMs = deps.now();
+  const expiryMs = Date.parse(lineItem.expiryTime);
+  if (!Number.isFinite(expiryMs)) {
+    throw new ApiError(502, "ERROR_INTERNO", "Google Play devolvió una fecha de fin inválida.");
+  }
+  const estado = playStateToEstado(play.subscriptionState, expiryMs, nowMs);
+  await acknowledgeSubscriptionIfNeeded(env, deps, packageName, productId, body.purchase_token, play);
+
+  const startMs = play.startTime ? Date.parse(play.startTime) : nowMs;
+  const safeStartMs = Number.isFinite(startMs) ? startMs : nowMs;
+  const basePlanId = lineItem.offerDetails?.basePlanId ?? body.base_plan_id ?? null;
+  const annual = isAnnualPlan(basePlanId, safeStartMs, expiryMs);
+  const period: PeriodInfo = computePeriod(safeStartMs, expiryMs, nowMs, annual);
+  const tokenHash = await sha256Base64Url(body.purchase_token);
+  const linkedHash = play.linkedPurchaseToken ? await sha256Base64Url(play.linkedPurchaseToken) : null;
+  const nowIso = isoSeconds(nowMs);
+  const existing = await readEntitlement(deps.firestore, tokenHash);
+  ensureEntitlementOwner(existing, user.uid);
+
+  const quota = await deps.firestore.runTransaction(async (tx) => {
+    const currentRaw = await tx.get(`entitlements/${tokenHash}`);
+    const currentEnt = normalizeEntitlement(currentRaw);
+    ensureEntitlementOwner(currentEnt, user.uid);
+    if (currentEnt?.estado === "REVOCADA") {
+      throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue revocada y no se puede reactivar.");
+    }
+
+    let inheritedEscaneos = 0;
+    let inheritedConsultas = 0;
+    const currentQuota = await tx.get(quotaPath(tokenHash, period.periodo));
+    if (currentQuota) {
+      inheritedEscaneos = Number(currentQuota.escaneos_usados ?? 0);
+      inheritedConsultas = Number(currentQuota.consultas_usadas ?? 0);
+    }
+
+    if (linkedHash) {
+      const oldData = await tx.get(`entitlements/${linkedHash}`);
+      const oldEnt = normalizeEntitlement(oldData);
+      if (oldData && oldEnt) {
+        const sameOwner = !oldEnt.uid || oldEnt.uid === user.uid;
+        if (sameOwner) {
+          const oldPeriod = periodForEntitlement(oldEnt, nowMs);
+          if (oldPeriod.periodo === period.periodo) {
+            const oldQuota = await tx.get(quotaPath(linkedHash, oldPeriod.periodo));
+            if (oldQuota) {
+              inheritedEscaneos = Math.max(inheritedEscaneos, Number(oldQuota.escaneos_usados ?? 0));
+              inheritedConsultas = Math.max(inheritedConsultas, Number(oldQuota.consultas_usadas ?? 0));
+            }
+          }
+          tx.set(`entitlements/${linkedHash}`, {
+            ...oldData,
+            estado: "REEMPLAZADA",
+            reemplazada_por_token_hash: tokenHash,
+            updated_at: nowIso,
+          });
+        }
+      }
+    }
+
+    const ent: EntitlementDoc = {
+      token_hash: tokenHash,
+      tokenHash,
+      uid: user.uid,
+      tipo: "subscription",
+      product_id: productId,
+      base_plan_id: basePlanId,
+      estado,
+      subscription_state_play: play.subscriptionState ?? null,
+      auto_renovacion: lineItem.autoRenewingPlan?.autoRenewEnabled === true,
+      inicio_ciclo_ms: safeStartMs,
+      fin_periodo_ms: expiryMs,
+      periodo: period.periodo,
+      fecha_reinicio_ms: period.reiniciaMs,
+      ai_incluida: true,
+      linked_from_token_hash: linkedHash,
+      dispositivos: mergeDevices(currentEnt, deviceHash, nowMs),
+      created_at: currentEnt?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+    tx.set(`entitlements/${tokenHash}`, { ...(currentRaw ?? {}), ...ent });
+
+    const freshQuota = buildQuotaDoc(ent, tokenHash, user.uid, period, {
+      escaneos: inheritedEscaneos,
+      consultas: inheritedConsultas,
+    });
+    tx.set(quotaPath(tokenHash, period.periodo), freshQuota as unknown as Record<string, unknown>);
+    return freshQuota;
+  });
+
+  const session = await createSessionToken(env, { uid: user.uid, tokenHash, pkg: packageName }, nowMs);
+  return jsonResponse(
+    {
+      ok: true,
+      session_token: session.token,
+      expira_en: isoSeconds(session.expMs),
+      ...subscriptionPayload(
+        {
+          token_hash: tokenHash,
+          uid: user.uid,
+          tipo: "subscription",
+          product_id: productId,
+          base_plan_id: basePlanId,
+          estado,
+          subscription_state_play: play.subscriptionState ?? null,
+          auto_renovacion: lineItem.autoRenewingPlan?.autoRenewEnabled === true,
+          inicio_ciclo_ms: safeStartMs,
+          fin_periodo_ms: expiryMs,
+          periodo: period.periodo,
+          fecha_reinicio_ms: period.reiniciaMs,
+          ai_incluida: true,
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+        quota,
+      ),
+    },
+    200,
+    quotaHeaders(quota),
+  );
+}
+
+async function verifyInApp(
+  env: Env,
+  deps: Deps,
+  user: FirebaseUser,
+  body: ParsedVerifyBody,
+): Promise<Response> {
+  const packageName = body.package_name ?? env.PLAY_PACKAGE_NAME;
+  if (!allowedPackages(env).includes(packageName)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "package_name no permitido.");
+  }
+  if (!body.product_id || body.product_id !== env.PLAY_LEGACY_INAPP_ID) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "product_id de pago único no permitido.");
+  }
+  const productId = body.product_id;
+
+  await checkPlayIntegrity(env, deps, packageName, body.play_integrity_token);
+
+  let purchase;
+  try {
+    purchase = await playGetProduct(env, deps.fetch, packageName, productId, body.purchase_token);
+  } catch (error) {
+    if (error instanceof GoogleApiError) {
+      if (error.status === 400 || error.status === 404) {
+        throw new ApiError(403, "SIN_SUSCRIPCION", "Google Play no reconoce esta compra.");
+      }
+      throw new ApiError(502, "ERROR_INTERNO", "Google Play no respondió al verificar la compra.");
+    }
+    throw error;
+  }
+
+  if (purchase.purchaseState !== 0) {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "La compra no está activa.");
+  }
+  await acknowledgeProductIfNeeded(
+    env,
+    deps,
+    packageName,
+    productId,
+    body.purchase_token,
+    purchase.acknowledgementState,
+  );
+
+  const tokenHash = await sha256Base64Url(body.purchase_token);
+  const nowIso = isoSeconds(deps.now());
+  const existing = await readEntitlement(deps.firestore, tokenHash);
+  ensureEntitlementOwner(existing, user.uid);
+  if (existing?.estado === "REVOCADA") {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue revocada y no se puede reactivar.");
+  }
+  await deps.firestore.runTransaction(async (tx) => {
+    const currentRaw = await tx.get(`entitlements/${tokenHash}`);
+    const currentEnt = normalizeEntitlement(currentRaw);
+    ensureEntitlementOwner(currentEnt, user.uid);
+    if (currentEnt?.estado === "REVOCADA") {
+      throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue revocada y no se puede reactivar.");
+    }
+    const ent = {
+      ...(currentRaw ?? {}),
+      token_hash: tokenHash,
+      // Legacy camelCase fields consumed by backend/billing (Cloud Run).
+      tokenHash,
+      packageName,
+      productId,
+      orderId:
+        purchase.orderId ??
+        (typeof currentRaw?.orderId === "string" ? currentRaw.orderId : null),
+      status: "active",
+      updatedAt: deps.now(),
+      installId:
+        typeof currentRaw?.installId === "string" ? currentRaw.installId : null,
+      uid: user.uid,
+      tipo: "one_time",
+      product_id: productId,
+      base_plan_id: null,
+      estado: "ACTIVA",
+      subscription_state_play: null,
+      auto_renovacion: false,
+      inicio_ciclo_ms: Number(purchase.purchaseTimeMillis ?? deps.now()),
+      fin_periodo_ms: 0,
+      periodo: null,
+      fecha_reinicio_ms: null,
+      ai_incluida: false,
+      created_at: currentEnt?.created_at || nowIso,
+      updated_at: nowIso,
+    };
+    tx.set(`entitlements/${tokenHash}`, ent);
+  });
+
+  return jsonResponse({
+    ok: true,
+    tipo: "one_time",
+    product_id: productId,
+    estado: "ACTIVA",
+    vinculado_uid: user.uid,
+  });
+}
+
+export async function subscriptionStatus(
+  request: Request,
+  env: Env,
+  deps: Deps,
+): Promise<Response> {
+  const session = await requireSession(request, env, deps);
+  let ent = await readEntitlement(deps.firestore, session.th);
+  if (!ent || (ent.uid && ent.uid !== session.sub)) {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
+  }
+
+  const url = new URL(request.url);
+  const wantsRefresh = url.searchParams.get("refrescar") === "true";
+  const purchaseToken = request.headers.get("x-purchase-token");
+  if (wantsRefresh && purchaseToken) {
+    if (!PURCHASE_TOKEN_RE.test(purchaseToken)) {
+      throw new ApiError(400, "ENTRADA_INVALIDA", "X-Purchase-Token inválido.");
+    }
+    if ((await sha256Base64Url(purchaseToken)) !== session.th) {
+      throw new ApiError(403, "SIN_SUSCRIPCION", "El token de compra no pertenece a esta sesión.");
+    }
+    const packageName = session.pkg;
+    let play: PlaySubscriptionV2;
+    try {
+      play = await playGetSubscription(env, deps.fetch, packageName, purchaseToken);
+    } catch (error) {
+      if (error instanceof GoogleApiError) {
+        throw new ApiError(403, "SIN_SUSCRIPCION", "Google Play ya no reconoce la suscripción.");
+      }
+      throw error;
+    }
+    const lineItem = play.lineItems?.[0];
+    if (!lineItem?.expiryTime) {
+      throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción no está activa.");
+    }
+    const nowMs = deps.now();
+    const expiryMs = Date.parse(lineItem.expiryTime);
+    const estado = playStateToEstado(play.subscriptionState, expiryMs, nowMs);
+    const startMs = play.startTime ? Date.parse(play.startTime) : ent.inicio_ciclo_ms;
+    const safeStart = Number.isFinite(startMs) ? startMs : nowMs;
+    const period = computePeriod(
+      safeStart,
+      expiryMs,
+      nowMs,
+      isAnnualPlan(lineItem.offerDetails?.basePlanId ?? ent.base_plan_id, safeStart, expiryMs),
+    );
+    const nowIso = isoSeconds(nowMs);
+    ent = await deps.firestore.runTransaction(async (tx) => {
+      const currentRaw = await tx.get(`entitlements/${session.th}`);
+      const currentEnt = normalizeEntitlement(currentRaw);
+      if (!currentRaw || !currentEnt) {
+        throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
+      }
+      const updated: EntitlementDoc = {
+        ...currentEnt,
+        estado,
+        subscription_state_play: play.subscriptionState ?? null,
+        auto_renovacion: lineItem.autoRenewingPlan?.autoRenewEnabled === true,
+        inicio_ciclo_ms: safeStart,
+        fin_periodo_ms: expiryMs,
+        periodo: period.periodo,
+        fecha_reinicio_ms: period.reiniciaMs,
+        updated_at: nowIso,
+      };
+      tx.set(`entitlements/${session.th}`, { ...currentRaw, ...updated });
+      const quota = await tx.get(quotaPath(session.th, period.periodo));
+      if (!quota) {
+        tx.set(
+          quotaPath(session.th, period.periodo),
+          buildQuotaDoc(updated, session.th, session.sub, period) as unknown as Record<string, unknown>,
+        );
+      }
+      return updated;
+    });
+  }
+
+  const nowMs = deps.now();
+  const period = periodForEntitlement(ent, nowMs);
+  const existingQuota = await readQuota(deps.firestore, session.th, period.periodo);
+  if (!hasManagedAiAccess(ent, nowMs)) {
+    const context = existingQuota
+      ? quotaContext(period, existingQuota.escaneos_usados, existingQuota.consultas_usadas)
+      : undefined;
+    throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción no está activa.", { context });
+  }
+  const quota = await ensureQuota(deps.firestore, ent, session.th, session.sub, period);
+  return jsonResponse(
+    {
+      ok: true,
+      estado: ent.estado,
+      periodo: quota.periodo,
+      ...quotaPayload(quota),
+      limites: limitesPayload(),
+      fallback: { modo_manual_disponible: true, byok_disponible: true },
+    },
+    200,
+    quotaHeaders(quota),
+  );
+}
