@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +61,9 @@ fun DashboardScreen(
     onOpenMovement: (isExpense: Boolean, id: Long) -> Unit = { _, _ -> },
     onOpenReference: ((com.gastos.domain.model.MovementReference) -> Unit)? = null,
     customizationOnly: Boolean = false,
-    onNavigateBack: () -> Unit = {}
+    onNavigateBack: () -> Unit = {},
+    isPro: Boolean = false,
+    onOpenPro: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(customizationOnly) { if (customizationOnly) viewModel.setEditMode(true) }
@@ -83,7 +86,11 @@ fun DashboardScreen(
     var showQuarterPicker by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
+    // A 200 % el FAB del asistente crece y tapaba el final del contenido: damos más aire.
+    val largeFontScale = LocalDensity.current.fontScale > 1.5f
+    val fabClearance = fabClearanceDp(LocalDensity.current.fontScale)
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
     val visibleWidgets = remember(uiState.widgetOrder, uiState.hiddenWidgets, hasLimits, uiState.isEditMode) {
         uiState.widgetOrder.filter { it !in uiState.hiddenWidgets && (it != DashboardWidget.MONTHLY_LIMITS.id || hasLimits || uiState.isEditMode) }
@@ -131,6 +138,9 @@ fun DashboardScreen(
         topBar = { EssentialHeader(stringResource(if (customizationOnly) com.gastos.common.R.string.essential_personalize else R.string.dashboard_header),
             if (customizationOnly) onNavigateBack else null) {
                 if (!customizationOnly) {
+                    IconButton(onClick = { showAccountInfo = true }) {
+                        Icon(Icons.Default.AccountCircle, stringResource(R.string.account_entry))
+                    }
                     IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
                 }
             } }
@@ -140,6 +150,9 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                // A 200 % el FAB tapaba el texto que quedaba al final del viewport: reservamos
+                // una banda inferior real para que el contenido nunca se dibuje debajo.
+                .padding(bottom = fabClearance.dp)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -160,10 +173,6 @@ fun DashboardScreen(
                 }
             }
 
-            if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
-                Text(stringResource(R.string.dashboard_first_steps), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
-            }
 
             val excluded = uiState.conversions.values.flatMap { it.excluded }.distinctBy { it.id }
             if (excluded.isNotEmpty()) {
@@ -204,6 +213,13 @@ fun DashboardScreen(
                         onRetry = onRetryVat
                     )
                 }
+            }
+
+            // El IVA/trimestre va primero en Autónomo; la ayuda de primeros pasos queda debajo
+            // para que el bloque fiscal se vea sin scroll en 360x804 y 390x844.
+            if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
+                Text(stringResource(R.string.dashboard_first_steps), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
             }
 
             items(
@@ -272,8 +288,14 @@ fun DashboardScreen(
                 }
             }
 
+            if (!customizationOnly && !isPro && !uiState.isEditMode) {
+                item(key = "pro_card") {
+                    HomeProCard(onOpenPro = onOpenPro)
+                }
+            }
+
             item {
-                Spacer(modifier = Modifier.height(80.dp)) // Space for FAB
+                Spacer(modifier = Modifier.height(if (largeFontScale) 180.dp else 80.dp)) // Space for FAB
             }
         }
     }
@@ -355,6 +377,25 @@ fun DashboardScreen(
         )
     }
 
+    if (showAccountInfo) {
+        AlertDialog(
+            onDismissRequest = { showAccountInfo = false },
+            title = { Text("Cuenta · próximamente") },
+            text = {
+                Text(
+                    "La cuenta todavía no está disponible. Guardará tu perfil y tu compra de FinAI Pro; " +
+                        "el uso gratuito sigue sin cuenta y tus movimientos se quedan en este móvil."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showAccountInfo = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Entendido") }
+            }
+        )
+    }
+
     // Detalle de movimientos del día seleccionado en el calendario.
     uiState.selectedDay?.let { day ->
         CalendarDayDetailSheet(
@@ -371,6 +412,52 @@ fun DashboardScreen(
             },
             onDismiss = viewModel::clearSelectedDay
         )
+    }
+}
+
+/**
+ * Banda inferior reservada al FAB del asistente. Con fuentes grandes el texto de los widgets
+ * quedaba debajo del botón; esta franja mantiene el contenido siempre por encima. A 100 % no
+ * cambia el diseño.
+ */
+internal fun fabClearanceDp(fontScale: Float): Float = if (fontScale > 1.5f) 96f else 0f
+
+/** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
+@Composable
+private fun HomeProCard(onOpenPro: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "FINAI PRO · PAGO ÚNICO",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                "Cierra el trimestre para tu gestoría",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "5,99 € · ejemplo. CSV, libro con NIF y copias en Drive. El registro manual y el PDF siguen gratis.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = onOpenPro,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .minimumInteractiveComponentSize()
+            ) { Text("Ver Pro") }
+        }
     }
 }
 

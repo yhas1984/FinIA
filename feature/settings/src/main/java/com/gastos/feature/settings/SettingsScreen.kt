@@ -88,6 +88,7 @@ fun SettingsScreen(
     var apiGuideStep by remember { mutableIntStateOf(0) }
     var apiKeyInput by remember { mutableStateOf(uiState.settings.geminiApiKey) }
     var showDeleteApiKeyConfirmation by remember { mutableStateOf(false) }
+    var showDeleteAccount by remember { mutableStateOf(false) }
     var apiKeyDialogError by remember { mutableStateOf<String?>(null) }
 
     // El campo de instrucciones se sincroniza con el estado persistido en cada
@@ -134,6 +135,12 @@ fun SettingsScreen(
                     )
                     HorizontalDivider()
                     EssentialRow(stringResource(R.string.settings_premium_title), if (uiState.isPremium) stringResource(R.string.settings_premium_enabled) else stringResource(R.string.settings_premium_pitch), Icons.Outlined.StarBorder, onNavigateToPremium)
+                    EssentialRow(
+                        "Eliminar cuenta",
+                        "Solo si creas cuenta podrás borrarla. La compra de Play se conserva.",
+                        Icons.Outlined.DeleteForever,
+                        { showDeleteAccount = true }
+                    )
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_help), stringResource(com.gastos.common.R.string.essential_help_hint), Icons.Outlined.HelpOutline, { onNavigateToSection(SettingsPage.HELP) })
                 } }
             }
@@ -754,6 +761,14 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showNotificationPrePrompt = false }
+        )
+    }
+
+    if (showDeleteAccount) {
+        DeleteAccountDialog(
+            hasAccount = false,
+            onDismiss = { showDeleteAccount = false },
+            onConfirm = { showDeleteAccount = false }
         )
     }
 

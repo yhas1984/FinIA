@@ -117,15 +117,20 @@ class FinancialReportWriterLedgerTest {
 
             // 3 de la mixta + 1 documentada; sin desglose (200, 201, 205) e incoherente (202) se excluyen.
             assertEquals(5, lines.size) // cabecera + 4 filas
-            assertEquals(3, lines.count { it.contains("145") })
-            assertEquals(0, lines.count { it.contains("200") })
-            assertEquals(1, lines.count { it.contains("203") })
-            assertEquals(0, lines.count { it.contains("205") })
-            assertTrue(lines.none { it.contains("204") })
+            // El id es la columna 1 del CSV: comparar el campo, no un substring de la línea
+            // (los importes, el desglose fiscal o las fechas pueden contener los mismos dígitos).
+            fun invoiceId(line: String): String = line.split(';')[1].trim('"')
+            val dataRows = lines.drop(1)
+            val ids = dataRows.map(::invoiceId)
+            assertEquals(3, ids.count { it == "145" })
+            assertEquals(0, ids.count { it == "200" })
+            assertEquals(1, ids.count { it == "203" })
+            assertEquals(0, ids.count { it == "205" })
+            assertTrue(ids.none { it == "204" })
             assertTrue(lines.none { it.contains("Filtros") })
             assertTrue(lines.none { it.contains("Total Gastos") })
 
-            val mixedLines = lines.filter { it.contains("145") }
+            val mixedLines = dataRows.filter { invoiceId(it) == "145" }
             assertTrue(mixedLines.all { it.endsWith("\"documento\"") })
             assertTrue(mixedLines.any { it.contains("\"21,00\"") })
             assertTrue(mixedLines.any { it.contains("\"10,00\"") })
