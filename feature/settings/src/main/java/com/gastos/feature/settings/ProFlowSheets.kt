@@ -1,5 +1,6 @@
 package com.gastos.feature.settings
 
+import com.gastos.common.design.brandFilterChipColors
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -119,13 +120,15 @@ fun ProAccountSheet(
                         selected = !loginTab,
                         onClick = { loginTab = false },
                         label = { Text("Crear cuenta") },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                     FilterChip(
                         selected = loginTab,
                         onClick = { loginTab = true },
                         label = { Text("Ya tengo cuenta") },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                 }
             }

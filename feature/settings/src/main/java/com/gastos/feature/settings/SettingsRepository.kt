@@ -35,6 +35,8 @@ data class AppSettings(
     val systemInstructions: String = "",
     val defaultCurrency: String = "EUR",
     val defaultCountry: String = "ES",
+    /** true solo si el usuario eligió país; las instalaciones antiguas conservan ES sin marcar. */
+    val defaultCountryChosen: Boolean = false,
     val darkMode: String = "system",
     val isPro: Boolean = false,
     val remindersEnabled: Boolean = false,
@@ -83,6 +85,7 @@ class SettingsRepository @Inject constructor(
         val SYSTEM_INSTRUCTIONS = stringPreferencesKey("system_instructions")
         val DEFAULT_CURRENCY = stringPreferencesKey("default_currency")
         val DEFAULT_COUNTRY = stringPreferencesKey("default_country")
+        val DEFAULT_COUNTRY_CHOSEN = booleanPreferencesKey("default_country_chosen")
         val DARK_MODE = stringPreferencesKey("dark_mode")
         val DASHBOARD_WIDGET_ORDER = stringPreferencesKey("dashboard_widget_order")
         val DASHBOARD_HIDDEN_WIDGETS = stringPreferencesKey("dashboard_hidden_widgets")
@@ -121,6 +124,7 @@ class SettingsRepository @Inject constructor(
             systemInstructions = preferences[Keys.SYSTEM_INSTRUCTIONS] ?: "",
             defaultCurrency = preferences[Keys.DEFAULT_CURRENCY] ?: "EUR",
             defaultCountry = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
+            defaultCountryChosen = preferences[Keys.DEFAULT_COUNTRY_CHOSEN] ?: false,
             darkMode = preferences[Keys.DARK_MODE] ?: "system",
             remindersEnabled = preferences[Keys.REMINDERS_ENABLED] ?: false,
             remindersPerDay = (preferences[Keys.REMINDERS_PER_DAY] ?: 1).coerceIn(1, 2),
@@ -199,6 +203,7 @@ class SettingsRepository @Inject constructor(
     suspend fun updateDefaultCountry(country: String) {
         context.dataStore.edit { preferences ->
             preferences[Keys.DEFAULT_COUNTRY] = country
+            preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = true
         }
     }
 
@@ -344,6 +349,7 @@ class SettingsRepository @Inject constructor(
             systemInstructions = current.systemInstructions,
             defaultCurrency = current.defaultCurrency,
             defaultCountry = current.defaultCountry,
+            defaultCountryChosen = current.defaultCountryChosen,
             darkMode = current.darkMode,
             dashboardWidgetOrder = layout.widgetOrder,
             dashboardHiddenWidgets = layout.hiddenWidgets.toList(),
@@ -356,6 +362,7 @@ class SettingsRepository @Inject constructor(
             preferences[Keys.SYSTEM_INSTRUCTIONS] = settings.systemInstructions
             preferences[Keys.DEFAULT_CURRENCY] = settings.defaultCurrency
             preferences[Keys.DEFAULT_COUNTRY] = settings.defaultCountry
+            preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = settings.defaultCountryChosen ?: false
             preferences[Keys.DARK_MODE] = settings.darkMode
             if (settings.dashboardWidgetOrder.isEmpty()) {
                 preferences.remove(Keys.DASHBOARD_WIDGET_ORDER)

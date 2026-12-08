@@ -24,8 +24,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gastos.common.design.brandFilterChipColors
 import com.gastos.common.design.EssentialHeader
+import com.gastos.common.design.brandTonalButtonColors
 import com.gastos.domain.model.formatMoney
+import com.gastos.common.design.extended
 import java.text.DateFormat
 import java.util.Date
 
@@ -187,7 +190,8 @@ fun QuarterVatCard(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(
                                 onClick = onReviewExpenses,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                colors = brandTonalButtonColors()
                             ) { Text("Revisar gastos") }
                             TextButton(
                                 onClick = onRegisterExpense,
@@ -205,7 +209,8 @@ fun QuarterVatCard(
                             ) { Text("Revisar gastos") }
                             FilledTonalButton(
                                 onClick = onRegisterExpense,
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                colors = brandTonalButtonColors()
                             ) { Text("Registrar gasto") }
                         }
                     }
@@ -243,12 +248,12 @@ fun QuarterVatCard(
                             if (state.totalExcluded > 0) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer
+                                    color = MaterialTheme.extended.warningContainer
                                 ) {
                                     Text(
                                         text = "Cálculo parcial",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        color = MaterialTheme.extended.onWarningContainer,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
@@ -292,7 +297,8 @@ fun QuarterVatCard(
                         ) {
                             FilledTonalButton(
                                 onClick = onExport,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                colors = brandTonalButtonColors()
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -321,7 +327,8 @@ fun QuarterVatCard(
                             }
                             FilledTonalButton(
                                 onClick = onExport,
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                colors = brandTonalButtonColors()
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -391,7 +398,7 @@ fun VatQualityBanner(
             .fillMaxWidth()
             .heightIn(min = 40.dp),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.errorContainer
+        color = MaterialTheme.extended.warningContainer
     ) {
         Row(
             modifier = Modifier
@@ -403,7 +410,7 @@ fun VatQualityBanner(
             Icon(
                 imageVector = Icons.Default.Warning,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
+                tint = MaterialTheme.extended.onWarningContainer,
                 modifier = Modifier.size(18.dp)
             )
             Text(
@@ -413,14 +420,14 @@ fun VatQualityBanner(
                     "$excludedCount documentos no incluidos en el cálculo"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                color = MaterialTheme.extended.onWarningContainer,
                 modifier = Modifier.weight(1f)
             )
             TextButton(
                 onClick = onReview,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Revisar", color = MaterialTheme.colorScheme.onErrorContainer)
+                Text("Revisar", color = MaterialTheme.extended.onWarningContainer)
             }
         }
     }
@@ -465,7 +472,8 @@ fun QuarterPickerSheet(
                         selected = pickedYear == yr,
                         onClick = { pickedYear = yr },
                         label = { Text(yr.toString()) },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
                     )
                 }
             }
@@ -618,7 +626,7 @@ fun MonthPickerSheet(
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             } else {
-                                ButtonDefaults.filledTonalButtonColors()
+                                brandTonalButtonColors()
                             }
                         ) {
                             Text(if (isCurrent) "Actual" else monthNames[monthNum - 1])
