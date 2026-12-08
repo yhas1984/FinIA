@@ -60,9 +60,9 @@ export class RestFirestore implements Firestore {
     this.projectId = env.GCP_PROJECT_ID;
     this.databaseId = env.FIRESTORE_DATABASE_ID || "(default)";
     const apiBase = env.FIRESTORE_API_BASE || "https://firestore.googleapis.com/v1";
-    this.base = `${apiBase}/projects/${encodeURIComponent(this.projectId)}/databases/${encodeURIComponent(
-      this.databaseId,
-    )}/documents`;
+    const databaseSegment =
+      this.databaseId === "(default)" ? "(default)" : encodeURIComponent(this.databaseId);
+    this.base = `${apiBase}/projects/${encodeURIComponent(this.projectId)}/databases/${databaseSegment}/documents`;
   }
 
   private name(path: string): string {
