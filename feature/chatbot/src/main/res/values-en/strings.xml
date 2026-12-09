@@ -128,5 +128,4 @@
     <string name="chatbot_report_reason_unsafe">Unsafe or harmful content</string>
     <string name="chatbot_report_reason_other">Other reason</string>
     <string name="chatbot_report_send">Open mail</string>
-    <string name="chatbot_api_key_card_subscription">Subscription</string>
 </resources>

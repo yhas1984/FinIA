@@ -19,6 +19,8 @@ import io.mockk.mockk
 import io.mockk.Runs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AccountSubscriptionManagerRefreshTest {
@@ -250,5 +252,138 @@ class AccountSubscriptionManagerRefreshTest {
         coVerify(exactly = 1) { store.setNeedsRelink(true) }
         coVerify(exactly = 1) { store.setManagedEnabled(false) }
         coVerify(exactly = 1) { store.setWarning(any()) }
+    }
+
+    @Test
+    fun `a definitive 403 from status clears the session immediately`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "token",
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                ),
+                managedAiEnabled = true,
+                lastStatusAtMs = now
+            )
+        )
+        coEvery { store.setSubscription(any()) } just Runs
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.markStatusChecked(any()) } just Runs
+        coEvery { store.setWarning(any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "id"
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.subscriptionStatus("token", false, any()) } returns ApiResult.Failure(
+            httpStatus = 403,
+            code = "SIN_SUSCRIPCION",
+            message = "La suscripción no está activa"
+        )
+
+        val result = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        ).refreshStatus()
+
+        assertEquals("SIN_SUSCRIPCION", (result as ApiResult.Failure).code)
+        coVerify(exactly = 1) { store.setSubscription(null) }
+        coVerify(exactly = 1) { store.setNeedsRelink(true) }
+        coVerify(exactly = 1) { store.setManagedEnabled(false) }
+        coVerify(exactly = 1) { store.markStatusChecked(any()) }
+    }
+
+    @Test
+    fun `a definitive 403 from renew clears the session immediately`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "old",
+                sessionExpiresAtMillis = now - 1_000L,
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                ),
+                managedAiEnabled = true,
+                lastStatusAtMs = now
+            )
+        )
+        coEvery { store.setSubscription(any()) } just Runs
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.markStatusChecked(any()) } just Runs
+        coEvery { store.setWarning(any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "firebase-id"
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(null)
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.renewSession("firebase-id") } returns ApiResult.Failure(
+            httpStatus = 403,
+            code = "SIN_SUSCRIPCION",
+            message = "No hay una suscripción activa vinculada"
+        )
+
+        val token = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = purchases
+        ).sessionToken(forceRefresh = true)
+
+        assertNull(token)
+        coVerify(exactly = 1) { store.setSubscription(null) }
+        coVerify(exactly = 1) { store.setNeedsRelink(true) }
+        coVerify(exactly = 1) { store.setManagedEnabled(false) }
+        coVerify(exactly = 1) { store.markStatusChecked(any()) }
+    }
+
+    @Test
+    fun `a server error does not clear the session`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "token",
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                ),
+                managedAiEnabled = true,
+                lastStatusAtMs = now
+            )
+        )
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "id"
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.subscriptionStatus("token", false, any()) } returns ApiResult.Failure(
+            httpStatus = 503,
+            code = "ERROR_INTERNO",
+            message = "Servicio no disponible"
+        )
+
+        AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        ).refreshStatus()
+
+        coVerify(exactly = 0) { store.setSubscription(null) }
+        coVerify(exactly = 0) { store.setNeedsRelink(true) }
+        coVerify(exactly = 0) { store.setManagedEnabled(false) }
     }
 }

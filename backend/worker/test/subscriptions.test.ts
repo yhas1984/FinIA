@@ -398,6 +398,57 @@ describe("subscription verification and status", () => {
     expect(same.status).toBe(200);
   });
 
+  it("enforces the three-device limit when renewing a session", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    for (const device of ["device-0001", "device-0002", "device-0003"]) {
+      const response = await verify(body, { "x-device-instance-id": device });
+      expect(response.status).toBe(200);
+    }
+
+    const fourth = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0004" },
+      }),
+      env,
+      deps,
+    );
+    expect(fourth.status).toBe(403);
+    expect(((await fourth.json()) as Record<string, unknown>).codigo).toBe("LIMITE_DISPOSITIVOS");
+
+    const sameDevice = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0002" },
+      }),
+      env,
+      deps,
+    );
+    expect(sameDevice.status).toBe(200);
+  });
+
+  it("rejects an invalid device header when renewing a session", async () => {
+    await subscribe();
+    const response = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "not a valid device id!" },
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+  });
+
   it("rejects a base plan outside mensual/anual", async () => {
     mock.playSubscription = subscriptionPlay({
       lineItems: [

@@ -162,7 +162,11 @@ class AccountSubscriptionManager @Inject constructor(
                 result
             }
             is ApiResult.Failure -> {
-                if (result.code == "TOKEN_INVALIDO") {
+                if (isDefinitiveInactivity(result)) {
+                    // Reembolso, revocación o entitlement eliminado: no conservar la sesión
+                    // ACTIVA hasta 7 días. Un 429, 5xx o fallo de red no entra aquí.
+                    markSubscriptionInactive()
+                } else if (result.code == "TOKEN_INVALIDO") {
                     val refreshed = refreshMutex.withLock { refreshLocked() }?.sessionToken
                     if (refreshed != null && refreshed != token) {
                         when (val retried = api.subscriptionStatus(refreshed, refresh = false)) {
@@ -283,9 +287,19 @@ class AccountSubscriptionManager @Inject constructor(
                     null
                 }
             }
-            is ApiResult.Failure -> null
+            is ApiResult.Failure -> {
+                if (isDefinitiveInactivity(result)) {
+                    // El servidor confirma que la cuenta ya no tiene suscripción: limpiar el
+                    // store evita conceder Pro durante 7 días con una sesión heredada.
+                    markSubscriptionInactive()
+                }
+                null
+            }
         }
     }
+
+    private fun isDefinitiveInactivity(result: ApiResult.Failure): Boolean =
+        result.httpStatus == 403 && result.code == "SIN_SUSCRIPCION"
 
     private companion object {
         const val PREMIUM_PRODUCT_ID = "finai_premium"

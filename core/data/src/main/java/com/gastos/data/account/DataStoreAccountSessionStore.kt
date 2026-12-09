@@ -18,6 +18,27 @@ import javax.inject.Singleton
 private const val ENCRYPTED_ACCOUNT_PREFS = "finai_account_session_secure"
 
 /**
+ * Migración conservadora de una sesión guardada por un build anterior a `last_status_at`.
+ * Si el token sigue vigente y la sesión tiene forma activa, se siembra `lastStatusAt = now`
+ * una sola vez para dar la ventana de gracia de 7 días. No se dispara Pro de golpe: el
+ * servidor sigue siendo quien confirma el estado en la siguiente conexión.
+ */
+internal fun seedLegacyStatusTimestamp(
+    session: AccountSessionState,
+    nowMs: Long
+): AccountSessionState {
+    if (session.sessionToken == null || session.needsRelink || session.lastStatusAtMs != null) {
+        return session
+    }
+    val expiresAt = session.sessionExpiresAtMillis
+    if (expiresAt != null && expiresAt <= nowMs) return session
+    val activeShape = session.hasActiveSubscription ||
+        (session.subscription == null && session.managedAiEnabled)
+    if (!activeShape) return session
+    return session.copy(lastStatusAtMs = nowMs)
+}
+
+/**
  * Sesión IA cifrada con EncryptedSharedPreferences/Keystore. Nunca persiste el
  * `purchase_token`: Play Billing lo conserva y [com.gastos.repository.AccountPurchaseProvider]
  * lo entrega en memoria. Si el Keystore no abre, la sesión vive solo en memoria para no
@@ -29,12 +50,18 @@ class DataStoreAccountSessionStore @Inject constructor(
 ) : AccountSessionStore {
 
     private val prefs: SharedPreferences? = runCatching { openEncrypted(context) }.getOrNull()
-    private val _state = MutableStateFlow(prefs?.toState() ?: AccountSessionState())
+    private val _state: MutableStateFlow<AccountSessionState>
 
     init {
         // Borra la copia en claro de versiones intermedias de la PR (nunca llegó a release).
         runCatching {
             java.io.File(context.filesDir, "datastore/finai_account_session.preferences_pb").delete()
+        }
+        val loaded = prefs?.toState() ?: AccountSessionState()
+        val migrated = seedLegacyStatusTimestamp(loaded, System.currentTimeMillis())
+        _state = MutableStateFlow(migrated)
+        if (migrated != loaded) {
+            edit { it.putLong(Keys.LAST_STATUS_AT, migrated.lastStatusAtMs!!) }
         }
     }
     override val state: StateFlow<AccountSessionState> = _state.asStateFlow()

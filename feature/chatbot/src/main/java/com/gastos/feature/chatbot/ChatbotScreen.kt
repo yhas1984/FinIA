@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.EssentialHeader
+import com.gastos.common.design.SubscriptionTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -351,18 +352,7 @@ fun ChatbotScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         if (isAiIncludedEnabled) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.chatbot_api_key_card_subscription),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
+                            SubscriptionTag()
                             Spacer(modifier = Modifier.height(6.dp))
                             Button(
                                 onClick = onNavigateToAiIncluded,

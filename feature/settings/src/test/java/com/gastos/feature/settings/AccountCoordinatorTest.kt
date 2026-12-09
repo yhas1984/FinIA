@@ -20,10 +20,13 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountCoordinatorTest {
@@ -296,4 +299,72 @@ class AccountCoordinatorTest {
         verify(exactly = 0) { ai.setManagedAiEnabled(any()) }
     }
 
+    @Test
+    fun `resume refreshes a status older than a day`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "session-1",
+                managedAiEnabled = true,
+                lastStatusAtMs = now - 25L * 60L * 60L * 1000L
+            )
+        )
+        coEvery { subscriptions.refreshStatus() } returns ApiResult.Failure(
+            httpStatus = 503, code = "ERROR_INTERNO", message = "sin red"
+        )
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+
+        coordinator(subscriptions, billing, mockk(relaxed = true)).onAppResumed()
+
+        coVerify(timeout = 2_000) { subscriptions.refreshStatus() }
+    }
+
+    @Test
+    fun `resume skips a status checked less than a day ago`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "session-1",
+                managedAiEnabled = true,
+                lastStatusAtMs = now - 60L * 60L * 1000L
+            )
+        )
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+
+        coordinator(subscriptions, billing, mockk(relaxed = true)).onAppResumed()
+        delay(300)
+
+        coVerify(exactly = 0) { subscriptions.refreshStatus() }
+    }
+
+    @Test
+    fun `resume helper refreshes missing, future and stale timestamps`() {
+        val now = System.currentTimeMillis()
+        val base = AccountSessionState(sessionToken = "session-1", managedAiEnabled = true)
+
+        assertTrue(shouldRefreshStatusOnResume(base, now))
+        assertTrue(
+            shouldRefreshStatusOnResume(
+                base.copy(lastStatusAtMs = now + 60_000L),
+                now
+            )
+        )
+        assertTrue(
+            shouldRefreshStatusOnResume(
+                base.copy(lastStatusAtMs = now - 25L * 60L * 60L * 1000L),
+                now
+            )
+        )
+        assertFalse(
+            shouldRefreshStatusOnResume(
+                base.copy(lastStatusAtMs = now - 60L * 60L * 1000L),
+                now
+            )
+        )
+        assertFalse(shouldRefreshStatusOnResume(AccountSessionState(), now))
+    }
 }

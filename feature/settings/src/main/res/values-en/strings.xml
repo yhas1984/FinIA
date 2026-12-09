@@ -8,7 +8,7 @@
     <string name="settings_ai_recommended">Recommended</string>
     <string name="settings_ai_managed_active">Active and linked</string>
     <string name="settings_ai_managed_stale">Reconnect to verify your subscription</string>
-    <string name="settings_ai_managed_reconnect">Reconnect and verify</string>
+    <string name="settings_ai_managed_reconnect">View subscription</string>
     <string name="settings_ai_managed_pending">Waiting to be linked</string>
     <string name="settings_ai_managed_inactive">Not active</string>
     <string name="settings_ai_managed_quota">%1$d scans · %2$d queries left</string>
@@ -140,7 +140,6 @@
     <string name="settings_retry_ai_price">Retry AI Included price</string>
     <string name="settings_retry_pro_price">Retry lifetime Pro price</string>
     <string name="settings_see_plans">See plans</string>
-    <string name="settings_ai_subscription_chip">Subscription</string>
     <string name="settings_instructions_save_hint">Write an instruction to save</string>
     <string name="premium_ai_session_stale_title">Subscription pending verification</string>
     <string name="premium_ai_session_stale_body">More than 7 days have passed since the last check. Reconnect to confirm your subscription is still active; Pro benefits will return once it is verified.</string>

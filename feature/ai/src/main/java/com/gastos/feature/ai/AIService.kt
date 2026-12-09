@@ -3,6 +3,7 @@ package com.gastos.feature.ai
 import android.content.Context
 import android.graphics.Matrix
 import android.media.ExifInterface
+import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.model.*
 import android.graphics.Canvas
 import android.graphics.Bitmap
@@ -201,7 +202,7 @@ class AIService @Inject constructor(
 
     private fun hasManagedSession(): Boolean {
         val session = aiSessionProvider.state.value
-        return session.sessionToken != null && session.managedAiEnabled
+        return AiSessionAccess.grantsPro(session)
     }
 
     private fun managedAvailable(): Boolean = managedAiPreferred && hasManagedSession()

@@ -178,11 +178,12 @@ function assertDeviceSlot(
   existing: EntitlementDoc | null,
   deviceHash: string | null,
   nowMs: number,
+  code = "SIN_SUSCRIPCION",
 ): void {
   if (!deviceHash) return;
   const devices = activeDevices(existing, nowMs);
   if (!devices.some((item) => item.id_hash === deviceHash) && devices.length >= 3) {
-    throw new ApiError(403, "SIN_SUSCRIPCION", "Esta suscripción ya está activa en 3 dispositivos.");
+    throw new ApiError(403, code, "Esta suscripción ya está activa en 3 dispositivos.");
   }
 }
 
@@ -529,6 +530,15 @@ export async function renewSession(
     throw new ApiError(400, "ENTRADA_INVALIDA", "X-App-Package no permitido.");
   }
 
+  let deviceHash: string | null = null;
+  const rawDeviceId = request.headers.get("x-device-instance-id");
+  if (rawDeviceId) {
+    if (!DEVICE_ID_RE.test(rawDeviceId)) {
+      throw new ApiError(400, "ENTRADA_INVALIDA", "X-Device-Instance-Id inválido.");
+    }
+    deviceHash = await sha256Hex(rawDeviceId);
+  }
+
   const nowMs = deps.now();
   const active = (await entitlementsForUid(deps.firestore, user.uid))
     .map((row) => normalizeEntitlement(row.data))
@@ -537,6 +547,30 @@ export async function renewSession(
     .sort((a, b) => b.fin_periodo_ms - a.fin_periodo_ms)[0];
   if (!active) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción activa vinculada a esta cuenta.");
+  }
+
+  if (deviceHash) {
+    const device = deviceHash;
+    const tokenHash = active.token_hash;
+    await deps.firestore.runTransaction(async (tx) => {
+      const path = `entitlements/${tokenHash}`;
+      const raw = await tx.get(path);
+      const current = normalizeEntitlement(raw);
+      if (!current || current.uid !== user.uid || !hasManagedAiAccess(current, nowMs)) {
+        throw new ApiError(
+          403,
+          "SIN_SUSCRIPCION",
+          "No hay una suscripción activa vinculada a esta cuenta.",
+        );
+      }
+      // La ruta de recuperación no puede saltarse el límite de 3 dispositivos de /verify.
+      assertDeviceSlot(current, device, nowMs, "LIMITE_DISPOSITIVOS");
+      tx.set(path, {
+        ...(raw ?? {}),
+        dispositivos: mergeDevices(current, device, nowMs),
+        updated_at: isoSeconds(nowMs),
+      });
+    });
   }
 
   const session = await createSessionToken(

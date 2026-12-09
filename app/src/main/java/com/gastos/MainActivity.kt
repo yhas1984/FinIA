@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
@@ -195,6 +196,8 @@ class MainActivity : ComponentActivity() {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         settingsViewModel.onAppResumed()
+                        // Refresca /v2 si la sesión lleva más de 24 h sin comprobarse.
+                        this@MainActivity.accountCoordinator.onAppResumed()
                         this@MainActivity.reviveWalletCapture()
                     } else if (event == Lifecycle.Event.ON_PAUSE) {
                         settingsViewModel.onAppPaused()
@@ -250,8 +253,9 @@ class MainActivity : ComponentActivity() {
                 CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
             val accountSession by aiSessionProvider.state.collectAsStateWithLifecycle()
-            val hasManagedAiSubscription =
-                accountSession.sessionToken != null && accountSession.managedAiEnabled
+            // Mismo gate que Ajustes/Premium: una sesión STALE no abre el chat gestionado;
+            // Inicio muestra el JIT para reconectar en vez de un error 401.
+            val hasManagedAiSubscription = AiSessionAccess.grantsPro(accountSession)
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled

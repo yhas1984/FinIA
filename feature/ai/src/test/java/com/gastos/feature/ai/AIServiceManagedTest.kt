@@ -34,7 +34,11 @@ class AIServiceManagedTest {
 
     private class FakeSession : AiSessionProvider {
         override val state = MutableStateFlow(
-            AccountSessionState(sessionToken = "session-1", managedAiEnabled = true)
+            AccountSessionState(
+                sessionToken = "session-1",
+                managedAiEnabled = true,
+                lastStatusAtMs = System.currentTimeMillis()
+            )
         )
         var refreshes = 0
         var lastQuota: QuotaSnapshot? = null

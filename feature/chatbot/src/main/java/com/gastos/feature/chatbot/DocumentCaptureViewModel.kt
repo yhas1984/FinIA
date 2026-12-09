@@ -30,7 +30,9 @@ data class CaptureUiState(
     val saved: DocumentIdentity? = null,
     val walletChoices: List<Invoice> = emptyList(),
     val bankIncomeChoices: List<Income> = emptyList(),
-    val enrichmentConflict: CaptureSave.Conflict? = null
+    val enrichmentConflict: CaptureSave.Conflict? = null,
+    /** El último escaneo falló antes de crear el borrador; se puede reintentar con la misma foto. */
+    val canRetryLastCapture: Boolean = false
 )
 
 @HiltViewModel
@@ -44,6 +46,7 @@ class DocumentCaptureViewModel @Inject constructor(
     private val mutableState: MutableStateFlow<CaptureUiState> = MutableStateFlow(CaptureUiState())
     val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
     private var operation: Job? = null
+    private var lastCaptureUri: Uri? = null
 
     init {
         viewModelScope.launch { store.observe().collect { drafts -> mutableState.update { it.copy(drafts = drafts) } } }
@@ -101,7 +104,8 @@ class DocumentCaptureViewModel @Inject constructor(
 
     fun processImage(uri: Uri) {
         if (state.value.busy) return
-        mutableState.update { it.copy(enrichmentConflict = null, selected = null, evidence = null, issues = emptyList(), message = null, duplicates = emptyList(), saved = null, walletChoices = emptyList(), bankIncomeChoices = emptyList()) }
+        lastCaptureUri = uri
+        mutableState.update { it.copy(enrichmentConflict = null, selected = null, evidence = null, issues = emptyList(), message = null, duplicates = emptyList(), saved = null, walletChoices = emptyList(), bankIncomeChoices = emptyList(), canRetryLastCapture = false) }
         launchOperation {
             when (val start: CaptureStart = store.start(uri)) {
                 is CaptureStart.Duplicate -> mutableState.update { it.copy(
@@ -142,12 +146,16 @@ class DocumentCaptureViewModel @Inject constructor(
                 mutableState.update { it.copy(message = if (it.selected != null) context.getString(R.string.capture_cancelled) else it.message) }
                 throw cancelled
             }
-            catch (error: Exception) { mutableState.update { it.copy(message = context.getString(when {
-                error.message?.contains("PDF_TOO_LARGE") == true -> R.string.pdf_too_large
-                error.message?.contains("PDF_PAGE_LIMIT") == true -> R.string.pdf_page_limit
-                error.message?.contains("PDF_INVALID") == true -> R.string.pdf_invalid
-                else -> R.string.capture_storage_error
-            })) } }
+            catch (error: Exception) { mutableState.update { it.copy(
+                message = context.getString(when {
+                    error.message?.contains("PDF_TOO_LARGE") == true -> R.string.pdf_too_large
+                    error.message?.contains("PDF_PAGE_LIMIT") == true -> R.string.pdf_page_limit
+                    error.message?.contains("PDF_INVALID") == true -> R.string.pdf_invalid
+                    else -> R.string.capture_storage_error
+                }),
+                // La foto sigue disponible: el aviso ofrece reintentar sin volver a Escanear.
+                canRetryLastCapture = lastCaptureUri != null
+            ) } }
             finally { mutableState.update { it.copy(busy = false) } }
         }.also { job ->
             // Also release the UI if cancellation happens before the coroutine starts.
@@ -211,6 +219,14 @@ class DocumentCaptureViewModel @Inject constructor(
             ) save(draft.uuid, evidence)
             else read(draft)
         }
+    }
+
+    /** Reintenta el último escaneo que falló antes de crear el borrador. */
+    fun retryLastCapture() {
+        val uri = lastCaptureUri ?: return
+        if (state.value.busy) return
+        mutableState.update { it.copy(message = null, canRetryLastCapture = false) }
+        processImage(uri)
     }
 
     fun confirmDistinct() {

@@ -137,7 +137,9 @@ class FinAiApiClientImpl internal constructor(
             "POST",
             "/v2/subscriptions/session",
             idToken,
-            body = JSONObject()
+            body = JSONObject(),
+            // La ruta de recuperación también respeta el límite de 3 dispositivos de /verify.
+            extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
         ).map { payload -> payload.toVerifiedSubscription() }
 
     private fun ApiPayload.toVerifiedSubscription(): VerifiedSubscription {

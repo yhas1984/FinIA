@@ -16,6 +16,7 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.gastos.extension.SafeLog
 import com.gastos.domain.account.AccountSessionState
+import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.account.SubscriptionPurchase
 import com.gastos.repository.AccountPurchaseProvider
 import com.gastos.repository.AccountSessionStore
@@ -34,10 +35,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -97,7 +94,7 @@ class BillingManager internal constructor(
         private const val AUTO_REFRESH_DEBOUNCE_MS = 5_000L
         private const val STALE_VERIFICATION_MS = 24L * 60L * 60L * 1000L
         private const val QUERY_PURCHASES_TIMEOUT_MS = 10_000L
-        internal const val AI_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+        internal const val AI_CACHE_TTL_MS = AiSessionAccess.CACHE_TTL_MS
         const val PREMIUM_SKU = BillingCatalog.PREMIUM_PRODUCT_ID
         const val AI_SUBSCRIPTION_SKU = BillingCatalog.AI_SUBSCRIPTION_PRODUCT_ID
 
@@ -126,15 +123,7 @@ class BillingManager internal constructor(
             session: AccountSessionState,
             accountDeleted: Boolean,
             nowMs: Long = System.currentTimeMillis()
-        ): Boolean {
-            if (accountDeleted || session.needsRelink || session.sessionToken == null) return false
-            if (!session.hasActiveSubscription &&
-                !(session.subscription == null && session.managedAiEnabled)
-            ) return false
-            if (playPeriodEnded(session.subscription?.finPeriodoPlay, nowMs)) return false
-            val checkedAt = session.lastStatusAtMs ?: return false
-            return checkedAt > 0L && checkedAt <= nowMs && nowMs - checkedAt <= AI_CACHE_TTL_MS
-        }
+        ): Boolean = AiSessionAccess.grantsPro(session, accountDeleted, nowMs)
 
         /**
          * La sesión tiene forma de suscripción vigente pero le falta una comprobación fresca
@@ -145,37 +134,10 @@ class BillingManager internal constructor(
             session: AccountSessionState,
             accountDeleted: Boolean,
             nowMs: Long = System.currentTimeMillis()
-        ): Boolean {
-            if (accountDeleted || session.needsRelink || session.sessionToken == null) return false
-            if (!session.hasActiveSubscription &&
-                !(session.subscription == null && session.managedAiEnabled)
-            ) return false
-            if (playPeriodEnded(session.subscription?.finPeriodoPlay, nowMs)) return false
-            val checkedAt = session.lastStatusAtMs
-            return checkedAt == null || checkedAt <= 0L || checkedAt > nowMs ||
-                nowMs - checkedAt > AI_CACHE_TTL_MS
-        }
+        ): Boolean = AiSessionAccess.needsReverification(session, accountDeleted, nowMs)
 
-        /**
-         * `finPeriodoPlay` llega como fecha (`yyyy-MM-dd`) o ISO-8601 con zona. Si no se puede
-         * interpretar, no se usa como caducidad: el TTL de 7 días sigue siendo la red de seguridad.
-         */
-        internal fun playPeriodEnded(raw: String?, nowMs: Long): Boolean {
-            val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-            val end = runCatching {
-                when {
-                    value.length == 10 -> LocalDate.parse(value).plusDays(1)
-                        .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() - 1L
-                    value.contains('T') && (value.endsWith("Z") || value.contains('+') || value.lastIndexOf('-') > 10) ->
-                        OffsetDateTime.parse(value).toInstant().toEpochMilli()
-                    value.contains('T') -> LocalDateTime.parse(value)
-                        .toInstant(ZoneOffset.UTC).toEpochMilli()
-                    else -> LocalDate.parse(value)
-                        .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-                }
-            }.getOrNull() ?: return false
-            return nowMs >= end
-        }
+        internal fun playPeriodEnded(raw: String?, nowMs: Long): Boolean =
+            AiSessionAccess.playPeriodEnded(raw, nowMs)
 
         /**
          * Traduce el resultado de la comprobación fresca: si el estado local ya concede Pro, o

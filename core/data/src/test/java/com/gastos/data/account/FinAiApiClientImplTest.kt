@@ -114,6 +114,24 @@ class FinAiApiClientImplTest {
         val request = server.takeRequest()
         assertEquals("/v2/subscriptions/session", request.path)
         assertEquals("Bearer firebase-id-token", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+    }
+
+    @Test
+    fun `renew session maps the device limit error`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(403).setBody(
+                """{"ok":false,"codigo":"LIMITE_DISPOSITIVOS","mensaje":"3 dispositivos"}"""
+            )
+        )
+
+        val result = client.renewSession("firebase-id-token")
+
+        assertTrue(result is ApiResult.Failure)
+        result as ApiResult.Failure
+        assertEquals(403, result.httpStatus)
+        assertEquals("LIMITE_DISPOSITIVOS", result.code)
+        assertEquals("device-hash", server.takeRequest().getHeader("X-Device-Instance-Id"))
     }
 
     @Test
