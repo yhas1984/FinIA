@@ -51,9 +51,15 @@ no clasificables; el cliente debe tratarlo como error temporal.
 - Imagen: 1 escaneo. PDF: `ceil(páginas / 5)`, máximo 20 páginas.
 - Aviso al 80 % (`>= 120`) en cabecera y `aviso_80_por_ciento`.
 - Al 100 %: `429 CUOTA_AGOTADA` con `fecha_reinicio` y `fallback` a modo manual/BYOK.
-- OCR: `gemini-3.5-flash-lite` y escalado a `gemini-3.6-flash` **solo** si la respuesta no valida.
-  `gemini-3.8-flash` está prohibido en el servidor, incluso si se configura por error.
-- Chat: `gemini-3.5-flash-lite`, máximo 6 turnos / 12 mensajes, 2.000 caracteres por mensaje y
+- OCR: `gemini-3.8-flash` (con `thinkingLevel` `low`/`medium` según `perfil_ocr` y
+  `mediaResolution` alta) y respaldo automático a `gemini-3.5-flash-lite` si la respuesta no
+  valida, el modelo no está disponible (`404`), supera el límite por modelo/RPM/RPD (`429`), falla
+  temporalmente (`5xx`) o agota el tiempo de espera, dentro de un presupuesto total de 50 s
+  (subida de PDF, intento principal y respaldo) y con limpieza de Files API en `waitUntil`. No
+  reintenta ni cambia de modelo ante errores de autenticación (`401`/`403`), petición inválida
+  (`400`) o cuota global de facturación/gasto (`429` global).
+- Chat: `gemini-3.5-flash-lite` (protegido por lista permitida en `GEMINI_CHAT_MODEL` para evitar
+  desvíos de cuota/coste), máximo 6 turnos / 12 mensajes, 2.000 caracteres por mensaje y
   16.000 totales. Acepta el formato canónico `{ rol, texto }` y, defensivamente, strings
   (`["hola"]` → `{ rol: "user", texto: "hola" }`).
 - Los PDFs grandes (> 1,5 MiB por defecto) se suben a la Files API de Gemini para no convertir
@@ -130,8 +136,10 @@ npx wrangler deploy --dry-run
 
 La suite usa un Firestore en memoria y un `fetch` simulado para Play, Gemini, OAuth, JWKS y
 Firebase Auth. Cubre estados de `subscriptionsv2`, `linkedPurchaseToken`, Play Integrity,
-concurrencia de cuota, idempotencia, reembolsos 5xx vs 422, bloqueo de `3.8-flash`, validación
-de archivos/chat, cuenta y borrado, CORS y auditoría de logs.
+concurrencia de cuota, idempotencia, reembolsos 5xx vs 422, enrutado OCR `3.8-flash` con
+respaldo `3.5-flash-lite` ante JSON inválido, 404, 429, 5xx y timeout, protección de cuota
+global y lista permitida de chat, validación de archivos/chat, cuenta y borrado, CORS y
+auditoría de logs.
 
 ## Migración única de tombstones legacy
 

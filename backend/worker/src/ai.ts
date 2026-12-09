@@ -8,6 +8,7 @@ import { detectMime, inspectPdf, MAX_IMAGE_BYTES, MAX_PDF_BYTES } from "./docume
 import {
   callGemini,
   deleteGeminiFile,
+  resolveChatModel,
   resolveModel,
   uploadGeminiFile,
   type GeminiFile,
@@ -235,6 +236,7 @@ async function prepareDocumentParts(
   env: Env,
   deps: Deps,
   form: OcrForm,
+  uploadTimeoutMs?: number,
 ): Promise<PreparedInput> {
   const parts: GeminiPart[] = [
     {
@@ -243,7 +245,13 @@ async function prepareDocumentParts(
   ];
   const threshold = Number(env.GEMINI_UPLOAD_THRESHOLD_BYTES ?? 1_500_000) || 1_500_000;
   if (form.bytes.length > threshold) {
-    const uploaded = await uploadGeminiFile(env, deps, form.bytes, form.mimeType);
+    const uploaded = await uploadGeminiFile(
+      env,
+      deps,
+      form.bytes,
+      form.mimeType,
+      uploadTimeoutMs,
+    );
     if (!uploaded) return { parts: null, uploaded: null };
     parts.push({ fileData: { mimeType: uploaded.mimeType, fileUri: uploaded.uri } });
     return { parts, uploaded };
@@ -260,12 +268,19 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+const OCR_TOTAL_BUDGET_MS = 50_000;
+const OCR_UPLOAD_MAX_TIMEOUT_MS = 10_000;
+const OCR_PRIMARY_MAX_TIMEOUT_MS = 25_000;
+const OCR_FALLBACK_MAX_TIMEOUT_MS = 20_000;
+const OCR_MIN_ATTEMPT_TIMEOUT_MS = 1_000;
+const OCR_DELETE_TIMEOUT_MS = 5_000;
+
 async function succeedOcr(
   deps: Deps,
   input: {
     key: string;
     model: string;
-    escalated: boolean;
+    usedFallback: boolean;
     unidades: number;
     pages: number;
     value: Record<string, unknown>;
@@ -278,7 +293,8 @@ async function succeedOcr(
     ok: true,
     idempotency_key: input.key,
     modelo_usado: input.model,
-    escalado_a_flash: input.escalated,
+    uso_modelo_respaldo: input.usedFallback,
+    escalado_a_flash: input.usedFallback && input.model.toLowerCase().includes("3.8"),
     unidades_consumidas: input.unidades,
     paginas_detectadas: input.pages,
     resultado_json: input.value,
@@ -371,133 +387,131 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
   if (reservation.kind === "replay") replayConflict();
 
   const quota = reservation.quota;
+  const deadlineMs = deps.now() + OCR_TOTAL_BUDGET_MS;
+  const remainingBudgetMs = () => deadlineMs - deps.now();
+  const failProvider = (status: number) =>
+    providerFailure(deps, {
+      key,
+      tokenHash: session.th,
+      period: context.period,
+      kind: "escaneos",
+      unidades: form.unidades,
+      quota,
+      status,
+    });
+
   let uploaded: GeminiFile | null = null;
   try {
-    const prepared = await prepareDocumentParts(env, deps, form);
-    uploaded = prepared.uploaded;
-    if (!prepared.parts) {
-      return providerFailure(deps, {
-        key,
-        tokenHash: session.th,
-        period: context.period,
-        kind: "escaneos",
-        unidades: form.unidades,
-        quota,
-        status: 502,
-      });
+    const threshold = Number(env.GEMINI_UPLOAD_THRESHOLD_BYTES ?? 1_500_000) || 1_500_000;
+    const uploadTimeoutMs = Math.min(OCR_UPLOAD_MAX_TIMEOUT_MS, remainingBudgetMs());
+    if (form.bytes.length > threshold && uploadTimeoutMs < OCR_MIN_ATTEMPT_TIMEOUT_MS) {
+      return failProvider(504);
     }
 
-    const lite = resolveModel(env.GEMINI_OCR_MODEL, "gemini-3.5-flash-lite");
-    const flash = resolveModel(env.GEMINI_OCR_FALLBACK_MODEL, "gemini-3.6-flash");
+    const prepared = await prepareDocumentParts(env, deps, form, uploadTimeoutMs);
+    uploaded = prepared.uploaded;
+    if (!prepared.parts) {
+      return failProvider(remainingBudgetMs() <= 0 ? 504 : 502);
+    }
+
+    const primary = resolveModel(env.GEMINI_OCR_MODEL, "gemini-3.8-flash");
+    const fallback = resolveModel(env.GEMINI_OCR_FALLBACK_MODEL, "gemini-3.5-flash-lite");
+    const thinkingLevel: "low" | "medium" =
+      form.metadata.perfil_ocr === "thorough" ? "medium" : "low";
     const base = {
       system: OCR_SYSTEM_PROMPT_ES,
       parts: prepared.parts,
       responseMimeType: "application/json",
       responseSchema: ocrResponseSchema(form.isPdf),
+      thinkingLevel,
+      mediaResolution: "MEDIA_RESOLUTION_HIGH" as const,
     };
 
-    const first = await callGemini(env, deps, { ...base, model: lite });
+    const runFallback = async (): Promise<Response> => {
+      const fallbackTimeoutMs = Math.min(OCR_FALLBACK_MAX_TIMEOUT_MS, remainingBudgetMs());
+      if (fallbackTimeoutMs < OCR_MIN_ATTEMPT_TIMEOUT_MS) {
+        return failProvider(504);
+      }
+      const retry = await callGemini(env, deps, {
+        ...base,
+        model: fallback,
+        timeoutMs: fallbackTimeoutMs,
+      });
+      if (!retry.ok) {
+        return failProvider(retry.kind === "timeout" ? 504 : 502);
+      }
+      const valid = validateOcr(retry.text, form.isPdf);
+      if (!valid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
+      return succeedOcr(deps, {
+        key,
+        model: fallback,
+        usedFallback: fallback !== primary,
+        unidades: form.unidades,
+        pages: form.pages,
+        value: valid.value,
+        quota,
+      });
+    };
+
+    const primaryTimeoutMs = Math.min(OCR_PRIMARY_MAX_TIMEOUT_MS, remainingBudgetMs());
+    if (primaryTimeoutMs < OCR_MIN_ATTEMPT_TIMEOUT_MS) {
+      return failProvider(504);
+    }
+    const first = await callGemini(env, deps, {
+      ...base,
+      model: primary,
+      timeoutMs: primaryTimeoutMs,
+    });
     if (first.ok) {
       const valid = validateOcr(first.text, form.isPdf);
       if (valid.ok) {
         return succeedOcr(deps, {
           key,
-          model: lite,
-          escalated: false,
+          model: primary,
+          usedFallback: false,
           unidades: form.unidades,
           pages: form.pages,
           value: valid.value,
           quota,
         });
       }
-      const escalated = await callGemini(env, deps, { ...base, model: flash });
-      if (!escalated.ok) {
-        return providerFailure(deps, {
-          key,
-          tokenHash: session.th,
-          period: context.period,
-          kind: "escaneos",
-          unidades: form.unidades,
-          quota,
-          status: escalated.kind === "timeout" ? 504 : 502,
-        });
-      }
-      const secondValid = validateOcr(escalated.text, form.isPdf);
-      if (!secondValid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
-      return succeedOcr(deps, {
-        key,
-        model: flash,
-        escalated: true,
-        unidades: form.unidades,
-        pages: form.pages,
-        value: secondValid.value,
-        quota,
-      });
+      return runFallback();
     }
 
     if (first.kind === "invalid") {
-      const escalated = await callGemini(env, deps, { ...base, model: flash });
-      if (!escalated.ok) {
-        return providerFailure(deps, {
-          key,
-          tokenHash: session.th,
-          period: context.period,
-          kind: "escaneos",
-          unidades: form.unidades,
-          quota,
-          status: escalated.kind === "timeout" ? 504 : 502,
-        });
-      }
-      const secondValid = validateOcr(escalated.text, form.isPdf);
-      if (!secondValid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
-      return succeedOcr(deps, {
-        key,
-        model: flash,
-        escalated: true,
-        unidades: form.unidades,
-        pages: form.pages,
-        value: secondValid.value,
-        quota,
-      });
+      return runFallback();
     }
 
-    const retryModel = first.status === 404 ? flash : lite;
-    const retry = await callGemini(env, deps, { ...base, model: retryModel });
-    if (retry.ok) {
-      const valid = validateOcr(retry.text, form.isPdf);
-      if (!valid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
-      return succeedOcr(deps, {
-        key,
-        model: retryModel,
-        escalated: retryModel === flash,
-        unidades: form.unidades,
-        pages: form.pages,
-        value: valid.value,
-        quota,
-      });
+    if (
+      first.kind === "provider" &&
+      (first.category === "auth" ||
+        first.category === "bad_request" ||
+        first.category === "global_quota")
+    ) {
+      return failProvider(502);
     }
-    return providerFailure(deps, {
-      key,
-      tokenHash: session.th,
-      period: context.period,
-      kind: "escaneos",
-      unidades: form.unidades,
-      quota,
-      status: retry.kind === "timeout" ? 504 : 502,
-    });
+
+    if (
+      fallback === primary &&
+      first.kind === "provider" &&
+      (first.category === "model_unavailable" || first.category === "rate_limit")
+    ) {
+      return failProvider(502);
+    }
+
+    return runFallback();
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    return providerFailure(deps, {
-      key,
-      tokenHash: session.th,
-      period: context.period,
-      kind: "escaneos",
-      unidades: form.unidades,
-      quota,
-      status: 502,
-    });
+    return failProvider(502);
   } finally {
-    if (uploaded) await deleteGeminiFile(env, deps, uploaded.name);
+    if (uploaded) {
+      const cleanup = deleteGeminiFile(env, deps, uploaded.name, OCR_DELETE_TIMEOUT_MS);
+      if (deps.waitUntil) {
+        deps.waitUntil(cleanup);
+      } else {
+        await cleanup;
+      }
+    }
   }
 }
 
@@ -615,7 +629,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
       "\nDevuelve SOLO un objeto JSON válido con el esquema de consulta financiera. " +
       "No añadas markdown ni explicaciones.";
   }
-  const model = resolveModel(env.GEMINI_CHAT_MODEL, "gemini-3.5-flash-lite");
+  const model = resolveChatModel(env.GEMINI_CHAT_MODEL);
 
   let result: GeminiResult;
   try {

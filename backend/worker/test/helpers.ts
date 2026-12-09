@@ -209,6 +209,7 @@ export class MockFetch {
   geminiHandler:
     | ((input: { model: string; body: Record<string, unknown>; index: number }) => {
         status?: number;
+        body?: Record<string, unknown>;
         text?: string;
         throwAbort?: boolean;
         throwNetwork?: boolean;
@@ -307,7 +308,7 @@ export class MockFetch {
       if (custom?.throwAbort) throw new DOMException("aborted", "AbortError");
       if (custom?.throwNetwork) throw new TypeError("network down");
       if (custom?.status && custom.status >= 400) {
-        return this.json({ error: { message: "provider failure" } }, custom.status);
+        return this.json(custom.body ?? { error: { message: "provider failure" } }, custom.status);
       }
       if (custom?.text !== undefined) return this.geminiText(custom.text);
       const system = JSON.stringify(body.systemInstruction ?? "");
@@ -328,8 +329,14 @@ export function makeDeps(
   db: MemoryFirestore,
   mock: MockFetch,
   now: () => number = () => NOW,
+  waitUntil?: (promise: Promise<unknown>) => void,
 ): Deps {
-  return { fetch: mock.fetch.bind(mock), now, firestore: db };
+  return {
+    fetch: mock.fetch.bind(mock),
+    now,
+    firestore: db,
+    ...(waitUntil ? { waitUntil } : {}),
+  };
 }
 
 export async function signFirebaseToken(

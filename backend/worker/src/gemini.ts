@@ -7,9 +7,22 @@ export interface GeminiPart {
   fileData?: { mimeType: string; fileUri: string };
 }
 
+export type GeminiErrorCategory =
+  | "auth"
+  | "bad_request"
+  | "model_unavailable"
+  | "global_quota"
+  | "rate_limit"
+  | "server";
+
 export type GeminiResult =
   | { ok: true; text: string }
-  | { ok: false; kind: "provider" | "invalid" | "timeout"; status: number };
+  | {
+      ok: false;
+      kind: "provider" | "invalid" | "timeout";
+      status: number;
+      category?: GeminiErrorCategory;
+    };
 
 export interface GeminiFile {
   name: string;
@@ -17,16 +30,96 @@ export interface GeminiFile {
   mimeType: string;
 }
 
-const FORBIDDEN_FRAGMENT = "3.8-flash";
 const DEFAULT_TIMEOUT_MS = 25_000;
-
-export function isForbiddenModel(model: string): boolean {
-  return model.includes(FORBIDDEN_FRAGMENT) || model.includes("3.8");
-}
+const DEFAULT_UPLOAD_TIMEOUT_MS = 10_000;
+const DEFAULT_DELETE_TIMEOUT_MS = 5_000;
+const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
+const ALLOWED_CHAT_MODELS = new Set(["gemini-3.5-flash-lite"]);
 
 export function resolveModel(configured: string | undefined, fallback: string): string {
-  if (!configured || isForbiddenModel(configured)) return fallback;
-  return configured;
+  return configured?.trim() || fallback;
+}
+
+export function resolveChatModel(
+  configured: string | undefined,
+  fallback = DEFAULT_CHAT_MODEL,
+): string {
+  const candidate = configured?.trim();
+  if (!candidate || !ALLOWED_CHAT_MODELS.has(candidate)) return fallback;
+  return candidate;
+}
+
+interface GeminiErrorBody {
+  error?: {
+    message?: string;
+    details?: Array<{
+      reason?: string;
+      violations?: Array<{
+        quotaId?: string;
+        quotaMetric?: string;
+        quotaDimensions?: { model?: string };
+      }>;
+    }>;
+  };
+}
+
+/**
+ * Classifies an HTTP error from Gemini without exposing raw response bodies,
+ * separating non-retryable auth/request/global-quota failures from model fallbacks.
+ */
+export function classifyGeminiHttpError(status: number, raw: string): GeminiErrorCategory {
+  let parsed: GeminiErrorBody = {};
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw) as GeminiErrorBody;
+    } catch {
+      parsed = {};
+    }
+  }
+
+  let invalidCredential = false;
+  let globalQuota = false;
+  let hasModelViolation = false;
+
+  for (const detail of parsed.error?.details ?? []) {
+    if (detail.reason === "API_KEY_INVALID" || detail.reason === "API_KEY_EXPIRED") {
+      invalidCredential = true;
+    }
+    for (const violation of detail.violations ?? []) {
+      const metric = `${violation.quotaId ?? ""}${violation.quotaMetric ?? ""}`.toLowerCase();
+      const perDay = metric.includes("perday") || metric.includes("per_day");
+      const model = (violation.quotaDimensions?.model ?? "").trim();
+      if (model) hasModelViolation = true;
+      if ((perDay && !model) || metric.includes("spend") || metric.includes("billing")) {
+        globalQuota = true;
+      }
+    }
+  }
+
+  if (
+    status === 429 &&
+    !globalQuota &&
+    !hasModelViolation &&
+    typeof parsed.error?.message === "string"
+  ) {
+    const message = parsed.error.message.toLowerCase();
+    if (
+      message.includes("spend limit") ||
+      message.includes("spending cap") ||
+      message.includes("billing account") ||
+      message.includes("billing is disabled") ||
+      message.includes("billing disabled")
+    ) {
+      globalQuota = true;
+    }
+  }
+
+  if (status === 401 || status === 403 || invalidCredential) return "auth";
+  if (status === 404) return "model_unavailable";
+  if (status === 429) return globalQuota ? "global_quota" : "rate_limit";
+  if (status === 400) return "bad_request";
+  if (status === 408 || status >= 500) return "server";
+  return "bad_request";
 }
 
 function apiBase(env: Env): string {
@@ -60,17 +153,23 @@ export async function callGemini(
     responseMimeType?: string;
     responseSchema?: Record<string, unknown>;
     temperature?: number;
+    thinkingLevel?: "minimal" | "low" | "medium" | "high";
+    mediaResolution?:
+      | "MEDIA_RESOLUTION_LOW"
+      | "MEDIA_RESOLUTION_MEDIUM"
+      | "MEDIA_RESOLUTION_HIGH";
     timeoutMs?: number;
   },
 ): Promise<GeminiResult> {
-  if (isForbiddenModel(input.model)) {
-    throw new Error("gemini-3.8-flash is forbidden in the managed proxy");
-  }
   const generationConfig: Record<string, unknown> = {
     temperature: input.temperature ?? 0.1,
   };
+  if (input.thinkingLevel) {
+    generationConfig.thinkingConfig = { thinkingLevel: input.thinkingLevel };
+  }
   if (input.responseMimeType) generationConfig.responseMimeType = input.responseMimeType;
   if (input.responseSchema) generationConfig.responseSchema = input.responseSchema;
+  if (input.mediaResolution) generationConfig.mediaResolution = input.mediaResolution;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -89,8 +188,13 @@ export async function callGemini(
       signal: controller.signal,
     });
     if (!response.ok) {
-      await response.text().catch(() => "");
-      return { ok: false, kind: "provider", status: response.status };
+      const raw = await response.text().catch(() => "");
+      return {
+        ok: false,
+        kind: "provider",
+        status: response.status,
+        category: classifyGeminiHttpError(response.status, raw),
+      };
     }
     const body = await response.json();
     const text = extractCandidateText(body).trim();
@@ -100,7 +204,7 @@ export async function callGemini(
     if (error instanceof Error && error.name === "AbortError") {
       return { ok: false, kind: "timeout", status: 504 };
     }
-    return { ok: false, kind: "provider", status: 502 };
+    return { ok: false, kind: "provider", status: 502, category: "server" };
   } finally {
     clearTimeout(timer);
   }
@@ -111,7 +215,11 @@ export async function uploadGeminiFile(
   deps: Deps,
   bytes: Uint8Array,
   mimeType: string,
+  timeoutMs = DEFAULT_UPLOAD_TIMEOUT_MS,
 ): Promise<GeminiFile | null> {
+  if (timeoutMs <= 0) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const startResponse = await deps.fetch(`${uploadBase(env)}/files`, {
       method: "POST",
@@ -124,6 +232,7 @@ export async function uploadGeminiFile(
         "content-type": "application/json",
       },
       body: JSON.stringify({ file: { display_name: "finai-ocr" } }),
+      signal: controller.signal,
     });
     if (!startResponse.ok) {
       await startResponse.text().catch(() => "");
@@ -152,6 +261,7 @@ export async function uploadGeminiFile(
         "content-type": mimeType,
       },
       body: bytes as BodyInit,
+      signal: controller.signal,
     });
     if (!uploadResponse.ok) {
       await uploadResponse.text().catch(() => "");
@@ -168,16 +278,28 @@ export async function uploadGeminiFile(
     };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-export async function deleteGeminiFile(env: Env, deps: Deps, name: string): Promise<void> {
+export async function deleteGeminiFile(
+  env: Env,
+  deps: Deps,
+  name: string,
+  timeoutMs = DEFAULT_DELETE_TIMEOUT_MS,
+): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     await deps.fetch(`${apiBase(env)}/${name}`, {
       method: "DELETE",
       headers: { "x-goog-api-key": env.GEMINI_API_KEY },
+      signal: controller.signal,
     });
   } catch {
     // Best-effort cleanup: the file is ephemeral and expires on Google's side.
+  } finally {
+    clearTimeout(timer);
   }
 }
