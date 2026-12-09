@@ -179,11 +179,17 @@ class AccountSubscriptionManager @Inject constructor(
     }
 
     override suspend fun refreshStatus(): ApiResult<SubscriptionStatus> {
-        val token = sessionToken(forceRefresh = false) ?: return ApiResult.Failure(
-            httpStatus = 401,
-            code = "TOKEN_INVALIDO",
-            message = "Tu sesión de IA ha caducado. Vuelve a vincular la suscripción."
-        )
+        val token = sessionToken(forceRefresh = false) ?: run {
+            // Si el guard de dispositivo dejó la sesión en null, no es un token caducado: la
+            // tarjeta ya explica el caso y ofrece «Recuperar este móvil».
+            val unlinked = store.state.value.deviceUnlinked
+            return ApiResult.Failure(
+                httpStatus = if (unlinked) 403 else 401,
+                code = if (unlinked) "DISPOSITIVO_NO_VINCULADO" else "TOKEN_INVALIDO",
+                message = if (unlinked) DEVICE_UNLINKED_MESSAGE
+                else "Tu sesión de IA ha caducado. Vuelve a vincular la suscripción."
+            )
+        }
         return when (val result = api.subscriptionStatus(token, refresh = false)) {
             is ApiResult.Success -> {
                 applyStatus(result.value)
@@ -296,6 +302,9 @@ class AccountSubscriptionManager @Inject constructor(
         // reañadirlo por su cuenta.
         if (store.state.value.deviceUnlinked) return null
         val idToken = auth.currentIdToken(forceRefresh = false) ?: return null
+        // Un token caducado no prueba que el móvil siga en los slots. Preguntarlo antes evita
+        // que /verify o /session lo reañadan en silencio y expulsen a otro móvil.
+        if (!deviceSlotStillLinked(idToken)) return null
         // El token de compra se consulta a Play; nunca se persiste en el almacén de sesión.
         val purchase = purchases.aiSubscriptionPurchase.value
         if (purchase != null) {
@@ -307,6 +316,28 @@ class AccountSubscriptionManager @Inject constructor(
         // Sin compra local (segundo móvil) o si Play falla, el servidor puede renovar la sesión
         // por titularidad de la cuenta. Así el JWT de 24 h no obliga a revincular ni revoca Pro.
         return renewSessionLocked(idToken)
+    }
+
+    /**
+     * Comprueba el slot sin mutar nada antes de renovar. Solo un 403 de dispositivo marca el
+     * flujo de recuperación; un fallo de red, un 5xx o `SIN_SUSCRIPCION` no bloquean la
+     * renovación normal (el servidor volverá a decidir con las mismas reglas).
+     */
+    private suspend fun deviceSlotStillLinked(idToken: String): Boolean {
+        // Sin sesión previa no hay nada que comprobar: es un vínculo nuevo o una recuperación
+        // explícita, que pasan por sus propias reglas.
+        if (store.state.value.sessionToken == null) return true
+        return when (val result = api.checkDeviceSlot(idToken)) {
+            is ApiResult.Success -> true
+            is ApiResult.Failure -> {
+                if (isDeviceUnlinked(result)) {
+                    markDeviceUnlinked()
+                    false
+                } else {
+                    true
+                }
+            }
+        }
     }
 
     private suspend fun verifyPurchaseLocked(
@@ -360,7 +391,8 @@ class AccountSubscriptionManager @Inject constructor(
                 code = "SIN_CUENTA",
                 message = "Inicia sesión para recuperar la IA en este móvil."
             )
-        return when (val result = api.renewSession(idToken)) {
+        // recover=true es la confirmación explícita del diálogo: solo aquí puede sustituir a otro.
+        return when (val result = api.renewSession(idToken, recover = true)) {
             is ApiResult.Success -> {
                 val value = result.value
                 val sessionToken = value.sessionToken

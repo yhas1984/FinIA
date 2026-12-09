@@ -132,15 +132,27 @@ class FinAiApiClientImpl internal constructor(
         ).map { payload -> payload.toVerifiedSubscription() }
     }
 
-    override suspend fun renewSession(idToken: String): ApiResult<VerifiedSubscription> =
+    override suspend fun renewSession(
+        idToken: String,
+        recover: Boolean
+    ): ApiResult<VerifiedSubscription> =
         authorizedJson(
             "POST",
-            "/v2/subscriptions/session",
+            if (recover) "/v2/subscriptions/session?recover=true" else "/v2/subscriptions/session",
             idToken,
             body = JSONObject(),
             // La ruta de recuperación también respeta el límite de 3 dispositivos de /verify.
             extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
         ).map { payload -> payload.toVerifiedSubscription() }
+
+    override suspend fun checkDeviceSlot(idToken: String): ApiResult<Unit> =
+        authorizedJson(
+            "GET",
+            "/v2/subscriptions/device",
+            idToken,
+            body = null,
+            extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
+        ).map { Unit }
 
     private fun ApiPayload.toVerifiedSubscription(): VerifiedSubscription {
         val json = this.json

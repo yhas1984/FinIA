@@ -5,6 +5,7 @@ import { ApiError } from "./errors";
 import { DEVICE_ID_RE, sha256Hex } from "./util";
 
 const DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_DEVICES = 3;
 /** Una escritura por hora y dispositivo como máximo al tocar el slot por uso. */
 export const DEVICE_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -40,7 +41,23 @@ export function mergeDevices(
   devices = devices.filter((item) => item.id_hash !== deviceHash);
   devices.push({ id_hash: deviceHash, visto_en_ms: nowMs });
   devices.sort((a, b) => a.visto_en_ms - b.visto_en_ms);
-  return devices.slice(-3);
+  return devices.slice(-MAX_DEVICES);
+}
+
+/**
+ * Añadir un móvil a una cuenta con los 3 slots ocupados sustituye a otro. Eso solo puede
+ * ocurrir con una confirmación explícita (`recover=true`, el diálogo «Recuperar este móvil»),
+ * nunca al renovar un token caducado. Con slots libres el alta sigue siendo normal.
+ */
+export function requiresDeviceRecovery(
+  existing: EntitlementDoc | null,
+  deviceHash: string,
+  nowMs: number,
+): boolean {
+  const devices = activeDevices(existing, nowMs);
+  return (
+    devices.length >= MAX_DEVICES && !devices.some((item) => item.id_hash === deviceHash)
+  );
 }
 
 async function readDeviceHash(request: Request): Promise<string | null> {

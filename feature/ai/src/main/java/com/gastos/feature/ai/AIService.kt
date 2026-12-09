@@ -1383,7 +1383,8 @@ private object InactiveFinAiApiClient : FinAiApiClient {
         idToken: String,
         request: com.gastos.repository.VerifySubscriptionRequest
     ) = unavailable()
-    override suspend fun renewSession(idToken: String) = unavailable()
+    override suspend fun renewSession(idToken: String, recover: Boolean) = unavailable()
+    override suspend fun checkDeviceSlot(idToken: String) = unavailable()
     override suspend fun subscriptionStatus(
         sessionToken: String,
         refresh: Boolean,

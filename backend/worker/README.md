@@ -21,8 +21,9 @@ Worker de Cloudflare para FinAI. Sustituye el proxy de IA planteado sobre Cloud 
 | `GET` | `/v2/account/profile` | Firebase ID token | Perfil mínimo + resumen de `entitlements` |
 | `PUT` | `/v2/account/profile` | Firebase ID token | `profile_type`: `particular` \| `autonomo` |
 | `DELETE` | `/v2/account` | Firebase ID token + `auth_time <= 300 s` | Borra perfil, desvincula compras y borra el usuario de Firebase Auth |
-| `POST` | `/v2/subscriptions/verify` | Firebase ID token | Verifica `subs` o `inapp`, reconoce la compra, ocupa un slot de dispositivo y emite `session_token` |
-| `POST` | `/v2/subscriptions/session` | Firebase ID token + `X-Device-Instance-Id` | Renueva la sesión por titularidad de la cuenta sin la compra local. Aplica la misma LRU de 3 dispositivos; es la vía de «Recuperar este móvil» |
+| `POST` | `/v2/subscriptions/verify` | Firebase ID token + `X-Device-Instance-Id` | Verifica `subs` o `inapp`, reconoce la compra, ocupa un slot de dispositivo y emite `session_token`. `?recover=true` confirma la sustitución cuando los 3 slots están ocupados |
+| `POST` | `/v2/subscriptions/session` | Firebase ID token + `X-Device-Instance-Id` | Renueva la sesión por titularidad de la cuenta sin la compra local. Con los 3 slots ocupados exige `?recover=true`; es la vía de «Recuperar este móvil» |
+| `GET` | `/v2/subscriptions/device` | Firebase ID token + `X-Device-Instance-Id` | Comprueba sin mutar si este móvil ocupa slot: `200` o `403 DISPOSITIVO_NO_VINCULADO`. No emite token ni toca `visto_en_ms` |
 | `GET` | `/v2/subscriptions/status` | `session_token` + `X-Device-Instance-Id` | Estado, `suscripcion` (`product_id`, `base_plan_id`, `estado`) y cuota; `?refrescar=true` + `X-Purchase-Token` revalida contra Play |
 | `POST` | `/v2/ai/ocr` | `session_token` | `multipart/form-data` con `archivo` y `metadata` |
 | `POST` | `/v2/ai/chat` | `session_token` | Consultas, comandos de voz o chat |
@@ -39,7 +40,11 @@ error temporal.
 
 `DISPOSITIVO_NO_VINCULADO` (403) no significa que la suscripción esté inactiva: este móvil ya
 no está entre los 3 slots. La app conserva la suscripción, explica el caso y ofrece
-«Recuperar este móvil», que llama a `POST /v2/subscriptions/session` tras confirmación.
+«Recuperar este móvil», que llama a `POST /v2/subscriptions/session?recover=true` tras
+confirmación. Renovar un token caducado nunca sustituye a otro móvil: con los 3 slots
+ocupados, `verify` y `session` responden `403 DISPOSITIVO_NO_VINCULADO` salvo `recover=true`.
+Antes de renovar, la app consulta `GET /v2/subscriptions/device` para detectar el caso sin
+mutar la lista.
 
 ## Autenticación
 
@@ -53,7 +58,8 @@ no está entre los 3 slots. La app conserva la suscripción, explica el caso y o
    máximo 3 dispositivos simultáneos por compra. La LRU expulsa al que lleva más tiempo sin
    usarse; usar `status` o la IA también actualiza `visto_en_ms` (una escritura por hora).
    El móvil expulsado recibe `403 DISPOSITIVO_NO_VINCULADO` y puede recuperar el slot con
-   `POST /session` tras confirmarlo en la app; no se le borra la suscripción.
+   `POST /session?recover=true` tras confirmarlo en la app; no se le borra la suscripción.
+   `GET /device` permite comprobar el slot sin escribir ni renovar nada.
 5. **Sin ventana de gracia (decisión definitiva):** `verify` y `session` exigen
    `X-Device-Instance-Id` desde el primer día del despliegue. No existe una fecha de gracia:
    aceptar peticiones sin cabecera permitía obtener un token sin `dev` y saltarse el límite de

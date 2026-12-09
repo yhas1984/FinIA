@@ -135,6 +135,53 @@ class FinAiApiClientImplTest {
     }
 
     @Test
+    fun `renew session with recovery sends the explicit confirmation`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"ok":true,"session_token":"session-3","expira_en":"2026-12-10T12:00:00Z"}"""
+            )
+        )
+
+        val result = client.renewSession("firebase-id-token", recover = true)
+
+        assertTrue(result is ApiResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/session?recover=true", request.path)
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+    }
+
+    @Test
+    fun `check device slot sends the device header and never asks for a session`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"vinculado":true}"""))
+
+        val result = client.checkDeviceSlot("firebase-id-token")
+
+        assertTrue(result is ApiResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/device", request.path)
+        assertEquals("GET", request.method)
+        assertEquals("Bearer firebase-id-token", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+        assertEquals("com.gastos.ingresos.dev", request.getHeader("X-App-Package"))
+    }
+
+    @Test
+    fun `check device slot maps an evicted device`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(403).setBody(
+                """{"ok":false,"codigo":"DISPOSITIVO_NO_VINCULADO","mensaje":"Ya no está"}"""
+            )
+        )
+
+        val result = client.checkDeviceSlot("firebase-id-token")
+
+        assertTrue(result is ApiResult.Failure)
+        result as ApiResult.Failure
+        assertEquals(403, result.httpStatus)
+        assertEquals("DISPOSITIVO_NO_VINCULADO", result.code)
+    }
+
+    @Test
     fun `chat sends idempotency and package headers and extracts response text`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"respuesta":"hola"}"""))
 

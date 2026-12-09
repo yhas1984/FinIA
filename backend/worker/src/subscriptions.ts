@@ -33,9 +33,11 @@ import {
 } from "./quota";
 import { createSessionToken } from "./session";
 import {
+  activeDevices,
   assertSessionDevice,
   mergeDevices,
   requireDeviceHash,
+  requiresDeviceRecovery,
   touchDeviceUsage,
 } from "./devices";
 import {
@@ -197,6 +199,9 @@ export async function verifySubscription(
   await ensureUserProfile(deps.firestore, user, deps.now());
   // La cabecera es obligatoria: sin ella no se emite sesión, ni siquiera legacy.
   const deviceHash = await requireDeviceHash(request);
+  // Sustituir a otro móvil con los 3 slots ocupados exige confirmación explícita. Un token
+  // caducado en un móvil expulsado llamaba a /verify y lo reañadía sin avisar.
+  const wantsRecovery = new URL(request.url).searchParams.get("recover") === "true";
 
   if ((body.product_type ?? "subs") === "inapp") {
     return verifyInApp(env, deps, user, body);
@@ -255,11 +260,26 @@ export async function verifySubscription(
   const nowIso = isoSeconds(nowMs);
   const existing = await readEntitlement(deps.firestore, tokenHash);
   ensureEntitlementOwner(existing, user.uid);
+  if (requiresDeviceRecovery(existing, deviceHash, nowMs) && !wantsRecovery) {
+    throw new ApiError(
+      403,
+      "DISPOSITIVO_NO_VINCULADO",
+      "Este móvil no está vinculado. Confirma la sustitución para recuperar el slot.",
+    );
+  }
 
   const quota = await deps.firestore.runTransaction(async (tx) => {
     const currentRaw = await tx.get(`entitlements/${tokenHash}`);
     const currentEnt = normalizeEntitlement(currentRaw);
     ensureEntitlementOwner(currentEnt, user.uid);
+    // Revalidación dentro de la transacción: el entitlement pudo cambiar desde la lectura.
+    if (requiresDeviceRecovery(currentEnt, deviceHash, nowMs) && !wantsRecovery) {
+      throw new ApiError(
+        403,
+        "DISPOSITIVO_NO_VINCULADO",
+        "Este móvil no está vinculado. Confirma la sustitución para recuperar el slot.",
+      );
+    }
     if (currentEnt?.estado === "REVOCADA") {
       throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue revocada y no se puede reactivar.");
     }
@@ -498,6 +518,9 @@ export async function renewSession(
 
   // La ruta de recuperación ocupa un slot igual que /verify; la cabecera es obligatoria.
   const deviceHash = await requireDeviceHash(request);
+  // Renovar no puede sustituir a otro móvil. Solo la recuperación confirmada en la app
+  // («Recuperar este móvil») envía recover=true.
+  const wantsRecovery = new URL(request.url).searchParams.get("recover") === "true";
 
   const nowMs = deps.now();
   const active = (await entitlementsForUid(deps.firestore, user.uid))
@@ -521,7 +544,14 @@ export async function renewSession(
         "No hay una suscripción activa vinculada a esta cuenta.",
       );
     }
-    // Mismo criterio que /verify: si el móvil es nuevo, entra sustituyendo al más antiguo.
+    if (requiresDeviceRecovery(current, deviceHash, nowMs) && !wantsRecovery) {
+      throw new ApiError(
+        403,
+        "DISPOSITIVO_NO_VINCULADO",
+        "Este móvil no está vinculado. Confirma la sustitución para recuperar el slot.",
+      );
+    }
+    // Con slot libre entra sin más; con los 3 ocupados, solo tras recover=true.
     tx.set(path, {
       ...(raw ?? {}),
       dispositivos: mergeDevices(current, deviceHash, nowMs),
@@ -551,6 +581,45 @@ export async function renewSession(
     200,
     quotaHeaders(quota),
   );
+}
+
+/**
+ * Comprueba si este móvil sigue entre los 3 slots, sin emitir token ni modificar la lista.
+ * La app lo llama cuando el token local ha caducado: si el móvil fue expulsado, debe recibir
+ * el flujo de recuperación explícito y no reañadirse en silencio con /verify o /session.
+ * No toca `visto_en_ms`: comprobar no es usar.
+ */
+export async function checkDeviceSlot(
+  request: Request,
+  env: Env,
+  deps: Deps,
+): Promise<Response> {
+  const user = await requireFirebaseUser(request, env, deps);
+  checkRateLimit(user.uid, env, deps.now());
+
+  const packageName = request.headers.get("x-app-package") ?? env.PLAY_PACKAGE_NAME;
+  if (!allowedPackages(env).includes(packageName)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "X-App-Package no permitido.");
+  }
+  const deviceHash = await requireDeviceHash(request);
+  const nowMs = deps.now();
+
+  const active = (await entitlementsForUid(deps.firestore, user.uid))
+    .map((row) => normalizeEntitlement(row.data))
+    .filter((ent): ent is EntitlementDoc => Boolean(ent))
+    .filter((ent) => ent.tipo === "subscription" && hasManagedAiAccess(ent, nowMs))
+    .sort((a, b) => b.fin_periodo_ms - a.fin_periodo_ms)[0];
+  if (!active) {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción activa vinculada a esta cuenta.");
+  }
+  if (!activeDevices(active, nowMs).some((item) => item.id_hash === deviceHash)) {
+    throw new ApiError(
+      403,
+      "DISPOSITIVO_NO_VINCULADO",
+      "Este móvil ya no está entre los 3 vinculados a la suscripción.",
+    );
+  }
+  return jsonResponse({ ok: true, vinculado: true });
 }
 
 export async function subscriptionStatus(

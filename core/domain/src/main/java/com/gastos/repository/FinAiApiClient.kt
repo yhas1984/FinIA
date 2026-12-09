@@ -103,7 +103,20 @@ interface FinAiApiClient {
      * Renueva el token de sesión (24 h) con el Firebase ID token y la suscripción vinculada a
      * la cuenta, sin depender de la compra local de Play. Es la vía de un segundo móvil.
      */
-    suspend fun renewSession(idToken: String): ApiResult<VerifiedSubscription>
+    /**
+     * [recover] solo se envía tras la confirmación explícita de «Recuperar este móvil»: con
+     * los 3 slots ocupados, sin él el servidor responde `403 DISPOSITIVO_NO_VINCULADO`.
+     */
+    suspend fun renewSession(
+        idToken: String,
+        recover: Boolean = false
+    ): ApiResult<VerifiedSubscription>
+
+    /**
+     * Comprueba sin mutar si este móvil sigue entre los 3 slots vinculados. No emite token ni
+     * actualiza `visto_en_ms`. `403 DISPOSITIVO_NO_VINCULADO` significa que fue expulsado.
+     */
+    suspend fun checkDeviceSlot(idToken: String): ApiResult<Unit>
 
     suspend fun subscriptionStatus(
         sessionToken: String,
