@@ -86,13 +86,15 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Guard de proceso (compartido entre recreaciones de la activity) para no lanzar la review dos
-     * veces al rotar antes de que se escriba `markReviewAsked()`. Se libera solo si la petición falla.
+     * veces al rotar antes de que se escriba `markReviewAsked()`. Se libera siempre al terminar,
+     * para permitir una nueva petición tras el ciclo de 60 días.
      */
     private val reviewLaunchCoordinator = ReviewLaunchCoordinator.process
 
     /**
      * Cablea el `Task` de `launchReviewFlow` al guard: solo marca la reseña como pedida si el
-     * `Task` termina con éxito (el fallo puede ser asíncrono); si falla, libera el guard.
+     * `Task` termina con éxito (el fallo puede ser asíncrono) y libera el guard después de
+     * persistir el ciclo nuevo.
      */
     private val reviewLaunchHandler = ReviewLaunchHandler(reviewLaunchCoordinator)
     private fun receiveDocument(intent: android.content.Intent?) {
@@ -148,9 +150,7 @@ class MainActivity : ComponentActivity() {
                 }
                 reviewLaunchHandler.launch(
                     launchAction = { manager.launchReviewFlow(this@MainActivity, request.result) },
-                    onMarkAsked = {
-                        lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
-                    }
+                    markAsked = { inAppReviewTracker.markReviewAsked() }
                 )
             }
         }.onFailure {

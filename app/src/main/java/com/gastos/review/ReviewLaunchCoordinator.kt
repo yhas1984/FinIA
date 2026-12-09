@@ -6,15 +6,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Guard de **ámbito de proceso** para la petición de In-App Review.
  *
  * El estado no puede vivir en la `MainActivity`: el manifest no fija `configChanges`, así que una
- * rotación destruye y recrea la activity. La nueva instancia vería `review_asked` aún en `false`
- * (se escribe al terminar `launchReviewFlow`) y podría lanzar una segunda petición. Al ser un
- * singleton de proceso, la recreación comparte el mismo flag.
+ * rotación destruye y recrea la activity. La nueva instancia podría lanzar una segunda petición
+ * antes de que se persistiera el nuevo ciclo. Al ser un singleton de proceso, la recreación
+ * comparte el mismo flag.
  *
  * - [tryAcquire] devuelve `true` solo la primera vez; el resto se descarta.
- * - [release] se llama únicamente si la petición **no llegó a lanzarse** (sin Play Store, error de
- *   `requestReviewFlow`), para permitir un intento posterior en otra sesión buena.
- * - Si el flujo se lanza, el flag se mantiene tomado: `markReviewAsked()` hará que la elegibilidad
- *   pase a `false` y no se repita.
+ * - [release] se llama **siempre** al terminar la petición (haya mostrado el flujo, fallado o
+ *   persistido el ciclo nuevo). Nunca se queda tomado para siempre: una instalación con un proceso
+ *   de larga vida debe poder pedir la reseña otra vez tras la espera de 60 días.
  */
 class ReviewLaunchCoordinator {
 

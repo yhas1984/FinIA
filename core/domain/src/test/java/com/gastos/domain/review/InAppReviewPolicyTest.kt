@@ -6,15 +6,18 @@ import org.junit.Test
 
 class InAppReviewPolicyTest {
 
+    private val day = InAppReviewPolicy.MILLIS_PER_DAY
+    private val askedAt = 1_700_000_000_000L
+
     @Test
     fun `not eligible before export and before 5 distinct entry days`() {
         for (days in 0..4) {
             assertFalse(
                 InAppReviewPolicy.isEligible(
                     ReviewEligibilityState(
-                        alreadyAsked = false,
                         hasCompletedFirstExport = false,
-                        distinctEntryDaysCount = days
+                        distinctEntryDaysCount = days,
+                        nowMs = askedAt
                     )
                 )
             )
@@ -22,13 +25,13 @@ class InAppReviewPolicyTest {
     }
 
     @Test
-    fun `eligible after first CSV or PDF export even with zero entries`() {
+    fun `eligible after first export even with zero entries`() {
         assertTrue(
             InAppReviewPolicy.isEligible(
                 ReviewEligibilityState(
-                    alreadyAsked = false,
                     hasCompletedFirstExport = true,
-                    distinctEntryDaysCount = 0
+                    distinctEntryDaysCount = 0,
+                    nowMs = askedAt
                 )
             )
         )
@@ -39,22 +42,93 @@ class InAppReviewPolicyTest {
         assertTrue(
             InAppReviewPolicy.isEligible(
                 ReviewEligibilityState(
-                    alreadyAsked = false,
                     hasCompletedFirstExport = false,
-                    distinctEntryDaysCount = 5
+                    distinctEntryDaysCount = 5,
+                    nowMs = askedAt
                 )
             )
         )
     }
 
     @Test
-    fun `never eligible once already asked`() {
+    fun `never eligible before 60 days even with new activity`() {
         assertFalse(
             InAppReviewPolicy.isEligible(
                 ReviewEligibilityState(
-                    alreadyAsked = true,
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 59 * day,
+                    hasCompletedCycleExport = true,
+                    cycleDistinctEntryDaysCount = 10
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `not eligible at 60 days without new activity`() {
+        assertFalse(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 60 * day,
+                    hasCompletedCycleExport = false,
+                    cycleDistinctEntryDaysCount = 0
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `not eligible at 60 days with only 2 new entry days`() {
+        assertFalse(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 60 * day,
+                    cycleDistinctEntryDaysCount = 2
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `eligible at exactly 60 days with 3 new entry days`() {
+        assertTrue(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 60 * day,
+                    cycleDistinctEntryDaysCount = 3
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `eligible at 60 days with a new real export`() {
+        assertTrue(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 60 * day,
+                    hasCompletedCycleExport = true,
+                    cycleDistinctEntryDaysCount = 0
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `legacy first-cycle counters cannot retrigger after a request`() {
+        assertFalse(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
                     hasCompletedFirstExport = true,
-                    distinctEntryDaysCount = 10
+                    distinctEntryDaysCount = 20,
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 60 * day,
+                    hasCompletedCycleExport = false,
+                    cycleDistinctEntryDaysCount = 0
                 )
             )
         )
