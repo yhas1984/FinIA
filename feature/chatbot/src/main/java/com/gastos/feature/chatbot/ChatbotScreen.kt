@@ -62,6 +62,7 @@ fun ChatbotScreen(
     onManualEntry: (Boolean) -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     isAiIncludedEnabled: Boolean = true,
+    aiMonthlyPrice: String? = null,
     onNavigateToAiIncluded: () -> Unit = {},
     onNavigateToGeminiSettings: () -> Unit = onNavigateToSettings,
     captureModel: DocumentCaptureViewModel = hiltViewModel(),
@@ -354,12 +355,18 @@ fun ChatbotScreen(
                                 onClick = onNavigateToAiIncluded,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
-                                Text(stringResource(R.string.chatbot_api_key_card_action))
+                                Text(
+                                    stringResource(
+                                        R.string.chatbot_api_key_card_action_price,
+                                        aiMonthlyPrice ?: stringResource(R.string.chatbot_api_key_card_see_plans)
+                                    )
+                                )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                         OutlinedButton(
                             onClick = onNavigateToGeminiSettings,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Text(stringResource(R.string.chatbot_api_key_card_own_action))
@@ -373,7 +380,7 @@ fun ChatbotScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(32.dp),
+                        .padding(start = 32.dp, top = 32.dp, end = 32.dp, bottom = 120.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {

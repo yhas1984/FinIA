@@ -62,6 +62,7 @@ fun DashboardScreen(
     onRegisterExpense: () -> Unit = {},
     onReviewExpenses: () -> Unit = {},
     onNavigateToChat: () -> Unit = {},
+    onScanTicket: () -> Unit = onNavigateToChat,
     onNavigateToSettings: () -> Unit = {},
     onNavigateToBackup: () -> Unit = {},
     onOpenMovement: (isExpense: Boolean, id: Long) -> Unit = { _, _ -> },
@@ -227,7 +228,7 @@ fun DashboardScreen(
             // para que el bloque fiscal se vea sin scroll en 360x804 y 390x844.
             if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
                 EmptyHomeActions(
-                    onScanTicket = onNavigateToChat,
+                    onScanTicket = onScanTicket,
                     onAddExpense = onRegisterExpense
                 )
             }
@@ -552,17 +553,17 @@ private fun HomeProCard(onOpenPro: () -> Unit, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "FINAI PRO · PRÓXIMAMENTE",
+                "FINAI PRO · PAGO ÚNICO O CON IA INCLUIDA",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                "Lo que incluirá Pro",
+                "Lo que incluye Pro",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                "CSV, libro con NIF y copias en Drive. El registro manual y el PDF siguen gratis.",
+                "CSV, libro con NIF en Sheets y copias en Drive. El registro manual y el PDF siguen gratis.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

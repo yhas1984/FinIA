@@ -1,5 +1,6 @@
 package com.gastos.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,7 +33,6 @@ fun PremiumScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
-    val showTopAiSection = premiumAiSectionAtTop(focusAiIncluded, uiState.isAiIncludedEnabled)
     val planStatus = premiumPlanStatus(
         hasLifetimePro = uiState.hasLifetimePro,
         isAiSubscriptionActive = uiState.isAiSubscriptionActive,
@@ -42,10 +43,50 @@ fun PremiumScreen(
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
     var forcedAccountMode by remember { mutableStateOf<ProAccountMode?>(null) }
     var pendingAiPlan by remember { mutableStateOf<String?>(null) }
+    var linkAiSubscriptionAfterAuth by remember { mutableStateOf(false) }
     var showLegacyPreview by remember { mutableStateOf(false) }
     var showWaitlist by remember { mutableStateOf(false) }
     var previewState by remember { mutableStateOf<ProPurchaseState?>(null) }
     var showLegacyProBanner by remember { mutableStateOf(true) }
+    var priceTimedOut by remember { mutableStateOf(false) }
+
+    val proPrice = uiState.productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
+    val monthlyPrice = uiState.aiPlanOffers
+        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_MONTHLY }?.priceSummary
+    val annualPrice = uiState.aiPlanOffers
+        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.priceSummary
+    // Play puede no responder nunca en una build .dev sin SKU: sal del spinner y ofrece reintento.
+    LaunchedEffect(uiState.isPriceLoading) {
+        priceTimedOut = false
+        if (uiState.isPriceLoading) {
+            delay(7_000L)
+            if (uiState.isPriceLoading) priceTimedOut = true
+        }
+    }
+    val pricesLoading = uiState.isPriceLoading && !priceTimedOut
+
+    val purchaseLifetimePro: () -> Unit = {
+        val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
+        when (proPurchaseDecision(
+            accountRequired = accountMode != null,
+            hasProduct = uiState.productDetails != null
+        )) {
+            ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
+            ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
+            ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
+                viewModel.purchasePremium(activity)
+            }
+        }
+    }
+    val linkAiSubscription: () -> Unit = {
+        if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.LINK) != null) {
+            linkAiSubscriptionAfterAuth = true
+            forcedAccountMode = ProAccountMode.LINK
+            showAccountFor = ProFlowAction.LINK
+        } else {
+            accountViewModel.linkSubscription()
+        }
+    }
 
     // Estados reales de Play Billing (BillingManager) mapeados a la hoja estática v4.4.
 
@@ -126,17 +167,25 @@ fun PremiumScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            if (showTopAiSection) {
+            if (uiState.isAiIncludedEnabled) {
+                Text(
+                    text = "Suscripción · IA Incluida",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 AiIncludedSection(
-                    monthlyPrice = uiState.aiPlanOffers
-                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_MONTHLY }?.priceSummary,
-                    annualPrice = uiState.aiPlanOffers
-                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.priceSummary,
+                    monthlyPrice = monthlyPrice,
+                    annualPrice = annualPrice,
                     isLaunchOffer = uiState.aiPlanOffers.any { it.isLaunchOffer },
                     isPlayActive = uiState.isAiSubscriptionActive,
                     isLinked = aiSubscriptionLinked(accountState.session),
                     warning = accountState.session.warning,
-                    onLink = { accountViewModel.linkSubscription() },
+                    isPriceLoading = pricesLoading,
+                    highlightFocus = focusAiIncluded,
+                    onLink = linkAiSubscription,
+                    onRetryPrices = { viewModel.refreshBilling() },
                     onActivate = { basePlanId ->
                         val activity = context as? android.app.Activity
                         if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.SUBSCRIBE) != null) {
@@ -148,25 +197,32 @@ fun PremiumScreen(
                         }
                     }
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "IA Incluida incluye todas las funciones Pro mientras esté activa; el pago único mantiene Pro para siempre.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(modifier = Modifier.height(20.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(20.dp))
             }
 
-            // Icono principal
-            Icon(
-                Icons.Filled.Star,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.primary
+            Text(
+                text = "Pago único · FinAI Premium (Pro de por vida)",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             when (planStatus) {
                 PremiumPlanStatus.LIFETIME_PRO -> {
                 // S09.2 Estado activo: sin párrafo de venta repetido
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
                     )
@@ -202,15 +258,15 @@ fun PremiumScreen(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 ProIncludedFeatureRow("CSV del resumen de IVA")
-                ProIncludedFeatureRow("Libro de facturas con NIF")
+                ProIncludedFeatureRow("Libro de facturas con NIF en Google Sheets")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
                 ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow("Google Sheets")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
-                        "Chat con más memoria (con tu clave o IA Incluida)"
+                        "10 turnos de chat con tu clave (6 en IA Incluida)"
                     } else {
-                        "Chat con más memoria (con tu clave)"
+                        "10 turnos de chat con tu clave"
                     }
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -262,6 +318,7 @@ fun PremiumScreen(
                 PremiumPlanStatus.AI_INCLUDED_PRO -> {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer
                         )
@@ -297,11 +354,11 @@ fun PremiumScreen(
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     ProIncludedFeatureRow("CSV del resumen de IVA")
-                    ProIncludedFeatureRow("Libro de facturas con NIF")
+                    ProIncludedFeatureRow("Libro de facturas con NIF en Google Sheets")
                     ProIncludedFeatureRow("Fotos de facturas en Drive")
                     ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                     ProIncludedFeatureRow("Google Sheets")
-                    ProIncludedFeatureRow("Chat con más memoria")
+                    ProIncludedFeatureRow("6 turnos de chat en IA Incluida (10 con tu clave y Pro)")
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = {
@@ -313,9 +370,28 @@ fun PremiumScreen(
                             )
                             runCatching { context.startActivity(intent) }
                         },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text("Gestionar suscripción en Play")
+                    }
+                    if (!uiState.hasLifetimePro) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (proPrice != null) {
+                            OutlinedButton(
+                                onClick = purchaseLifetimePro,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text("Comprar Pro de por vida · $proPrice")
+                            }
+                        } else {
+                            PriceLoadNotice(
+                                isLoading = pricesLoading,
+                                hasPrice = false,
+                                onRetry = { viewModel.refreshBilling() }
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -333,10 +409,9 @@ fun PremiumScreen(
                     }
                 }
                 PremiumPlanStatus.NONE -> {
-                val price = uiState.productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
-
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                     )
@@ -347,18 +422,18 @@ fun PremiumScreen(
                     ) {
                         if (staticPro) {
                             Text(
-                                text = "Próximamente",
+                                text = "Disponible con Pro",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "La compra de FinAI Pro aún no está disponible. Estas son las funciones que incluirá.",
+                                text = "Estas son las funciones que incluye FinAI Pro.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             Text(
-                                text = price ?: "Precio de Google Play",
+                                text = proPrice ?: if (pricesLoading) "Cargando precio…" else "FinAI Pro de por vida",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -371,18 +446,27 @@ fun PremiumScreen(
                     }
                 }
 
+                if (!staticPro && proPrice == null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PriceLoadNotice(
+                        isLoading = pricesLoading,
+                        hasPrice = false,
+                        onRetry = { viewModel.refreshBilling() }
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(16.dp))
 
                 ProIncludedFeatureRow("CSV del resumen de IVA")
-                ProIncludedFeatureRow("Libro de facturas con NIF")
+                ProIncludedFeatureRow("Libro de facturas con NIF en Google Sheets")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
                 ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
                 ProIncludedFeatureRow("Google Sheets")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
-                        "Chat con más memoria (con tu clave o IA Incluida)"
+                        "10 turnos de chat con tu clave (6 en IA Incluida)"
                     } else {
-                        "Chat con más memoria (con tu clave)"
+                        "10 turnos de chat con tu clave"
                     }
                 )
 
@@ -413,40 +497,27 @@ fun PremiumScreen(
                 }
 
                 if (!staticPro) {
-                Button(
-                        onClick = {
-                            // Con STATIC_PRO_FLOW activo (Fase A) no hay ningún camino a Play Billing.
-                            val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
-                            when (proPurchaseDecision(
-                                accountRequired = accountMode != null,
-                                hasProduct = uiState.productDetails != null
-                            )) {
-                                ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
-                                ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
-                                ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
-                                    viewModel.purchasePremium(activity)
+                    if (proPrice != null) {
+                        Button(
+                            onClick = purchaseLifetimePro,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 64.dp)
+                                .minimumInteractiveComponentSize(),
+                            enabled = !uiState.isBillingConnecting && !uiState.hasPendingPurchase
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                when {
+                                    uiState.hasPendingPurchase -> "Compra pendiente de confirmación."
+                                    uiState.isBillingConnecting -> "Procesando compra…"
+                                    else -> "Comprar Pro de por vida · $proPrice"
                                 }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .minimumInteractiveComponentSize(),
-                        enabled = !uiState.isBillingConnecting && !uiState.hasPendingPurchase
-                    ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            when {
-                                uiState.hasPendingPurchase -> "Compra pendiente de confirmación."
-                                uiState.isBillingConnecting -> "Procesando compra…"
-                                price == null -> "Comprar Pro · vista previa"
-                                else -> "Comprar Pro"
-                            }
-                        )
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
                         onClick = {
                             if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
@@ -485,32 +556,6 @@ fun PremiumScreen(
                     ) { Text(PRO_WAITLIST_CTA) }
                 }
                 }
-            }
-
-            // Bloque IA Incluida (solo visible cuando el feature flag está activo y no está ya arriba)
-            if (uiState.isAiIncludedEnabled && !showTopAiSection) {
-                Spacer(modifier = Modifier.height(24.dp))
-                AiIncludedSection(
-                    monthlyPrice = uiState.aiPlanOffers
-                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_MONTHLY }?.priceSummary,
-                    annualPrice = uiState.aiPlanOffers
-                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.priceSummary,
-                    isLaunchOffer = uiState.aiPlanOffers.any { it.isLaunchOffer },
-                    isPlayActive = uiState.isAiSubscriptionActive,
-                    isLinked = aiSubscriptionLinked(accountState.session),
-                    warning = accountState.session.warning,
-                    onLink = { accountViewModel.linkSubscription() },
-                    onActivate = { basePlanId ->
-                        val activity = context as? android.app.Activity
-                        if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.SUBSCRIBE) != null) {
-                            pendingAiPlan = basePlanId
-                            forcedAccountMode = ProAccountMode.REGISTER
-                            showAccountFor = ProFlowAction.SUBSCRIBE
-                        } else if (activity != null) {
-                            viewModel.purchaseAiSubscription(activity, basePlanId)
-                        }
-                    }
-                )
             }
 
             Spacer(modifier = Modifier.height(32.dp))
@@ -564,18 +609,31 @@ fun PremiumScreen(
         ProAccountSheet(
             mode = mode,
             action = accountAction,
-            onDismiss = { showAccountFor = null; forcedAccountMode = null },
-            onBackToPro = { showAccountFor = null; forcedAccountMode = null },
+            onDismiss = {
+                showAccountFor = null
+                forcedAccountMode = null
+                linkAiSubscriptionAfterAuth = false
+            },
+            onBackToPro = {
+                showAccountFor = null
+                forcedAccountMode = null
+                linkAiSubscriptionAfterAuth = false
+            },
             onAuthenticated = {
                 showAccountFor = null
                 forcedAccountMode = null
-                when (accountAction) {
-                    ProFlowAction.PURCHASE ->
-                        (context as? android.app.Activity)?.let { viewModel.purchasePremium(it) }
-                    ProFlowAction.RESTORE -> viewModel.refreshBilling()
-                    ProFlowAction.LINK -> accountViewModel.linkLegacyPro()
-                    ProFlowAction.SUBSCRIBE -> pendingAiPlan?.let { plan ->
-                        (context as? android.app.Activity)?.let { viewModel.purchaseAiSubscription(it, plan) }
+                if (linkAiSubscriptionAfterAuth) {
+                    linkAiSubscriptionAfterAuth = false
+                    accountViewModel.linkSubscription()
+                } else {
+                    when (accountAction) {
+                        ProFlowAction.PURCHASE ->
+                            (context as? android.app.Activity)?.let { viewModel.purchasePremium(it) }
+                        ProFlowAction.RESTORE -> viewModel.refreshBilling()
+                        ProFlowAction.LINK -> accountViewModel.linkLegacyPro()
+                        ProFlowAction.SUBSCRIBE -> pendingAiPlan?.let { plan ->
+                            (context as? android.app.Activity)?.let { viewModel.purchaseAiSubscription(it, plan) }
+                        }
                     }
                 }
             },
@@ -698,7 +756,7 @@ internal fun aiIncludedPurchaseState(
     val canBuy = !isLinked && !isPlayActive
     return AiIncludedPurchaseState(
         showLink = playUnlinked,
-        showPurchaseButtons = !playUnlinked,
+        showPurchaseButtons = !playUnlinked && !isLinked,
         monthlyEnabled = monthlyPrice != null && canBuy,
         annualEnabled = annualPrice != null && canBuy
     )
@@ -732,7 +790,10 @@ internal fun AiIncludedSection(
     isPlayActive: Boolean = false,
     isLinked: Boolean = false,
     warning: String? = null,
+    isPriceLoading: Boolean = false,
+    highlightFocus: Boolean = false,
     onLink: () -> Unit = {},
+    onRetryPrices: () -> Unit = {},
     onActivate: (basePlanId: String) -> Unit
 ) {
     val purchaseState = aiIncludedPurchaseState(
@@ -743,19 +804,43 @@ internal fun AiIncludedSection(
     )
     Card(
         modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(
+            if (highlightFocus) 2.dp else 1.dp,
+            if (highlightFocus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+        ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "IA Incluida · opcional",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "IA Incluida",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                if (highlightFocus) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ) {
+                        Text(
+                            text = "Recomendado",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
             when {
                 isLinked -> Text(
-                    "Suscripción activa y vinculada. La IA usa la cuota gestionada sin configurar clave y también tienes todas las ventajas Pro: copia y fotos en tu Google Drive, Google Sheets, CSV y memoria ampliada.",
+                    "Suscripción activa y vinculada. La IA usa la cuota gestionada sin configurar clave y también tienes todas las ventajas Pro: copia y fotos en tu Google Drive, Google Sheets, libro con NIF en Sheets, CSV y 6 turnos de chat (10 con tu clave y Pro).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -767,6 +852,7 @@ internal fun AiIncludedSection(
                     )
                     OutlinedButton(
                         onClick = onLink,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("Vincular mi suscripción") }
                 }
@@ -779,11 +865,16 @@ internal fun AiIncludedSection(
                 )
             }
             Text(
+                text = monthlyPrice?.let { "Suscripción: $it" }
+                    ?: if (isPriceLoading) "Suscripción: cargando precio…" else "Suscripción: ver planes",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+            )
+            Text(
                 text = "150 escaneos/mes · 150 consultas/mes · Sin configurar clave",
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                text = "Incluye todas las ventajas Pro mientras esté activa: copia automática y fotos en tu Google Drive, Google Sheets, CSV del resumen de IVA y chat con más memoria.",
+                text = "Incluye todas las ventajas Pro mientras esté activa: copia automática y fotos en tu Google Drive, Google Sheets, libro con NIF en Sheets, CSV del resumen de IVA y 6 turnos de chat en IA Incluida (10 con tu clave y Pro).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -796,17 +887,70 @@ internal fun AiIncludedSection(
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             if (purchaseState.showPurchaseButtons) {
-                OutlinedButton(
-                    onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_MONTHLY) },
-                    enabled = purchaseState.monthlyEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) { Text("Activar mensual · ${monthlyPrice ?: "Consultando precio…"}") }
-                OutlinedButton(
-                    onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_ANNUAL) },
-                    enabled = purchaseState.annualEnabled,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) { Text("Activar anual · ${annualPrice ?: "Consultando precio…"}") }
+                PriceLoadNotice(
+                    isLoading = isPriceLoading,
+                    hasPrice = monthlyPrice != null || annualPrice != null,
+                    onRetry = onRetryPrices
+                )
+                if (monthlyPrice != null) {
+                    Button(
+                        onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_MONTHLY) },
+                        enabled = purchaseState.monthlyEnabled && !isPriceLoading,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Activar mensual · $monthlyPrice") }
+                }
+                if (annualPrice != null) {
+                    OutlinedButton(
+                        onClick = { onActivate(BillingCatalog.AI_BASE_PLAN_ANNUAL) },
+                        enabled = purchaseState.annualEnabled && !isPriceLoading,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Activar anual · $annualPrice") }
+                }
             }
+        }
+    }
+}
+
+/**
+ * Nunca deja un botón de compra deshabilitado para siempre con «Consultando precio…»:
+ * muestra un spinner legible y, si Play no responde o no devuelve el SKU, un reintento habilitado.
+ */
+@Composable
+private fun PriceLoadNotice(
+    isLoading: Boolean,
+    hasPrice: Boolean,
+    onRetry: () -> Unit
+) {
+    if (hasPrice) return
+    if (isLoading) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(
+                text = "Cargando precio…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "No se pudo cargar el precio desde Google Play",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onRetry,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) { Text("Reintentar") }
         }
     }
 }

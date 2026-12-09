@@ -54,6 +54,8 @@
     <string name="chatbot_api_key_card_title">Elige cómo activar la IA</string>
     <string name="chatbot_api_key_card_body">Puedes usar el servicio gestionado de FinAI (IA Incluida, sin configurar claves) o conectar tu propia cuenta de Google AI con tu clave API de Gemini.</string>
     <string name="chatbot_api_key_card_action">Usar servicio FinAI</string>
+    <string name="chatbot_api_key_card_action_price">Usar servicio FinAI · %1$s</string>
+    <string name="chatbot_api_key_card_see_plans">Ver planes</string>
     <string name="chatbot_api_key_card_own_action">Usar mi propia cuenta (clave Gemini)</string>
     <string name="chatbot_report_spending_title">🛒 Gastos en %1$s %2$s:</string>
     <string name="chatbot_report_spending_scope_title">💰 Gastos de %1$s:</string>

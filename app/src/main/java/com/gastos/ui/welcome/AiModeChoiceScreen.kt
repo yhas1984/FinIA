@@ -1,5 +1,6 @@
 package com.gastos.ui.welcome
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,9 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.gastos.R
 
 /** Elección de IA del onboarding. Manual sigue siendo la salida gratuita. */
 enum class AiModeChoice {
@@ -69,6 +72,8 @@ fun AiModeChoiceScreen(
     onBack: () -> Unit
 ) {
     var selected by rememberSaveable { mutableStateOf<AiModeChoice?>(null) }
+    val priceLabel = monthlyPrice ?: stringResource(R.string.ai_choice_price_fallback)
+    BackHandler { onBack() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -92,11 +97,17 @@ fun AiModeChoiceScreen(
                     ) {
                         Text(
                             text = when (selected) {
-                                AiModeChoice.FINAI_SERVICE -> "Activar servicio FinAI"
-                                AiModeChoice.OWN_GOOGLE_AI -> "Configurar mi clave de Google AI"
-                                AiModeChoice.MANUAL, null -> "Elige una opción para continuar"
+                                AiModeChoice.FINAI_SERVICE -> stringResource(R.string.ai_choice_cta_service)
+                                AiModeChoice.OWN_GOOGLE_AI -> stringResource(R.string.ai_choice_cta_own)
+                                AiModeChoice.MANUAL, null -> stringResource(R.string.ai_choice_cta_none)
                             },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (selected == null) {
+                                // El label deshabilitado es la única explicación: no lo dejamos a 1,6:1.
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            }
                         )
                     }
                     TextButton(
@@ -104,7 +115,7 @@ fun AiModeChoiceScreen(
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(
-                            text = "Ahora no, empezar en manual · 0 €",
+                            text = stringResource(R.string.ai_choice_manual),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -131,7 +142,7 @@ fun AiModeChoiceScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Atrás",
+                    text = stringResource(R.string.ai_choice_back),
                     modifier = Modifier.padding(start = 6.dp),
                     style = MaterialTheme.typography.labelLarge
                 )
@@ -139,24 +150,24 @@ fun AiModeChoiceScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "¿Cómo quieres usar la IA?",
+                    text = stringResource(R.string.ai_choice_title),
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Tienes ambas opciones. También puedes usar FinAI gratis en modo manual y cambiar después en Ajustes.",
+                    text = stringResource(R.string.ai_choice_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             AiModeOptionCard(
-                title = "Usar el servicio de FinAI (IA Incluida)",
-                badge = "Sin configurar clave",
+                title = stringResource(R.string.ai_choice_service_title),
+                badge = stringResource(R.string.ai_choice_service_badge),
                 highlights = listOf(
-                    "Listo en segundos, sin claves ni cuentas de Google AI",
-                    "150 escaneos y 150 consultas/mes · ${monthlyPrice ?: "Suscripción en Google Play"} · Sin permanencia",
-                    "Incluye todas las ventajas Pro: Drive automático, fotos en Drive, Sheets y CSV"
+                    stringResource(R.string.ai_choice_service_ready),
+                    stringResource(R.string.ai_choice_service_quota, priceLabel),
+                    stringResource(R.string.ai_choice_service_pro)
                 ),
                 icon = Icons.Outlined.AutoAwesome,
                 selected = selected == AiModeChoice.FINAI_SERVICE,
@@ -164,11 +175,11 @@ fun AiModeChoiceScreen(
             )
 
             AiModeOptionCard(
-                title = "Usar mi propia cuenta de Google AI",
-                badge = "Tu propia clave",
+                title = stringResource(R.string.ai_choice_own_title),
+                badge = stringResource(R.string.ai_choice_own_badge),
                 highlights = listOf(
-                    "Conecta tu clave API personal de Google AI Studio (cifrada en este móvil)",
-                    "Sin cuota mensual de FinAI; los límites o costes dependen de tu cuenta de Google"
+                    stringResource(R.string.ai_choice_own_key),
+                    stringResource(R.string.ai_choice_own_cost)
                 ),
                 icon = Icons.Outlined.Key,
                 selected = selected == AiModeChoice.OWN_GOOGLE_AI,
@@ -176,7 +187,7 @@ fun AiModeChoiceScreen(
             )
 
             Text(
-                text = "Tus movimientos se quedan en este móvil. Puedes cambiar entre tu cuenta y el servicio de FinAI en Ajustes.",
+                text = stringResource(R.string.ai_choice_trust_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -199,7 +210,7 @@ private fun AiModeOptionCard(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val borderColor = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
+    val borderColor = if (selected) accent else MaterialTheme.colorScheme.outline
 
     Card(
         modifier = Modifier
@@ -235,12 +246,15 @@ private fun AiModeOptionCard(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            modifier = Modifier.padding(end = 8.dp)
                         )
                         Text(
                             text = badge,
                             style = MaterialTheme.typography.labelMedium,
-                            color = accent
+                            color = accent,
+                            maxLines = 1
                         )
                     }
                 }

@@ -37,13 +37,13 @@ fun PostExportPaywallSheet(onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = "Si tu gestoría te pide el detalle, el CSV y el libro con NIF llegarán con Pro (próximamente).",
+                text = "Si tu gestoría te pide el detalle, el CSV y el libro con NIF en Sheets forman parte de Pro (pago único o IA Incluida).",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             PaywallBulletRow("CSV del resumen")
-            PaywallBulletRow("Libro de facturas con NIF")
+            PaywallBulletRow("Libro de facturas con NIF en Google Sheets")
             PaywallBulletRow("Fotos de facturas en Drive")
 
             Button(

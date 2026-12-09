@@ -25,4 +25,22 @@
     <string name="floating_button_move_left">Move to the left edge</string>
     <string name="floating_button_move_right">Move to the right edge</string>
     <string name="floating_button_reset_position">Reset position</string>
+    <string name="ai_choice_back">Back</string>
+    <string name="ai_choice_title">How do you want to use AI?</string>
+    <string name="ai_choice_subtitle">You can use the FinAI service, your own Google AI account, or stay free in manual mode.</string>
+    <string name="ai_choice_service_title">FinAI service (AI Included)</string>
+    <string name="ai_choice_service_badge">Subscription</string>
+    <string name="ai_choice_service_ready">Ready in seconds, with no keys or Google AI accounts</string>
+    <string name="ai_choice_service_quota">150 scans and 150 queries/month · %1$s · No commitment</string>
+    <string name="ai_choice_service_pro">Includes every Pro benefit: automatic Drive backup, photos in Drive, Sheets, tax-ID ledger and CSV</string>
+    <string name="ai_choice_own_title">My Google AI account</string>
+    <string name="ai_choice_own_badge">Your own key</string>
+    <string name="ai_choice_own_key">Connect your personal Google AI Studio API key (encrypted on this phone)</string>
+    <string name="ai_choice_own_cost">No monthly FinAI fee; limits or costs depend on your Google account</string>
+    <string name="ai_choice_trust_note">Your movements stay on this phone. If you choose AI Included, you can add your key in Settings as a backup; if you cancel the subscription, you return to manual mode.</string>
+    <string name="ai_choice_cta_service">Activate FinAI service</string>
+    <string name="ai_choice_cta_own">Set up my Google AI key</string>
+    <string name="ai_choice_cta_none">Choose an option to continue</string>
+    <string name="ai_choice_manual">Not now, start in manual · 0 €</string>
+    <string name="ai_choice_price_fallback">See plans</string>
 </resources>

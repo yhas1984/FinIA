@@ -75,6 +75,9 @@ class AIServiceConsentTest {
     @Test
     fun `queryData is blocked without consent and makes no request`() = runBlocking {
         val (ai, client) = service(consent = false)
+        // Clave BYOK configurada: sin ella queryData salía antes por notConfiguredResult()
+        // y el test nunca llegaba a comprobar el gate de consentimiento.
+        ai.configureGemini("test-key-byok", "")
         val result = ai.queryData("cuánto gasté")
         assertFalse(result.success)
         coVerify(exactly = 0) { client.generateContent(any()) }

@@ -4,10 +4,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -19,9 +25,14 @@ enum class AiJitTrigger {
     CHAT
 }
 
+private enum class JitChoice { FINAI, OWN_KEY }
+
 /**
  * S10.2 · Just-in-time sheet cuando el usuario pide IA sin clave ni plan activo.
- * Explica las dos vías (servicio FinAI o cuenta propia) y deja siempre la salida manual.
+ * Explica las tres vías (servicio FinAI, cuenta propia o manual) y deja siempre la salida manual.
+ *
+ * El CTA primario sigue a la tarjeta seleccionada: antes el único botón lleno era el manual y
+ * quien elegía FinAI acababa en la opción gratuita.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,6 +51,9 @@ fun AiJitSheet(
         AiJitTrigger.SCAN -> "La IA lee el ticket y te propone base, IVA y total. Tú revisas antes de guardar."
         AiJitTrigger.VOICE -> "Dicta un gasto o ingreso por voz y revísalo antes de guardar."
         AiJitTrigger.CHAT -> "Pregunta o registra por chat. Tú revisas antes de guardar."
+    }
+    var selected by rememberSaveable(isAiIncludedEnabled) {
+        mutableStateOf(if (isAiIncludedEnabled) JitChoice.FINAI else JitChoice.OWN_KEY)
     }
 
     ModalBottomSheet(
@@ -61,50 +75,31 @@ fun AiJitSheet(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = "Tienes ambas opciones: el servicio de FinAI o tu propia cuenta de Google AI. $contextLine",
+                text = "Elige el servicio de FinAI, tu propia cuenta de Google AI o el modo manual. $contextLine",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Opción A: IA Incluida primero, destacada cuando el flag está activo.
             if (isAiIncludedEnabled) {
-                val priceLine = aiMonthlyPrice?.let { "$it/mes · " }.orEmpty()
                 JitOptionCard(
-                    title = "Usar el servicio de FinAI · IA Incluida",
-                    badge = "Sin configurar clave",
-                    description = priceLine + "150 escaneos y 150 consultas/mes. Sin permanencia. Incluye todas las ventajas Pro: Drive, fotos, Sheets y CSV.",
+                    title = "Servicio FinAI (IA Incluida)",
+                    badge = "Suscripción",
+                    description = (aiMonthlyPrice?.let { "$it · " } ?: "Ver planes · ") +
+                        "150 escaneos y 150 consultas/mes. Sin configurar clave. Incluye todas las ventajas Pro: Drive, fotos, Sheets, libro con NIF y CSV.",
                     enabled = !isOffline,
-                    highlighted = true,
-                    onClick = {
-                        onDismiss()
-                        onActivateAiIncluded()
-                    }
+                    selected = selected == JitChoice.FINAI,
+                    onClick = { selected = JitChoice.FINAI }
                 )
             }
 
-            // Opción B: BYOK
             JitOptionCard(
-                title = "Usar mi propia cuenta de Google AI",
+                title = "Mi cuenta de Google AI",
                 badge = "Tu propia clave",
                 description = "Se guarda cifrada en este móvil. Sin cuota mensual de FinAI; en el EEE requiere facturación activa en Google.",
                 enabled = !isOffline,
-                onClick = {
-                    onDismiss()
-                    onUseOwnGeminiKey()
-                }
+                selected = selected == JitChoice.OWN_KEY,
+                onClick = { selected = JitChoice.OWN_KEY }
             )
-
-            // Opción C: Manual (siempre disponible y >= 48 dp)
-            Button(
-                onClick = {
-                    onDismiss()
-                    onContinueManual()
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text("Seguir en manual · 0 €")
-            }
 
             Text(
                 text = "Si usas tu clave, el documento se envía a Google con esa clave. FinAI no recibe tus facturas.",
@@ -119,12 +114,43 @@ fun AiJitSheet(
                 )
             }
 
+            val selectedAction: () -> Unit = {
+                onDismiss()
+                when (selected) {
+                    JitChoice.FINAI -> onActivateAiIncluded()
+                    JitChoice.OWN_KEY -> onUseOwnGeminiKey()
+                }
+            }
+            Button(
+                onClick = selectedAction,
+                enabled = !isOffline,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text(
+                    when (selected) {
+                        JitChoice.FINAI -> "Continuar con IA Incluida"
+                        JitChoice.OWN_KEY -> "Continuar con mi clave"
+                    }
+                )
+            }
+
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onContinueManual()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text("Seguir en manual · 0 €", color = MaterialTheme.colorScheme.primary)
+            }
+
             TextButton(
                 onClick = {
                     onDismiss()
                     onOpenPrivacyInfo()
                 },
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text("Saber cómo se usan mis datos")
             }
@@ -138,23 +164,28 @@ private fun JitOptionCard(
     badge: String,
     description: String,
     enabled: Boolean,
-    highlighted: Boolean = false,
+    selected: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick
+            ),
         shape = RoundedCornerShape(16.dp),
-        color = if (highlighted) {
+        color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         } else {
             MaterialTheme.colorScheme.surface
         },
         border = BorderStroke(
-            if (highlighted) 2.dp else 1.dp,
-            if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            if (selected) 2.dp else 1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
         )
     ) {
         Column(
@@ -163,7 +194,8 @@ private fun JitOptionCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
             ) {
                 Text(
                     text = title,

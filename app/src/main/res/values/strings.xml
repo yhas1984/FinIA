@@ -25,4 +25,22 @@
     <string name="floating_button_move_left">Mover al borde izquierdo</string>
     <string name="floating_button_move_right">Mover al borde derecho</string>
     <string name="floating_button_reset_position">Restablecer posición</string>
+    <string name="ai_choice_back">Atrás</string>
+    <string name="ai_choice_title">¿Cómo quieres usar la IA?</string>
+    <string name="ai_choice_subtitle">Puedes usar el servicio de FinAI, tu propia cuenta de Google AI o seguir gratis en manual.</string>
+    <string name="ai_choice_service_title">Servicio FinAI (IA Incluida)</string>
+    <string name="ai_choice_service_badge">Suscripción</string>
+    <string name="ai_choice_service_ready">Listo en segundos, sin claves ni cuentas de Google AI</string>
+    <string name="ai_choice_service_quota">150 escaneos y 150 consultas/mes · %1$s · Sin permanencia</string>
+    <string name="ai_choice_service_pro">Incluye todas las ventajas Pro: Drive automático, fotos en Drive, Sheets, libro con NIF y CSV</string>
+    <string name="ai_choice_own_title">Mi cuenta de Google AI</string>
+    <string name="ai_choice_own_badge">Tu propia clave</string>
+    <string name="ai_choice_own_key">Conecta tu clave API personal de Google AI Studio (cifrada en este móvil)</string>
+    <string name="ai_choice_own_cost">Sin cuota mensual de FinAI; los límites o costes dependen de tu cuenta de Google</string>
+    <string name="ai_choice_trust_note">Tus movimientos se quedan en este móvil. Si eliges IA Incluida, puedes añadir tu clave en Ajustes como respaldo; si cancelas la suscripción, vuelves al modo manual.</string>
+    <string name="ai_choice_cta_service">Activar servicio FinAI</string>
+    <string name="ai_choice_cta_own">Configurar mi clave de Google AI</string>
+    <string name="ai_choice_cta_none">Elige una opción para continuar</string>
+    <string name="ai_choice_manual">Ahora no, empezar en manual · 0 €</string>
+    <string name="ai_choice_price_fallback">Ver planes</string>
 </resources>

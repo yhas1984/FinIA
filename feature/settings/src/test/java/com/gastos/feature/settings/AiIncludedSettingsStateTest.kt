@@ -61,6 +61,19 @@ class AiIncludedSettingsStateTest {
     }
 
     @Test
+    fun `legacy managed session without subscription detail is active in settings`() {
+        val inherited = AccountSessionState(
+            sessionToken = "legacy-session",
+            subscription = null,
+            managedAiEnabled = true
+        )
+        assertEquals(
+            AiIncludedLinkStatus.ACTIVE,
+            aiIncludedLinkStatus(inherited, playSubscriptionActive = false)
+        )
+    }
+
+    @Test
     fun `needs relink or a play purchase without session is shown as pending`() {
         assertEquals(
             AiIncludedLinkStatus.PENDING_LINK,

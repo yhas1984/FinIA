@@ -68,7 +68,7 @@ class PremiumScreenStateTest {
         )
 
         assertFalse(state.showLink)
-        assertTrue(state.showPurchaseButtons)
+        assertFalse(state.showPurchaseButtons)
         assertFalse(state.monthlyEnabled)
         assertFalse(state.annualEnabled)
     }

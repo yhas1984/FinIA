@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
@@ -176,12 +177,31 @@ fun SettingsScreen(
                         session = accountState.session,
                         playSubscriptionActive = accountState.playSubscriptionActive
                     )
-                    Text(
-                        text = stringResource(R.string.settings_ai_managed_title),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_ai_managed_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_ai_recommended),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         colors = CardDefaults.cardColors(
                             containerColor = if (managedStatus == AiIncludedLinkStatus.ACTIVE)
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -226,7 +246,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            OutlinedButton(
+                            Button(
                                 onClick = onNavigateToPremium,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
@@ -255,6 +275,7 @@ fun SettingsScreen(
                 // Estado de la API key
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     colors = CardDefaults.cardColors(
                         containerColor = if (uiState.settings.geminiApiKey.isNotEmpty())
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -272,7 +293,7 @@ fun SettingsScreen(
                             when {
                                 uiState.isApiKeyValidating -> Icons.Default.CloudSync
                                 uiState.settings.geminiApiKey.isNotEmpty() -> Icons.Default.CheckCircle
-                                else -> Icons.Default.ErrorOutline
+                                else -> Icons.Outlined.Key
                             },
                             contentDescription = null,
                             tint = if (uiState.settings.geminiApiKey.isNotEmpty())
@@ -1348,7 +1369,8 @@ internal fun aiIncludedLinkStatus(
     session: com.gastos.domain.account.AccountSessionState,
     playSubscriptionActive: Boolean
 ): AiIncludedLinkStatus = when {
-    session.hasActiveSubscription && !session.needsRelink -> AiIncludedLinkStatus.ACTIVE
+    // Misma fuente que PremiumScreen: una sesión heredada con managedAiEnabled ya está activa.
+    aiSubscriptionLinked(session) -> AiIncludedLinkStatus.ACTIVE
     session.needsRelink || playSubscriptionActive -> AiIncludedLinkStatus.PENDING_LINK
     else -> AiIncludedLinkStatus.INACTIVE
 }

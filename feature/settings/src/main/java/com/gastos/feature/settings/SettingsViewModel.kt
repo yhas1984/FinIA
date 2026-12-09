@@ -36,6 +36,7 @@ data class SettingsUiState(
     val hasLifetimePro: Boolean = false,
     val productDetails: ProductDetails? = null,
     val isBillingConnecting: Boolean = false,
+    val isPriceLoading: Boolean = true,
     val purchaseError: String? = null,
     val hasPendingPurchase: Boolean = false,
     val billingNotice: String? = null,
@@ -190,6 +191,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             billingManager.isConnecting.collect { connecting ->
                 _uiState.update { it.copy(isBillingConnecting = connecting) }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.isPriceLoading.collect { loading ->
+                _uiState.update { it.copy(isPriceLoading = loading) }
             }
         }
         viewModelScope.launch {

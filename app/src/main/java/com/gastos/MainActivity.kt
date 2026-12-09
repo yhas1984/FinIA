@@ -800,6 +800,17 @@ fun FinAIApp(
                             HomeAiEntryAction.OPEN_CHAT ->
                                 navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
                             HomeAiEntryAction.SHOW_JIT ->
+                                jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
+                        }
+                    },
+                    onScanTicket = {
+                        when (HomeAiAccess.entryAction(
+                            byokKey = settingsState.settings.geminiApiKey,
+                            hasManagedSubscription = hasManagedAiSubscription
+                        )) {
+                            HomeAiEntryAction.OPEN_CHAT ->
+                                navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+                            HomeAiEntryAction.SHOW_JIT ->
                                 jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
                         }
                     },
@@ -894,6 +905,9 @@ fun FinAIApp(
                     onManualEntry = { income -> navController.navigate(if (income) "edit_income/0" else "edit_invoice/0") },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                     isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
+                    aiMonthlyPrice = settingsState.aiPlanOffers
+                        .firstOrNull { it.basePlanId == com.gastos.feature.settings.BillingCatalog.AI_BASE_PLAN_MONTHLY }
+                        ?.priceSummary,
                     onNavigateToAiIncluded = {
                         navController.navigate("premium?focus=ai") { launchSingleTop = true }
                     },
@@ -1331,14 +1345,15 @@ private fun ReformBottomBar(
     onAdd: () -> Unit
 ) {
     val fontScale = LocalDensity.current.fontScale
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val alwaysShowLabel = fontScale <= 1.3f
-    val compactLabels = fontScale > 1.15f
+    val compactLabels = fontScale > 1.0f || screenWidthDp < 430
     NavigationBar {
         NavigationBarItem(
             selected = currentRoute == Screen.Dashboard.route,
             onClick = { onNavigate(Screen.Dashboard.route) },
             icon = { Icon(Icons.Filled.Dashboard, contentDescription = stringResource(R.string.dashboard_title)) },
-            label = { Text(stringResource(R.string.dashboard_title), maxLines = 1, softWrap = false) },
+            label = { Text(stringResource(R.string.dashboard_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )
@@ -1354,6 +1369,7 @@ private fun ReformBottomBar(
             label = {
                 Text(
                     stringResource(if (compactLabels) R.string.movements_title_short else R.string.movements_title),
+                    style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -1397,7 +1413,7 @@ private fun ReformBottomBar(
                     compactLabels -> R.string.statistics_title_short
                     else -> R.string.statistics_title
                 }
-                Text(stringResource(labelRes), maxLines = 1, softWrap = false)
+                Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
@@ -1406,7 +1422,7 @@ private fun ReformBottomBar(
             selected = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_PAGE,
             onClick = { onNavigate(Routes.SETTINGS) },
             icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title)) },
-            label = { Text(stringResource(R.string.settings_title), maxLines = 1, softWrap = false) },
+            label = { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )
