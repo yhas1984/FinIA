@@ -7,7 +7,7 @@ FinAI es una app de finanzas personales para Android. El asistente de IA (Gemini
 
 ## Hechos clave
 - Plataforma: Android. Se descarga gratis en Google Play (paquete com.gastos.ingresos).
-- Precio: la app es gratuita. FinAI Premium (`finai_premium`) es un pago único de 5,99 € (no una suscripción) y añade más turnos de memoria del asistente, la sincronización con Google Sheets, las fotos de facturas en Drive, el backup automático cifrado y la exportación del resumen de IVA. La Suscripción IA (`finai_ai_150`) es opcional y aparte: 150 escaneos y 150 consultas al mes, desde 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año; se renueva automáticamente y se cancela en Google Play.
+- Precio: la app es gratuita. Las funciones Pro (10 turnos de memoria en el chat frente a 3 en el plan gratuito, sincronización con Google Sheets, fotos y PDFs de facturas en el Drive del propio usuario, backup cifrado automático de hasta 5 versiones, exportación CSV del resumen de IVA y libro de facturas con NIF) se desbloquean de dos formas. FinAI Premium (`finai_premium`) es un pago único de 5,99 € de por vida, no se renueva y no incluye cuota de IA. La Suscripción IA (`finai_ai_150`) es opcional e incluye todas las funciones Pro mientras está activa, además de 150 escaneos y 150 consultas al mes, desde 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año; se renueva automáticamente y se cancela en Google Play. Al cancelarla, la cuota y las funciones Pro incluidas terminan al acabar el periodo pagado, salvo que también se tenga `finai_premium`.
 - Idiomas: español e inglés.
 - Registro de gastos: por voz, por texto o con foto del ticket (OCR con base, IVA, IRPF y NIF).
 - Exportación: sincronización opcional con Google Sheets (hojas de Facturas Recibidas, Ingresos, Productos y Resumen multimoneda).
@@ -16,9 +16,9 @@ FinAI es una app de finanzas personales para Android. El asistente de IA (Gemini
 - Permisos de Google: solo si el usuario activa la sincronización; se puede revocar en cualquier momento desde su cuenta.
 
 ## Preguntas frecuentes
-- ¿Es gratis? Sí. FinAI Premium es un pago único de 5,99 € y añade memoria ampliada del asistente, Google Sheets, fotos en Drive, backup automático cifrado y la exportación del resumen de IVA. La Suscripción IA es opcional y aparte.
+- ¿Es gratis? Sí. Las funciones Pro se desbloquean con FinAI Premium, un pago único de 5,99 € de por vida, o con la Suscripción IA opcional, que las incluye mientras está activa.
 - ¿Necesito una cuenta? No para el uso básico. La cuenta FinAI es opcional y solo se pide para comprar o restaurar Premium o la Suscripción IA. La cuenta de Google solo se usa para sincronizar con Sheets o Drive; es opcional y revocable.
-- ¿Hay una suscripción? FinAI Premium es un pago único y no se renueva. La Suscripción IA (`finai_ai_150`) es opcional: 150 escaneos y 150 consultas al mes, desde 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año, con renovación automática y cancelación en Google Play → Suscripciones.
+- ¿Hay una suscripción? FinAI Premium es un pago único y no se renueva. La Suscripción IA (`finai_ai_150`) es opcional y equivale a Premium mientras está activa: 150 escaneos y 150 consultas al mes más todas las funciones Pro, desde 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año, con renovación automática y cancelación en Google Play → Suscripciones.
 - ¿Dónde están mis datos? En el dispositivo; las copias a Drive son opcionales y cifradas.
 - ¿Cómo registro un gasto? Hablando, escribiendo o con foto del ticket.
 - ¿Qué necesita la IA? Una API key de Gemini propia, guardada cifrada en el dispositivo, o la Suscripción IA incluida.
