@@ -916,6 +916,23 @@ describe("managed AI proxy", () => {
     expect(mock.calls.some((call) => call.url.includes("/gemini-upload/session/1"))).toBe(true);
   });
 
+  it("sends the full query rules with today's date when modo is query", async () => {
+    const response = await chat(uuid(), {
+      modo: "query",
+      mensajes: [{ rol: "user", texto: "¿Cuánto gasté en noviembre?" }],
+    });
+    expect(response.status).toBe(200);
+    const body = mock.geminiCalls[0].body as {
+      systemInstruction?: { parts?: Array<{ text?: string }> };
+      generationConfig?: { responseMimeType?: string };
+    };
+    const system = body.systemInstruction?.parts?.[0]?.text ?? "";
+    expect(system).toContain("Hoy es ");
+    expect(system).toContain("NUNCA devuelvas el nombre del mes");
+    expect(system).toContain("subcategoria");
+    expect(body.generationConfig?.responseMimeType).toBe("application/json");
+  });
+
   it("runs chat and consumes one query", async () => {
     const response = await chat(uuid(), {
       modo: "chat",
