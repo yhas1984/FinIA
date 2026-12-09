@@ -120,12 +120,17 @@ class BillingManager internal constructor(
     )
 
     val isDebugBuild: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    /**
+     * Se lee de ambos almacenes: el cifrado puede no estar disponible (Keystore caído)
+     * y el wipe local borra el heredado, así que el sello debe sobrevivir en el otro.
+     */
+    @Volatile private var accountDeleted: Boolean =
+        prefs.getBoolean(KEY_ACCOUNT_DELETED, false) ||
+            legacyPreferences().getBoolean(KEY_ACCOUNT_DELETED, false)
     private val legacyPremium = prefs.getBoolean(KEY_IS_PREMIUM, false)
     private var playEntitled: Boolean = prefs.getBoolean(KEY_PLAY_PREMIUM, legacyPremium) &&
         (!entitlementClient.isRequired || entitlementClient.isEnabled) && cachedAccessValid()
     private var debugOverride: Boolean = prefs.getBoolean(KEY_DEBUG_PREMIUM, if (isDebugBuild) legacyPremium else false)
-    /** Sellado hasta un inicio de sesión o una compra nueva; se persiste para sobrevivir al proceso. */
-    @Volatile private var accountDeleted: Boolean = prefs.getBoolean(KEY_ACCOUNT_DELETED, false)
     private var isStartingConnection: Boolean = false
     private var lastAutomaticRefreshAt: Long = 0L
     private val _isPremium = MutableStateFlow(resolvePremium(isDebugBuild, playEntitled, debugOverride))
@@ -164,6 +169,15 @@ class BillingManager internal constructor(
             prefs.getString(KEY_ACK_TOKEN, null)?.let {
                 acknowledgeScheduler.schedule(prefs.getLong(KEY_ACK_NEXT_AT, 0L) - System.currentTimeMillis())
             }
+        } else {
+            // Aunque queden claves antiguas, una cuenta sellada no expone Premium ni IA.
+            playEntitled = false
+            debugOverride = false
+            _isPremium.value = false
+            _isAiSubscriptionActive.value = false
+            _hasPendingPurchase.value = false
+            _aiSubscriptionPurchase.value = null
+            _premiumPurchaseToken.value = null
         }
     }
 
@@ -310,7 +324,6 @@ class BillingManager internal constructor(
             }
 
     fun launchSubscriptionFlow(activity: Activity, basePlanId: String) {
-        rearmAfterAccountDeletion()
         val client = billingClient
         if (client == null || !client.isReady) {
             _purchaseError.value = "Play Billing no está listo. Inténtalo de nuevo."
@@ -345,7 +358,6 @@ class BillingManager internal constructor(
     private fun queryAiProductDetails(): ProductDetails? = _aiProductDetails.value
 
     fun launchBillingFlow(activity: Activity) {
-        rearmAfterAccountDeletion()
         val client = billingClient
         val details = _productDetails.value
         if (_hasPendingPurchase.value) {
@@ -375,7 +387,14 @@ class BillingManager internal constructor(
     }
 
     override fun onPurchasesUpdated(billingResult: BillingResult, purchases: MutableList<Purchase>?) {
-        if (accountDeleted) return
+        if (accountDeleted) {
+            // Solo una compra confirmada por Play puede levantar el sello; abrir el
+            // flujo de compra no es prueba de nada.
+            val confirmed = billingResult.responseCode == BillingClient.BillingResponseCode.OK &&
+                purchases?.any { it.purchaseState == Purchase.PurchaseState.PURCHASED } == true
+            if (!confirmed || !rearmAfterAccountDeletion()) return
+            startConnection()
+        }
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
                 if (purchases.isNullOrEmpty()) {
@@ -885,16 +904,28 @@ class BillingManager internal constructor(
     /**
      * Sellado local tras borrar la cuenta. [KEY_ACCOUNT_DELETED] es un booleano sin
      * datos personales que sobrevive al proceso: un reinicio no vuelve a consultar
-     * Play ni repuebla tokens. Se limpia en [onAccountSignedIn] o al iniciar una compra.
+     * Play ni repuebla tokens. Se limpia en [onAccountSignedIn] o con una compra
+     * confirmada, nunca al abrir el flujo de pago.
      */
     fun clearForAccountDeletion(): Boolean {
         accountDeleted = true
         invalidateVerification()
         entitlementScope.cancel()
         val legacy = legacyPreferences()
-        val cleared = clearBillingState(prefs, legacy)
-        val marker = legacy.putAll(mapOf(KEY_ACCOUNT_DELETED to true)) &&
-            prefs.putAll(mapOf(KEY_ACCOUNT_DELETED to true))
+        val marker = mapOf(KEY_ACCOUNT_DELETED to true)
+        var cleared = false
+        var legacyMarked = false
+        var prefsMarked = false
+        try {
+            cleared = clearBillingState(prefs, legacy)
+        } catch (_: Exception) {
+            cleared = false
+        } finally {
+            // El sello se escribe aunque el borrado falle: sin él, un reinicio podría
+            // volver a consultar Play y repoblar ack_token/signed_grant.
+            legacyMarked = runCatching { legacy.putAll(marker) }.getOrDefault(false)
+            prefsMarked = runCatching { prefs.putAll(marker) }.getOrDefault(false)
+        }
         val inMemory = prefs is InMemoryBillingPreferences
         val secureFileDeleted = if (inMemory) deleteEncryptedBillingPreferences(context) else true
         // Detiene consultas posteriores que podrían repoblar ack_token/signed_grant.
@@ -904,6 +935,8 @@ class BillingManager internal constructor(
         }.getOrDefault(false)
         billingClient = null
         isStartingConnection = false
+        _isConnecting.value = false
+        _purchaseError.value = null
         playEntitled = false
         debugOverride = false
         _isPremium.value = false
@@ -912,10 +945,10 @@ class BillingManager internal constructor(
         _premiumPurchaseToken.value = null
         _hasPendingPurchase.value = false
         _billingNotice.value = null
-        return cleared && secureFileDeleted && connectionEnded && marker
+        return cleared && secureFileDeleted && connectionEnded && legacyMarked && prefsMarked
     }
 
-    /** Rearma Billing tras un inicio de sesión nuevo o una compra explícita. */
+    /** Rearma Billing solo tras un inicio de sesión explícito o una compra confirmada. */
     fun onAccountSignedIn() {
         if (!rearmAfterAccountDeletion()) return
         startConnection()
@@ -924,13 +957,30 @@ class BillingManager internal constructor(
 
     private fun rearmAfterAccountDeletion(): Boolean {
         if (!accountDeleted) return false
+        val encryptedMarkerCleared = runCatching {
+            prefs.removeAll(setOf(KEY_ACCOUNT_DELETED))
+        }.getOrDefault(false)
+        val legacyMarkerCleared = runCatching {
+            legacyPreferences().removeAll(setOf(KEY_ACCOUNT_DELETED))
+        }.getOrDefault(false)
+        // Si el Keystore cayó y el estado vive en memoria, el archivo cifrado puede
+        // conservar el sello anterior; se borra antes de reabrir.
+        val secureFileDeleted = if (prefs is InMemoryBillingPreferences) {
+            deleteEncryptedBillingPreferences(context)
+        } else {
+            true
+        }
+        if (!encryptedMarkerCleared || !legacyMarkerCleared || !secureFileDeleted) {
+            accountDeleted = true
+            // Si falló el borrado de algún marcador, se reescribe para que el próximo
+            // arranque siga sellado aunque uno de los dos almacenes se haya limpiado.
+            runCatching { prefs.putAll(mapOf(KEY_ACCOUNT_DELETED to true)) }
+            runCatching { legacyPreferences().putAll(mapOf(KEY_ACCOUNT_DELETED to true)) }
+            SafeLog.w(TAG, "No se pudo quitar la marca de cuenta eliminada; Billing sigue sellado")
+            return false
+        }
         accountDeleted = false
         invalidateVerification()
-        val encryptedMarkerCleared = prefs.removeAll(setOf(KEY_ACCOUNT_DELETED))
-        val legacyMarkerCleared = legacyPreferences().removeAll(setOf(KEY_ACCOUNT_DELETED))
-        if (!encryptedMarkerCleared || !legacyMarkerCleared) {
-            SafeLog.w(TAG, "No se pudo limpiar la marca de cuenta eliminada; se reintentará al reiniciar")
-        }
         entitlementScope.cancel()
         entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         startEntitlementWatch()

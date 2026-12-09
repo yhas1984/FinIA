@@ -1,6 +1,8 @@
 package com.gastos.feature.settings
 
 import com.gastos.domain.account.AccountSessionState
+import com.gastos.domain.account.AccountAuthState
+import com.gastos.domain.account.AccountUser
 import com.gastos.domain.account.SubscriptionPurchase
 import com.gastos.feature.ai.AIService
 import com.gastos.repository.AccountAuthRepository
@@ -15,11 +17,61 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.Runs
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Test
 
 class AccountCoordinatorTest {
+
+    @Test
+    fun `a restored signed in session does not rearm a sealed billing`() = runBlocking {
+        val reached = CompletableDeferred<Unit>()
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        every { auth.state } returns MutableStateFlow<AccountAuthState>(
+            AccountAuthState.SignedIn(AccountUser("uid-1", "user@example.com", null, emptyList()))
+        )
+        coEvery { auth.currentIdToken(any()) } coAnswers {
+            reached.complete(Unit)
+            null
+        }
+        val settings = mockk<SettingsRepository>(relaxed = true)
+        every { settings.settings } returns flowOf(AppSettings())
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(AccountSessionState())
+        coEvery { subscriptions.signOutLocal() } just Runs
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(null)
+        every { purchases.premiumPurchaseToken } returns MutableStateFlow(null)
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+        coEvery { billing.refreshAndAwaitSubscriptionQuery(any()) } returns
+            BillingManager.AiSubscriptionQuery(purchase = null, completed = true)
+        val ai = mockk<AIService>(relaxed = true)
+        every { ai.setManagedAiEnabled(any()) } just Runs
+
+        val coordinator = AccountCoordinator(
+            auth = auth,
+            settingsRepository = settings,
+            subscriptionRepository = subscriptions,
+            purchases = purchases,
+            api = mockk<FinAiApiClient>(relaxed = true),
+            aiService = ai,
+            billingManager = billing
+        )
+        try {
+            coordinator.ensureStarted()
+            withTimeout(2_000) { reached.await() }
+            verify(exactly = 0) { billing.onAccountSignedIn() }
+        } finally {
+            val scopeField = AccountCoordinator::class.java.getDeclaredField("scope").apply { isAccessible = true }
+            (scopeField.get(coordinator) as CoroutineScope).cancel()
+        }
+    }
 
     private fun coordinator(
         subscriptions: AccountSubscriptionRepository,

@@ -6,11 +6,22 @@ import android.content.pm.ApplicationInfo
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.Purchase
+import com.gastos.repository.AccountAuthRepository
+import com.gastos.repository.AccountSubscriptionRepository
+import com.gastos.repository.ApiResult
+import com.gastos.repository.FinAiApiClient
+import com.gastos.repository.GoogleSessionSignOut
+import com.gastos.repository.LocalDataCleaner
+import com.gastos.storage.UserLocalDataRegistry
+import com.gastos.storage.UserStorageCleaner
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.Runs
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,21 +40,49 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BillingDeletionDurabilityTest {
     private val dispatcher = StandardTestDispatcher()
-    private val values = mutableMapOf<String, Any>()
+    private val encryptedValues = mutableMapOf<String, Any>()
+    private val legacyValues = mutableMapOf<String, Any>()
     private val managers = mutableListOf<BillingManager>()
     private var writes = 0
     private lateinit var context: Context
-    private lateinit var prefs: SharedPreferences
+    private lateinit var encryptedPrefs: SharedPreferences
+    private lateinit var legacyPrefs: SharedPreferences
     private lateinit var client: BillingEntitlementClient
     private val ok = mockk<BillingResult> { every { responseCode } returns BillingClient.BillingResponseCode.OK }
 
     @Before
     fun setup() {
         Dispatchers.setMain(dispatcher)
+        encryptedPrefs = newSharedPreferences(encryptedValues)
+        legacyPrefs = newSharedPreferences(legacyValues)
+        context = mockk {
+            every { getSharedPreferences(LEGACY_BILLING_PREFS, any()) } returns legacyPrefs
+            every { getSharedPreferences(any(), any()) } returns legacyPrefs
+            every { applicationInfo } returns ApplicationInfo().apply { flags = 0 }
+            every { dataDir } returns File(System.getProperty("java.io.tmpdir"), "finai-billing-test-${System.nanoTime()}")
+            every { getString(any()) } returns "Verification unavailable"
+        }
+        mockkStatic(BillingClient::class)
+        val builder = mockk<BillingClient.Builder>(relaxed = true)
+        val billing = mockk<BillingClient>(relaxed = true)
+        every { BillingClient.newBuilder(context) } returns builder
+        every { builder.setListener(any()) } returns builder
+        every { builder.enablePendingPurchases(any()) } returns builder
+        every { builder.enableAutoServiceReconnection() } returns builder
+        every { builder.build() } returns billing
+        client = mockk {
+            every { isEnabled } returns true
+            every { isRequired } returns true
+            every { validateStoredGrant(any(), any(), any()) } returns (System.currentTimeMillis() + 86_400_000)
+        }
+    }
+
+    private fun newSharedPreferences(values: MutableMap<String, Any>): SharedPreferences {
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)
         every { editor.putBoolean(any(), any()) } answers {
             writes++
@@ -76,7 +115,7 @@ class BillingDeletionDurabilityTest {
             editor
         }
         every { editor.commit() } returns true
-        prefs = mockk {
+        return mockk {
             every { getBoolean(any(), any()) } answers { values[firstArg()] as? Boolean ?: secondArg() }
             every { getLong(any(), any()) } answers { values[firstArg()] as? Long ?: secondArg() }
             every { getInt(any(), any()) } answers { values[firstArg()] as? Int ?: secondArg() }
@@ -84,52 +123,37 @@ class BillingDeletionDurabilityTest {
             every { contains(any()) } answers { values.containsKey(firstArg()) }
             every { edit() } returns editor
         }
-        context = mockk {
-            every { getSharedPreferences(any(), any()) } returns prefs
-            every { applicationInfo } returns ApplicationInfo().apply { flags = 0 }
-            every { getString(any()) } returns "Verification unavailable"
-        }
-        mockkStatic(BillingClient::class)
-        val builder = mockk<BillingClient.Builder>(relaxed = true)
-        val billing = mockk<BillingClient>(relaxed = true)
-        every { BillingClient.newBuilder(context) } returns builder
-        every { builder.setListener(any()) } returns builder
-        every { builder.enablePendingPurchases(any()) } returns builder
-        every { builder.enableAutoServiceReconnection() } returns builder
-        every { builder.build() } returns billing
-        client = mockk {
-            every { isEnabled } returns true
-            every { isRequired } returns true
-            every { validateStoredGrant(any(), any(), any()) } returns (System.currentTimeMillis() + 86_400_000)
-        }
     }
 
     @After
     fun cleanup() {
+        cancelManagers()
+        unmockkStatic(BillingClient::class)
+        Dispatchers.resetMain()
+    }
+
+    private fun cancelManagers() {
         managers.forEach { manager ->
             val field = BillingManager::class.java.getDeclaredField("entitlementScope").apply { isAccessible = true }
             (field.get(manager) as CoroutineScope).cancel()
         }
-        unmockkStatic(BillingClient::class)
-        Dispatchers.resetMain()
     }
 
     private fun billingTest(block: suspend TestScope.() -> Unit) = runTest(dispatcher) {
         try {
             block()
         } finally {
-            managers.forEach { manager ->
-                val field = BillingManager::class.java.getDeclaredField("entitlementScope").apply { isAccessible = true }
-                (field.get(manager) as CoroutineScope).cancel()
-            }
+            cancelManagers()
         }
     }
 
-    private fun manager() = BillingManager(
+    private fun manager(
+        preferences: BillingPreferences = SharedPreferencesBillingPreferences(encryptedPrefs)
+    ) = BillingManager(
         context,
         mockk(relaxed = true),
         client,
-        SharedPreferencesBillingPreferences(prefs)
+        preferences
     ).also { managers += it }
 
     private fun purchase(token: String) = mockk<Purchase> {
@@ -141,30 +165,32 @@ class BillingDeletionDurabilityTest {
 
     @Test
     fun `after clear resume refresh and late callbacks do not write or repopulate`() = billingTest {
-        values["play_premium"] = true
-        values["signed_grant"] = "signed"
-        values["grant_subject"] = "subject"
-        values["ack_token"] = "ack"
-        values["ai_ack_token"] = "ai-ack"
-        values["last_sync_at"] = 1L
+        encryptedValues["play_premium"] = true
+        encryptedValues["signed_grant"] = "signed"
+        encryptedValues["grant_subject"] = "subject"
+        encryptedValues["ack_token"] = "ack"
+        encryptedValues["ai_ack_token"] = "ai-ack"
+        encryptedValues["last_sync_at"] = 1L
         val manager = manager()
 
         assertTrue(manager.clearForAccountDeletion())
-        assertEquals(true, values["account_deleted"])
-        assertFalse(values.containsKey("ack_token"))
-        assertFalse(values.containsKey("signed_grant"))
+        assertEquals(true, encryptedValues["account_deleted"])
+        assertEquals(true, legacyValues["account_deleted"])
+        assertFalse(encryptedValues.containsKey("ack_token"))
+        assertFalse(encryptedValues.containsKey("signed_grant"))
         writes = 0
 
         manager.onAppResumed()
         manager.refreshNow(force = true)
         manager.onBillingSetupFinished(ok)
-        manager.onPurchasesUpdated(ok, mutableListOf(purchase("late")))
+        manager.onPurchasesUpdated(ok, mutableListOf())
         runCurrent()
 
         assertEquals(0, writes)
-        assertFalse(values.containsKey("ack_token"))
-        assertFalse(values.containsKey("signed_grant"))
-        assertFalse(values.containsKey("last_sync_at"))
+        assertFalse(encryptedValues.containsKey("ack_token"))
+        assertFalse(encryptedValues.containsKey("signed_grant"))
+        assertFalse(encryptedValues.containsKey("last_sync_at"))
+        assertFalse(legacyValues.containsKey("ack_token"))
         assertFalse(manager.isPremium.value)
     }
 
@@ -187,23 +213,134 @@ class BillingDeletionDurabilityTest {
         )
         runCurrent()
 
-        assertNull(values["signed_grant"])
-        assertNull(values["grant_subject"])
+        assertNull(encryptedValues["signed_grant"])
+        assertNull(legacyValues["signed_grant"])
+        assertNull(encryptedValues["grant_subject"])
         assertFalse(manager.isPremium.value)
     }
 
     @Test
-    fun `a new sign in removes the deletion seal`() = billingTest {
-        values["account_deleted"] = true
+    fun `a sealed restart reads the legacy marker and hides old entitlements`() = billingTest {
+        // El sello puede quedar solo en el almacén heredado tras el wipe local.
+        legacyValues["account_deleted"] = true
+        legacyValues["play_premium"] = true
+        legacyValues["ai_subscription_active"] = true
         val manager = manager()
 
         // Un arranque con la cuenta sellada no intenta conectar con Play.
         assertFalse(manager.isConnecting.value)
+        assertFalse(manager.isPremium.value)
+        assertFalse(manager.isAiSubscriptionActive.value)
 
         manager.onAccountSignedIn()
         runCurrent()
 
-        assertFalse(values.containsKey("account_deleted"))
-        assertFalse(manager.isPremium.value)
+        assertFalse(encryptedValues.containsKey("account_deleted"))
+        assertFalse(legacyValues.containsKey("account_deleted"))
     }
+
+    @Test
+    fun `a throwing clear still writes the seal and reports partial cleanup`() = billingTest {
+        val throwing = object : BillingPreferences by InMemoryBillingPreferences(
+            mapOf("ack_token" to "ack", "signed_grant" to "signed")
+        ) {
+            override fun clear(): Boolean = throw IllegalStateException("disco lleno")
+        }
+        val manager = manager(throwing)
+
+        assertFalse(manager.clearForAccountDeletion())
+        assertEquals(true, throwing.snapshot()["account_deleted"])
+        assertEquals(true, legacyValues["account_deleted"])
+        assertFalse(manager.isConnecting.value)
+        assertNull(manager.purchaseError.value)
+    }
+
+    @Test
+    fun `a failed rearm keeps the seal and never connects`() = billingTest {
+        val sealed = object : BillingPreferences by InMemoryBillingPreferences(
+            mapOf("account_deleted" to true)
+        ) {
+            override fun removeAll(keys: Set<String>): Boolean =
+                throw IllegalStateException("prefs bloqueadas")
+        }
+        val manager = manager(sealed)
+
+        manager.onAccountSignedIn()
+        runCurrent()
+
+        assertEquals(true, sealed.snapshot()["account_deleted"])
+        assertEquals(true, legacyValues["account_deleted"])
+        assertFalse(manager.isConnecting.value)
+        assertFalse(manager.isPremium.value)
+        verify(exactly = 0) { BillingClient.newBuilder(context) }
+    }
+
+    @Test
+    fun `a confirmed purchase reopens billing without a new sign in`() = billingTest {
+        legacyValues["account_deleted"] = true
+        coEvery { client.verifyPurchase(any(), any()) } returns EntitlementVerification.Valid(
+            token = "signed",
+            expiresAt = System.currentTimeMillis() + 86_400_000,
+            purchaseHash = "subject"
+        )
+        val manager = manager()
+
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("new")))
+        runCurrent()
+
+        assertFalse(legacyValues.containsKey("account_deleted"))
+        assertTrue(manager.isPremium.value)
+    }
+
+    @Test
+    fun `account deletion wipes legacy prefs before writing the durable seal`() = billingTest {
+        val first = manager(InMemoryBillingPreferences(mapOf("ack_token" to "ack", "signed_grant" to "signed")))
+        val storage = UserStorageCleaner(
+            directories = emptyList(),
+            sharedPreferencesNames = listOf(UserLocalDataRegistry.BILLING_PREFERENCES),
+            clearSharedPreferences = { name ->
+                if (name == UserLocalDataRegistry.BILLING_PREFERENCES) {
+                    legacyPrefs.edit().clear().commit()
+                } else {
+                    true
+                }
+            }
+        )
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "id-token"
+        coEvery { auth.signOut() } just Runs
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.deleteAccount(any()) } returns ApiResult.Success(Unit)
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        coEvery { subscriptions.signOutLocal() } just Runs
+        val coordinator = AccountDeletionCoordinator(
+            auth = auth,
+            api = api,
+            subscriptionRepository = subscriptions,
+            localDataCleaner = object : LocalDataCleaner {
+                override suspend fun clearLocalData() = storage.clear()
+            },
+            googleSessionSignOut = mockk<GoogleSessionSignOut>(relaxed = true),
+            localStateCleaner = object : AccountLocalStateCleaner {
+                override suspend fun clearWalletCapture(): Boolean = true
+                override suspend fun clearBillingState(): Boolean = first.clearForAccountDeletion()
+            }
+        )
+
+        assertEquals(DeleteAccountResult.Deleted(), coordinator.delete(deleteLocalData = true))
+        assertEquals(true, legacyValues["account_deleted"])
+        assertFalse(legacyValues.containsKey("ack_token"))
+
+        // Reinicio con el Keystore todavía caído: solo queda el marcador heredado.
+        val restarted = manager(InMemoryBillingPreferences())
+        assertTrue(restarted.sealedForTest())
+        assertFalse(restarted.isConnecting.value)
+        assertFalse(restarted.isPremium.value)
+        verify(exactly = 1) { BillingClient.newBuilder(context) }
+    }
+
+    private fun BillingManager.sealedForTest(): Boolean =
+        BillingManager::class.java.getDeclaredField("accountDeleted")
+            .apply { isAccessible = true }
+            .getBoolean(this)
 }

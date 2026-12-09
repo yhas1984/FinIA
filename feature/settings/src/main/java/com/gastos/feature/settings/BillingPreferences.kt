@@ -161,8 +161,8 @@ internal fun migrateLegacyBillingPreferences(
 
 /** Borra el almacén cifrado y el archivo heredado en claro; intenta ambos aunque uno falle. */
 internal fun clearBillingState(prefs: BillingPreferences, legacy: BillingPreferences): Boolean {
-    val encryptedCleared = prefs.clear()
-    val legacyCleared = legacy.clear()
+    val encryptedCleared = runCatching { prefs.clear() }.getOrDefault(false)
+    val legacyCleared = runCatching { legacy.clear() }.getOrDefault(false)
     return encryptedCleared && legacyCleared
 }
 

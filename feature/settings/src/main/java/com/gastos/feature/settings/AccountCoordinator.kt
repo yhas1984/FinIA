@@ -53,7 +53,6 @@ class AccountCoordinator @Inject constructor(
             auth.state.collectLatest { state ->
                 when (state) {
                     is AccountAuthState.SignedIn -> {
-                        billingManager.onAccountSignedIn()
                         syncProfile()
                         verifyPendingPurchases()
                     }

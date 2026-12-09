@@ -246,6 +246,35 @@ class AccountDeletionCoordinatorTest {
     }
 
     @Test
+    fun `local wipe runs before the billing seal and does not abort it on failure`() = runBlocking {
+        val order = mutableListOf<String>()
+        val coordinator = AccountDeletionCoordinator(
+            FakeAuth(),
+            FakeApi(ApiResult.Success(Unit)),
+            FakeSubscriptions(),
+            object : LocalDataCleaner {
+                override suspend fun clearLocalData() {
+                    order += "local"
+                    throw IllegalStateException("Room bloqueada")
+                }
+            },
+            FakeGoogleSignOut(),
+            object : AccountLocalStateCleaner {
+                override suspend fun clearWalletCapture(): Boolean = true
+                override suspend fun clearBillingState(): Boolean {
+                    order += "billing"
+                    return true
+                }
+            }
+        )
+
+        val result = coordinator.delete(deleteLocalData = true)
+
+        assertEquals(DeleteAccountResult.Deleted(localCleanupFailed = true), result)
+        assertEquals(listOf("local", "billing"), order)
+    }
+
+    @Test
     fun `a failed wallet clear marks partial cleanup and keeps the total message away`() = runBlocking {
         val coordinator = AccountDeletionCoordinator(
             FakeAuth(),

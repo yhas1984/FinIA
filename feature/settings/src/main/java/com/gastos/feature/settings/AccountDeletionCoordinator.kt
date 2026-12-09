@@ -46,12 +46,17 @@ class AccountDeletionCoordinator @Inject constructor(
                     .onSuccess { if (!it) cleanupFailed = true }
                     .onFailure { cleanupFailed = true }
                 if (deleteLocalData) {
+                    // El barrido local borra `finai_billing` (registro de prefs). El sello de
+                    // Billing se escribe después para que el wipe no se lo lleve por delante.
+                    // Si el barrido falla, se intenta el sello igualmente y se marca parcial.
+                    runCatching { localDataCleaner.clearLocalData() }
+                        .onFailure { cleanupFailed = true }
                     runCatching { localStateCleaner.clearBillingState() }
                         .onSuccess { if (!it) cleanupFailed = true }
                         .onFailure { cleanupFailed = true }
-                    runCatching { localDataCleaner.clearLocalData() }
-                        .onFailure { cleanupFailed = true }
                 }
+                // Decisión de producto: sin la casilla de datos locales NO se sella Billing;
+                // la cuenta se borra, pero el usuario conserva su estado de compra en el móvil.
                 DeleteAccountResult.Deleted(cleanupFailed)
             }
             is ApiResult.Failure -> when {
