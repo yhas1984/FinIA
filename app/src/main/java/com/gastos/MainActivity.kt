@@ -815,6 +815,11 @@ fun FinAIApp(
                         }
                     },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
+                    onNavigateToAccount = {
+                        navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.ACCOUNT.name}") {
+                            launchSingleTop = true
+                        }
+                    },
                     onNavigateToBackup = {
                         navController.navigate(Routes.BACKUP) { launchSingleTop = true }
                     },

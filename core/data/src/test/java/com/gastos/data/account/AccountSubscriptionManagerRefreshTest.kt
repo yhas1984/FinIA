@@ -61,6 +61,7 @@ class AccountSubscriptionManagerRefreshTest {
         coVerify(exactly = 1) { store.setSubscription(null) }
         coVerify(exactly = 1) { store.setNeedsRelink(true) }
         coVerify(exactly = 1) { store.setManagedEnabled(false) }
+        coVerify(exactly = 1) { store.markStatusChecked(any()) }
     }
 
     @Test

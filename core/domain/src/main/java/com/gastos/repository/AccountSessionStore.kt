@@ -23,6 +23,9 @@ interface AccountSessionStore {
 
     suspend fun setSubscription(subscription: SubscriptionInfo?)
 
+    /** Fija la frescura del estado de suscripción confirmado por `/v2`. */
+    suspend fun markStatusChecked(atMs: Long)
+
     suspend fun setManagedEnabled(enabled: Boolean)
 
     suspend fun setNeedsRelink(enabled: Boolean)

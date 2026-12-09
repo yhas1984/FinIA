@@ -88,6 +88,35 @@ class AccountCoordinatorTest {
     )
 
     @Test
+    fun `startup refreshes the linked session status`() = runBlocking {
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(
+            AccountSessionState(sessionToken = "session-1", managedAiEnabled = true)
+        )
+        coEvery { subscriptions.refreshStatus() } returns ApiResult.Failure(
+            httpStatus = 500, code = "ERROR", message = "sin red"
+        )
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+
+        coordinator(subscriptions, billing, mockk(relaxed = true)).refreshSubscriptionStatus()
+
+        coVerify(exactly = 1) { subscriptions.refreshStatus() }
+    }
+
+    @Test
+    fun `startup skips the status refresh without a session`() = runBlocking {
+        val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
+        every { subscriptions.sessionState } returns MutableStateFlow(AccountSessionState())
+        val billing = mockk<BillingManager>(relaxed = true)
+        every { billing.isAiSubscriptionActive } returns MutableStateFlow(false)
+
+        coordinator(subscriptions, billing, mockk(relaxed = true)).refreshSubscriptionStatus()
+
+        coVerify(exactly = 0) { subscriptions.refreshStatus() }
+    }
+
+    @Test
     fun `startup clears orphan managed session when play has no subscription`() = runBlocking {
         val subscriptions = mockk<AccountSubscriptionRepository>(relaxed = true)
         every { subscriptions.sessionState } returns MutableStateFlow(

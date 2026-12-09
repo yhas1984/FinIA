@@ -54,6 +54,9 @@ class AccountCoordinator @Inject constructor(
                 when (state) {
                     is AccountAuthState.SignedIn -> {
                         syncProfile()
+                        // Un suscriptor cancelado en Play no debe conservar Pro indefinidamente:
+                        // se reverifica el estado del servidor en cada arranque con sesión.
+                        refreshSubscriptionStatus()
                         verifyPendingPurchases()
                     }
                     AccountAuthState.SignedOut -> {
@@ -138,6 +141,15 @@ class AccountCoordinator @Inject constructor(
         purchases.premiumPurchaseToken.value?.let { token ->
             subscriptionRepository.linkLegacyPremium(token)
         }
+    }
+
+    /**
+     * Reverifica `/v2` al arrancar si hay sesión. Si el estado es inactivo o el token ya no
+     * vale, `AccountSubscriptionManager` limpia la suscripción, marca `needsRelink` y revoca Pro.
+     */
+    internal suspend fun refreshSubscriptionStatus() {
+        if (subscriptionRepository.sessionState.value.sessionToken == null) return
+        runCatching { subscriptionRepository.refreshStatus() }
     }
 
     /**

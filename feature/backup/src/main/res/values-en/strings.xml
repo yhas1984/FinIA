@@ -275,4 +275,6 @@
     <string name="fiscal_export_csv">Share summary (CSV)</string>
     <string name="fiscal_premium_required">CSV is part of Pro: unlock it with the one-time purchase or with AI Included. Your quarterly PDF is free.</string>
     <string name="premium_feature_locked">With Pro</string>
+    <string name="cloud_backup_premium_inactive">Automatic backup is paused because FinAI Pro is not active. Reactivate it to resume the daily copy.</string>
+    <string name="cloud_backup_premium_unverified">FinAI Pro could not be verified with Google Play. Automatic backup will retry.</string>
 </resources>

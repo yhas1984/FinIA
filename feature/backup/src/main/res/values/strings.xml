@@ -275,4 +275,6 @@
     <string name="fiscal_export_csv">Compartir resumen (CSV)</string>
     <string name="fiscal_premium_required">El CSV forma parte de Pro: actívalo con el pago único o con IA Incluida. El PDF de tu trimestre es gratis.</string>
     <string name="premium_feature_locked">Con Pro</string>
+    <string name="cloud_backup_premium_inactive">El backup automático está en pausa porque FinAI Pro no consta activo. Reactívalo para reanudar la copia diaria.</string>
+    <string name="cloud_backup_premium_unverified">No se pudo verificar FinAI Pro con Google Play. El backup automático se reintentará.</string>
 </resources>

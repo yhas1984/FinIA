@@ -317,11 +317,14 @@ class AIService @Inject constructor(
         if (managedAvailable()) {
             readDocumentManaged(imageUri, profile)?.let { return it }
         }
-        // Solo el camino BYOK exige el consentimiento específico de Gemini.
+        // Sin clave propia ni sesión gestionada no hay nada que consentir: el usuario debe
+        // configurar un método. El aviso de condiciones solo aplica cuando ya hay clave BYOK.
+        if (!byokConfigured()) {
+            return DocumentReadResult.Failure(context.getString(R.string.ai_no_method_for_documents))
+        }
         if (!GeminiConsentGate.allows(aiConsentProvider)) {
             return DocumentReadResult.Failure(GeminiConsentGate.BLOCK_MESSAGE)
         }
-        if (!byokConfigured()) return DocumentReadResult.Failure(context.getString(R.string.ai_no_api_key))
         return try {
             val preparationStartedAt = SystemClock.elapsedRealtime()
             val isPdf: Boolean = context.contentResolver.getType(imageUri) == "application/pdf"

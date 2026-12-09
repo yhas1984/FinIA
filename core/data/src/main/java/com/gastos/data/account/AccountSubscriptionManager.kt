@@ -184,6 +184,7 @@ class AccountSubscriptionManager @Inject constructor(
             store.setSubscription(value.subscription ?: store.state.value.subscription)
             store.setNeedsRelink(false)
             store.setManagedEnabled(true)
+            store.markStatusChecked(System.currentTimeMillis())
         } else {
             markSubscriptionInactive()
         }
@@ -196,6 +197,8 @@ class AccountSubscriptionManager @Inject constructor(
         store.setNeedsRelink(true)
         store.setManagedEnabled(false)
         store.setWarning("Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave.")
+        // Una respuesta explícita de inactividad también es una verificación fresca.
+        store.markStatusChecked(System.currentTimeMillis())
     }
 
     override suspend fun signOutLocal() {

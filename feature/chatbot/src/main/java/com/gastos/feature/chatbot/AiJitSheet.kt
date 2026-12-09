@@ -84,12 +84,21 @@ fun AiJitSheet(
                 JitOptionCard(
                     title = "Servicio FinAI (IA Incluida)",
                     badge = "Suscripción",
-                    description = (aiMonthlyPrice?.let { "$it · " } ?: "Ver planes · ") +
-                        "150 escaneos y 150 consultas/mes. Sin configurar clave. Incluye todas las ventajas Pro: Drive, fotos, Sheets, libro con NIF y CSV.",
+                    description = (aiMonthlyPrice?.let { "$it · " } ?: "") +
+                        "150 escaneos y 150 consultas/mes. Sin configurar clave. Incluye todas las ventajas Pro: Drive, fotos, Sheets, libro con NIF en Sheets y CSV.",
                     enabled = !isOffline,
                     selected = selected == JitChoice.FINAI,
                     onClick = { selected = JitChoice.FINAI }
                 )
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onActivateAiIncluded()
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text("Ver planes", color = MaterialTheme.colorScheme.primary)
+                }
             }
 
             JitOptionCard(
@@ -209,6 +218,13 @@ private fun JitOptionCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1
+                )
+                Spacer(Modifier.width(8.dp))
+                RadioButton(
+                    selected = selected,
+                    onClick = null,
+                    modifier = Modifier.size(24.dp),
+                    colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                 )
             }
             Text(

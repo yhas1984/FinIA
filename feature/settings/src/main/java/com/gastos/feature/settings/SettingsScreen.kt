@@ -123,6 +123,8 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // El IME no debe tapar el campo de instrucciones ni su botón de guardar.
+                .imePadding()
                 .verticalScroll(scrollState),
         ) {
             if (page == SettingsPage.OVERVIEW) {
@@ -213,6 +215,18 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_ai_subscription_chip),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                             Text(
                                 text = stringResource(
                                     when (managedStatus) {
@@ -394,18 +408,30 @@ fun SettingsScreen(
                         placeholder = { Text(stringResource(R.string.settings_assistant_instructions_placeholder)) }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+                val instructionsChanged = instructionsInput != uiState.settings.systemInstructions
+                if (!instructionsChanged) {
+                    Text(
+                        text = stringResource(R.string.settings_instructions_save_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = {
-                        instructionsInput = uiState.settings.systemInstructions
-                    }) {
+                    TextButton(
+                        onClick = {
+                            instructionsInput = uiState.settings.systemInstructions
+                        },
+                        enabled = instructionsChanged
+                    ) {
                         Text(stringResource(R.string.discard))
                     }
                     Button(
                         onClick = { viewModel.updateSystemInstructions(instructionsInput) },
-                        enabled = instructionsInput != uiState.settings.systemInstructions
+                        enabled = instructionsChanged
                     ) {
                         Text(stringResource(R.string.save_instructions))
                     }

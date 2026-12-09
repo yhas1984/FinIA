@@ -31,8 +31,10 @@
     <string name="ai_choice_service_title">FinAI service (AI Included)</string>
     <string name="ai_choice_service_badge">Subscription</string>
     <string name="ai_choice_service_ready">Ready in seconds, with no keys or Google AI accounts</string>
-    <string name="ai_choice_service_quota">150 scans and 150 queries/month · %1$s · No commitment</string>
-    <string name="ai_choice_service_pro">Includes every Pro benefit: automatic Drive backup, photos in Drive, Sheets, tax-ID ledger and CSV</string>
+    <string name="ai_choice_service_quota">150 scans and 150 queries/month · No commitment</string>
+    <string name="ai_choice_service_price">Subscription: %1$s</string>
+    <string name="ai_choice_see_plans">See plans</string>
+    <string name="ai_choice_service_pro">Includes every Pro benefit: automatic Drive backup, photos in Drive, Sheets, tax-ID ledger in Sheets and CSV</string>
     <string name="ai_choice_own_title">My Google AI account</string>
     <string name="ai_choice_own_badge">Your own key</string>
     <string name="ai_choice_own_key">Connect your personal Google AI Studio API key (encrypted on this phone)</string>

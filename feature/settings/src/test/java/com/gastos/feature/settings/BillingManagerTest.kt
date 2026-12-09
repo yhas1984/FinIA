@@ -2,6 +2,7 @@ package com.gastos.feature.settings
 
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.SubscriptionInfo
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -9,14 +10,30 @@ import org.junit.Test
 
 class BillingManagerTest {
 
-    private fun session(estado: String? = "ACTIVA", needsRelink: Boolean = false) =
+    private val now = 1_700_000_000_000L
+    private val day = 24L * 60L * 60L * 1000L
+
+    private fun session(
+        estado: String? = "ACTIVA",
+        needsRelink: Boolean = false,
+        checkedAt: Long? = now - day,
+        expiresAt: Long? = null,
+        periodEnd: String? = null
+    ) =
         AccountSessionState(
             sessionToken = "session-1",
+            sessionExpiresAtMillis = expiresAt,
             subscription = estado?.let {
-                SubscriptionInfo(productId = "finai_ai_150", basePlanId = "mensual", estado = it)
+                SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = it,
+                    finPeriodoPlay = periodEnd
+                )
             },
             managedAiEnabled = true,
-            needsRelink = needsRelink
+            needsRelink = needsRelink,
+            lastStatusAtMs = checkedAt
         )
     @Test
     fun `debug override keeps premium active in debug builds`() {
@@ -72,7 +89,7 @@ class BillingManagerTest {
 
     @Test
     fun `verified linked session grants premium even with play inactive`() {
-        assertTrue(BillingManager.sessionGrantsPro(session(), accountDeleted = false))
+        assertTrue(BillingManager.sessionGrantsPro(session(), accountDeleted = false, nowMs = now))
         assertTrue(BillingManager.resolvePremium(
             isDebugBuild = false,
             playEntitled = false,
@@ -84,8 +101,8 @@ class BillingManagerTest {
 
     @Test
     fun `session needing relink does not grant premium without play`() {
-        assertFalse(BillingManager.sessionGrantsPro(session(needsRelink = true), accountDeleted = false))
-        assertFalse(BillingManager.sessionGrantsPro(AccountSessionState(), accountDeleted = false))
+        assertFalse(BillingManager.sessionGrantsPro(session(needsRelink = true), accountDeleted = false, nowMs = now))
+        assertFalse(BillingManager.sessionGrantsPro(AccountSessionState(), accountDeleted = false, nowMs = now))
         assertFalse(BillingManager.resolvePremium(
             isDebugBuild = false,
             playEntitled = false,
@@ -96,7 +113,7 @@ class BillingManagerTest {
 
     @Test
     fun `account deletion seal overrides a valid session`() {
-        assertFalse(BillingManager.sessionGrantsPro(session(), accountDeleted = true))
+        assertFalse(BillingManager.sessionGrantsPro(session(), accountDeleted = true, nowMs = now))
     }
 
     @Test
@@ -104,9 +121,103 @@ class BillingManagerTest {
         val inherited = AccountSessionState(
             sessionToken = "old-session",
             subscription = null,
-            managedAiEnabled = true
+            managedAiEnabled = true,
+            lastStatusAtMs = now - day
         )
-        assertTrue(BillingManager.sessionGrantsPro(inherited, accountDeleted = false))
+        assertTrue(BillingManager.sessionGrantsPro(inherited, accountDeleted = false, nowMs = now))
+    }
+
+    @Test
+    fun `linked session stops granting premium after seven days without verification`() {
+        assertTrue(
+            BillingManager.sessionGrantsPro(
+                session(checkedAt = now - 6 * day),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+        assertFalse(
+            BillingManager.sessionGrantsPro(
+                session(checkedAt = now - 8 * day),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+        // Instalaciones antiguas sin timestamp: no conceden Pro hasta reverificar.
+        assertFalse(
+            BillingManager.sessionGrantsPro(
+                session(checkedAt = null),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+    }
+
+    @Test
+    fun `future verification timestamp never grants premium`() {
+        assertFalse(
+            BillingManager.sessionGrantsPro(
+                session(checkedAt = now + day),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+    }
+
+    @Test
+    fun `expired session token or play period revokes premium`() {
+        assertFalse(
+            BillingManager.sessionGrantsPro(
+                session(expiresAt = now - 1),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+        assertFalse(
+            BillingManager.sessionGrantsPro(
+                session(periodEnd = "2026-01-01"),
+                accountDeleted = false,
+                nowMs = 1_800_000_000_000L
+            )
+        )
+        assertTrue(
+            BillingManager.sessionGrantsPro(
+                session(periodEnd = "2027-01-01"),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+    }
+
+    @Test
+    fun `play period end date keeps access through the end of that day`() {
+        val midday = java.time.LocalDate.parse("2026-01-01")
+            .atTime(12, 0)
+            .toInstant(java.time.ZoneOffset.UTC)
+            .toEpochMilli()
+        assertFalse(BillingManager.playPeriodEnded("2026-01-01", midday))
+        assertTrue(
+            BillingManager.playPeriodEnded(
+                "2026-01-01",
+                midday + 24L * 60L * 60L * 1000L
+            )
+        )
+    }
+
+    @Test
+    fun `fresh verification resolves active inactive and unverified`() {
+        assertEquals(
+            com.gastos.repository.PremiumVerification.ACTIVE,
+            BillingManager.resolvePremiumVerification(isPremium = true, queryCompleted = false)
+        )
+        assertEquals(
+            com.gastos.repository.PremiumVerification.INACTIVE,
+            BillingManager.resolvePremiumVerification(isPremium = false, queryCompleted = true)
+        )
+        assertEquals(
+            com.gastos.repository.PremiumVerification.UNVERIFIED,
+            BillingManager.resolvePremiumVerification(isPremium = false, queryCompleted = false)
+        )
     }
 
     @Test

@@ -72,7 +72,6 @@ fun AiModeChoiceScreen(
     onBack: () -> Unit
 ) {
     var selected by rememberSaveable { mutableStateOf<AiModeChoice?>(null) }
-    val priceLabel = monthlyPrice ?: stringResource(R.string.ai_choice_price_fallback)
     BackHandler { onBack() }
 
     Scaffold(
@@ -164,15 +163,26 @@ fun AiModeChoiceScreen(
             AiModeOptionCard(
                 title = stringResource(R.string.ai_choice_service_title),
                 badge = stringResource(R.string.ai_choice_service_badge),
-                highlights = listOf(
+                highlights = listOfNotNull(
                     stringResource(R.string.ai_choice_service_ready),
-                    stringResource(R.string.ai_choice_service_quota, priceLabel),
+                    monthlyPrice?.let { stringResource(R.string.ai_choice_service_price, it) },
+                    stringResource(R.string.ai_choice_service_quota),
                     stringResource(R.string.ai_choice_service_pro)
                 ),
                 icon = Icons.Outlined.AutoAwesome,
                 selected = selected == AiModeChoice.FINAI_SERVICE,
                 onClick = { selected = AiModeChoice.FINAI_SERVICE }
             )
+
+            TextButton(
+                onClick = { onChoose(AiModeChoice.FINAI_SERVICE) },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.ai_choice_see_plans),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
 
             AiModeOptionCard(
                 title = stringResource(R.string.ai_choice_own_title),

@@ -49,11 +49,13 @@ class DataStoreAccountSessionStore @Inject constructor(
     ) {
         val expiry = expiresAt?.let(::parseExpiryMillis)
         val resolvedPlan = subscription?.basePlanId ?: basePlanId
+        val nowMs = System.currentTimeMillis()
         edit { prefs ->
             prefs.putString(Keys.SESSION_TOKEN, sessionToken)
             if (expiry != null) prefs.putLong(Keys.SESSION_EXPIRES_AT, expiry) else prefs.remove(Keys.SESSION_EXPIRES_AT)
             prefs.writeSubscription(subscription)
             prefs.writeQuota(quota)
+            prefs.putLong(Keys.LAST_STATUS_AT, nowMs)
             prefs.putBoolean(Keys.MANAGED_ENABLED, true)
             prefs.putBoolean(Keys.NEEDS_RELINK, false)
             prefs.remove(Keys.WARNING)
@@ -67,7 +69,8 @@ class DataStoreAccountSessionStore @Inject constructor(
             quota = mergeQuota(_state.value.quota, quota),
             managedAiEnabled = true,
             needsRelink = false,
-            warning = null
+            warning = null,
+            lastStatusAtMs = nowMs
         )
     }
 
@@ -86,6 +89,11 @@ class DataStoreAccountSessionStore @Inject constructor(
     override suspend fun setSubscription(subscription: SubscriptionInfo?) {
         edit { it.writeSubscription(subscription) }
         _state.value = _state.value.copy(subscription = subscription)
+    }
+
+    override suspend fun markStatusChecked(atMs: Long) {
+        edit { it.putLong(Keys.LAST_STATUS_AT, atMs) }
+        _state.value = _state.value.copy(lastStatusAtMs = atMs)
     }
 
     override suspend fun setManagedEnabled(enabled: Boolean) {
@@ -124,7 +132,8 @@ class DataStoreAccountSessionStore @Inject constructor(
         quota = toQuota(),
         managedAiEnabled = getBoolean(Keys.MANAGED_ENABLED, false),
         needsRelink = getBoolean(Keys.NEEDS_RELINK, false),
-        warning = getString(Keys.WARNING, null)
+        warning = getString(Keys.WARNING, null),
+        lastStatusAtMs = getLong(Keys.LAST_STATUS_AT, 0L).takeIf { it > 0L }
     )
 
     private fun SharedPreferences.Editor.writeSubscription(subscription: SubscriptionInfo?) {
@@ -211,6 +220,7 @@ class DataStoreAccountSessionStore @Inject constructor(
         const val MANAGED_ENABLED = "managed_enabled"
         const val NEEDS_RELINK = "needs_relink"
         const val WARNING = "warning"
+        const val LAST_STATUS_AT = "last_status_at"
         const val SUB_PRODUCT_ID = "sub_product_id"
         const val SUB_BASE_PLAN_ID = "sub_base_plan_id"
         const val SUB_ESTADO = "sub_estado"

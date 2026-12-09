@@ -64,6 +64,7 @@ fun DashboardScreen(
     onNavigateToChat: () -> Unit = {},
     onScanTicket: () -> Unit = onNavigateToChat,
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToAccount: () -> Unit = {},
     onNavigateToBackup: () -> Unit = {},
     onOpenMovement: (isExpense: Boolean, id: Long) -> Unit = { _, _ -> },
     onOpenReference: ((com.gastos.domain.model.MovementReference) -> Unit)? = null,
@@ -98,7 +99,6 @@ fun DashboardScreen(
     val showAssistantRow = !customizationOnly && !uiState.isEditMode &&
         shouldShowAssistantRow(reformEnabled, fontScale)
     val snackbarHostState = remember { SnackbarHostState() }
-    var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
     val visibleWidgets = remember(uiState.widgetOrder, uiState.hiddenWidgets, hasLimits, uiState.isEditMode) {
         uiState.widgetOrder.filter { it !in uiState.hiddenWidgets && (it != DashboardWidget.MONTHLY_LIMITS.id || hasLimits || uiState.isEditMode) }
@@ -146,7 +146,7 @@ fun DashboardScreen(
         topBar = { EssentialHeader(stringResource(if (customizationOnly) com.gastos.common.R.string.essential_personalize else R.string.dashboard_header),
             if (customizationOnly) onNavigateBack else null) {
                 if (!customizationOnly) {
-                    IconButton(onClick = { showAccountInfo = true }) {
+                    IconButton(onClick = onNavigateToAccount) {
                         Icon(Icons.Default.AccountCircle, stringResource(R.string.account_entry))
                     }
                     if (!reformEnabled) {
@@ -408,25 +408,6 @@ fun DashboardScreen(
                 showQuarterPicker = false
             },
             onDismiss = { showQuarterPicker = false }
-        )
-    }
-
-    if (showAccountInfo) {
-        AlertDialog(
-            onDismissRequest = { showAccountInfo = false },
-            title = { Text("Cuenta · próximamente") },
-            text = {
-                Text(
-                    "La cuenta todavía no está disponible. Guardará tu perfil y tu compra de FinAI Pro; " +
-                        "el uso gratuito sigue sin cuenta y tus movimientos se quedan en este móvil."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showAccountInfo = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Entendido") }
-            }
         )
     }
 

@@ -2,7 +2,7 @@
     <string name="account_title">Account</string>
     <string name="settings_title">Settings</string>
     <string name="back">Back</string>
-    <string name="settings_ai_section">AI Assistant</string>
+    <string name="settings_ai_section">AI settings</string>
     <string name="settings_ai_description">AI is optional. You can use FinAI’s managed service (AI Included, no keys to set up), connect your own Google AI account with a Gemini key, or stay in manual mode and offline without either one.</string>
     <string name="settings_ai_managed_title">FinAI service (AI Included)</string>
     <string name="settings_ai_recommended">Recommended</string>
@@ -135,4 +135,9 @@
     <string name="gemini_consent_footer">You can withdraw this consent and delete the key in Settings → Optional AI.</string>
     <string name="gemini_consent_withdraw">Withdraw consent</string>
     <string name="gemini_consent_active">AI with my key · Enabled</string>
+    <string name="settings_retry_ai_price">Retry AI Included price</string>
+    <string name="settings_retry_pro_price">Retry lifetime Pro price</string>
+    <string name="settings_see_plans">See plans</string>
+    <string name="settings_ai_subscription_chip">Subscription</string>
+    <string name="settings_instructions_save_hint">Write an instruction to save</string>
 </resources>

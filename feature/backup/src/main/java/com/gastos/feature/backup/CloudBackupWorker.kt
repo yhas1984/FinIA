@@ -7,9 +7,25 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.gastos.extension.SafeLog
 import com.gastos.repository.PremiumStatusProvider
+import com.gastos.repository.PremiumVerification
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+
+/** Qué hacer con el backup diario tras comprobar el entitlement. */
+internal enum class CloudBackupEntitlementDecision { RUN, SKIP_INACTIVE, SKIP_UNVERIFIED }
+
+/**
+ * Decisión pura del worker: un fallo de verificación no se convierte en un éxito silencioso.
+ * Se reintenta con backoff y se registra un error visible en ambos casos de omisión.
+ */
+internal fun cloudBackupDecision(
+    verification: PremiumVerification
+): CloudBackupEntitlementDecision = when (verification) {
+    PremiumVerification.ACTIVE -> CloudBackupEntitlementDecision.RUN
+    PremiumVerification.INACTIVE -> CloudBackupEntitlementDecision.SKIP_INACTIVE
+    PremiumVerification.UNVERIFIED -> CloudBackupEntitlementDecision.SKIP_UNVERIFIED
+}
 
 @HiltWorker
 class CloudBackupWorker @AssistedInject constructor(
@@ -24,7 +40,19 @@ class CloudBackupWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         if (sheetsExportService.isSignedIn()) preferences.selectAccount(cloudBackupService.accountKey())
         if (!preferences.status().enabled) return Result.success()
-        if (!premiumStatus.isPremium.value) return Result.success()
+        // El flag local de Premium caduca a los 7 días. Sin esta espera, un proceso nuevo de
+        // WorkManager se saltaba la copia de un cliente de pago sin avisar.
+        when (cloudBackupDecision(premiumStatus.verifyFreshPremium(PREMIUM_CHECK_TIMEOUT_MS))) {
+            CloudBackupEntitlementDecision.SKIP_INACTIVE -> {
+                preferences.recordError(appContext.getString(R.string.cloud_backup_premium_inactive))
+                return Result.success()
+            }
+            CloudBackupEntitlementDecision.SKIP_UNVERIFIED -> {
+                preferences.recordError(appContext.getString(R.string.cloud_backup_premium_unverified))
+                return if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.success()
+            }
+            CloudBackupEntitlementDecision.RUN -> Unit
+        }
         if (!archiveService.isPasswordConfigured()) return Result.success()
         if (!sheetsExportService.isSignedIn()) {
             preferences.recordError(appContext.getString(R.string.reconnect_google_backup_auto))
@@ -60,5 +88,6 @@ class CloudBackupWorker @AssistedInject constructor(
     private companion object {
         const val TAG = "CloudBackupWorker"
         const val MAX_RETRY_ATTEMPTS = 3
+        const val PREMIUM_CHECK_TIMEOUT_MS = 7_000L
     }
 }

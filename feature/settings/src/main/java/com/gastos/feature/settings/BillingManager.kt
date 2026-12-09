@@ -20,6 +20,7 @@ import com.gastos.domain.account.SubscriptionPurchase
 import com.gastos.repository.AccountPurchaseProvider
 import com.gastos.repository.AccountSessionStore
 import com.gastos.repository.PremiumStatusProvider
+import com.gastos.repository.PremiumVerification
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -108,17 +113,64 @@ class BillingManager internal constructor(
         }
 
         /**
-         * Fuente única de entitlement de la sesión IA: token verificado, sin relink pendiente y
-         * con suscripción activa o modo gestionado heredado. Un `account_deleted` lo anula todo.
+         * Fuente única de entitlement de la sesión IA: token verificado, sin relink pendiente,
+         * con suscripción activa o modo gestionado heredado y con el estado reverificado dentro
+         * de la ventana de 7 días. Un `account_deleted` lo anula todo.
+         *
+         * También respeta la caducidad explícita del token (`sessionExpiresAtMillis`) y el fin
+         * de periodo que Play/backend hayan comunicado (`finPeriodoPlay`). Un reloj hacia atrás
+         * (timestamp futuro) nunca concede Pro.
          */
         internal fun sessionGrantsPro(
             session: AccountSessionState,
-            accountDeleted: Boolean
-        ): Boolean = !accountDeleted &&
-            session.sessionToken != null &&
-            !session.needsRelink &&
-            (session.hasActiveSubscription ||
-                (session.subscription == null && session.managedAiEnabled))
+            accountDeleted: Boolean,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (accountDeleted || session.needsRelink || session.sessionToken == null) return false
+            if (!session.hasActiveSubscription &&
+                !(session.subscription == null && session.managedAiEnabled)
+            ) return false
+            val expiresAt = session.sessionExpiresAtMillis
+            if (expiresAt != null && nowMs >= expiresAt) return false
+            if (playPeriodEnded(session.subscription?.finPeriodoPlay, nowMs)) return false
+            val checkedAt = session.lastStatusAtMs ?: return false
+            return checkedAt > 0L && checkedAt <= nowMs && nowMs - checkedAt <= AI_CACHE_TTL_MS
+        }
+
+        /**
+         * `finPeriodoPlay` llega como fecha (`yyyy-MM-dd`) o ISO-8601 con zona. Si no se puede
+         * interpretar, no se usa como caducidad: el TTL de 7 días sigue siendo la red de seguridad.
+         */
+        internal fun playPeriodEnded(raw: String?, nowMs: Long): Boolean {
+            val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            val end = runCatching {
+                when {
+                    value.length == 10 -> LocalDate.parse(value).plusDays(1)
+                        .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() - 1L
+                    value.contains('T') && (value.endsWith("Z") || value.contains('+') || value.lastIndexOf('-') > 10) ->
+                        OffsetDateTime.parse(value).toInstant().toEpochMilli()
+                    value.contains('T') -> LocalDateTime.parse(value)
+                        .toInstant(ZoneOffset.UTC).toEpochMilli()
+                    else -> LocalDate.parse(value)
+                        .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                }
+            }.getOrNull() ?: return false
+            return nowMs >= end
+        }
+
+        /**
+         * Traduce el resultado de la comprobación fresca: si el estado local ya concede Pro, o
+         * Play confirmó una compra, es ACTIVE; si Play respondió sin compra, INACTIVE; si no hubo
+         * respuesta (timeout, sin cliente, cuenta sellada), UNVERIFIED.
+         */
+        internal fun resolvePremiumVerification(
+            isPremium: Boolean,
+            queryCompleted: Boolean
+        ): PremiumVerification = when {
+            isPremium -> PremiumVerification.ACTIVE
+            queryCompleted -> PremiumVerification.INACTIVE
+            else -> PremiumVerification.UNVERIFIED
+        }
 
         /**
          * El flag local `ai_subscription_active` solo concede Pro durante 7 días desde la última
@@ -225,11 +277,7 @@ class BillingManager internal constructor(
         // vigilante de expiración hasta que se rearme con un inicio de sesión.
         if (!accountDeleted) {
             startEntitlementWatch()
-            accountSessionStore?.let { store ->
-                entitlementScope.launch {
-                    store.state.collect { refreshPremiumState() }
-                }
-            }
+            observeAccountSession()
             refreshBillingNotice(hasFailure = false)
             startConnection()
             prefs.getString(KEY_ACK_TOKEN, null)?.let {
@@ -1115,7 +1163,32 @@ class BillingManager internal constructor(
         entitlementScope.cancel()
         entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         startEntitlementWatch()
+        // El colector anterior murió con el scope: sin reengancharlo, una sesión vinculada
+        // tras volver a iniciar sesión no recalcularía Premium hasta reiniciar la app.
+        observeAccountSession()
         return true
+    }
+
+    /**
+     * Mantiene Premium sincronizado con la sesión IA mientras el scope de entitlement esté vivo.
+     * Se invoca al construir el manager y al rearmarlo tras un borrado de cuenta.
+     */
+    private fun observeAccountSession() {
+        accountSessionStore?.let { store ->
+            entitlementScope.launch {
+                store.state.collect { refreshPremiumState() }
+            }
+        }
+    }
+
+    /**
+     * Espera una consulta fresca de suscripciones cuando el estado local no concede Pro.
+     * El backup diario la usa para no saltarse una copia por un flag de 7 días caducado.
+     */
+    override suspend fun verifyFreshPremium(timeoutMs: Long): PremiumVerification {
+        if (isPremium.value) return PremiumVerification.ACTIVE
+        val query = refreshAndAwaitSubscriptionQuery(timeoutMs)
+        return resolvePremiumVerification(isPremium.value, query.completed)
     }
 
     fun clearError() {

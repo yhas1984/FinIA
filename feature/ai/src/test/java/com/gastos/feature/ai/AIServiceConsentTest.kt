@@ -45,10 +45,36 @@ class AIServiceConsentTest {
     @Test
     fun `readDocument is blocked without consent and makes no request`() = runBlocking {
         val (ai, client) = service(consent = false)
+        ai.configureGemini("test-key-byok", "")
         val result = ai.readDocument(mockk<Uri>())
         assertTrue(result is DocumentReadResult.Failure)
         assertTrue((result as DocumentReadResult.Failure).message.contains("consentimiento", ignoreCase = true) ||
             result.message.contains("Acepta", ignoreCase = true))
+        coVerify(exactly = 0) { client.generateContent(any()) }
+    }
+
+    @Test
+    fun `readDocument without a key or managed session explains how to enable AI`() = runBlocking {
+        val client = mockk<GeminiRestClient>(relaxed = true)
+        val fiscal = mockk<CountryFiscalConfigRepository>(relaxed = true)
+        coEvery { fiscal.getConfigByCountry(any()) } returns null
+        val currency = mockk<CurrencyPreference>()
+        every { currency.defaultCurrency } returns MutableStateFlow("EUR")
+        val context = mockk<Context>(relaxed = true)
+        every { context.getString(R.string.ai_no_method_for_documents) } returns
+            "Configura tu clave o activa IA Incluida para leer documentos."
+        val ai = AIService(
+            context = context,
+            fiscalConfigRepository = fiscal,
+            geminiRestClient = client,
+            currencyPreference = currency,
+            aiConsentProvider = FakeConsent(false)
+        )
+
+        val result = ai.readDocument(mockk<Uri>())
+
+        assertTrue(result is DocumentReadResult.Failure)
+        assertTrue((result as DocumentReadResult.Failure).message.contains("Configura tu clave"))
         coVerify(exactly = 0) { client.generateContent(any()) }
     }
 

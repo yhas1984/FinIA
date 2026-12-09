@@ -49,6 +49,7 @@ fun PremiumScreen(
     var previewState by remember { mutableStateOf<ProPurchaseState?>(null) }
     var showLegacyProBanner by remember { mutableStateOf(true) }
     var priceTimedOut by remember { mutableStateOf(false) }
+    var priceRetryKey by remember { mutableIntStateOf(0) }
 
     val proPrice = uiState.productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
     val monthlyPrice = uiState.aiPlanOffers
@@ -56,7 +57,7 @@ fun PremiumScreen(
     val annualPrice = uiState.aiPlanOffers
         .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.priceSummary
     // Play puede no responder nunca en una build .dev sin SKU: sal del spinner y ofrece reintento.
-    LaunchedEffect(uiState.isPriceLoading) {
+    LaunchedEffect(uiState.isPriceLoading, priceRetryKey) {
         priceTimedOut = false
         if (uiState.isPriceLoading) {
             delay(7_000L)
@@ -64,6 +65,12 @@ fun PremiumScreen(
         }
     }
     val pricesLoading = uiState.isPriceLoading && !priceTimedOut
+    // Cada reintento vuelve a mostrar el spinner y arranca un temporizador nuevo de 7 s.
+    val retryPrices: () -> Unit = {
+        priceTimedOut = false
+        priceRetryKey += 1
+        viewModel.refreshBilling()
+    }
 
     val purchaseLifetimePro: () -> Unit = {
         val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
@@ -185,7 +192,7 @@ fun PremiumScreen(
                     isPriceLoading = pricesLoading,
                     highlightFocus = focusAiIncluded,
                     onLink = linkAiSubscription,
-                    onRetryPrices = { viewModel.refreshBilling() },
+                    onRetryPrices = retryPrices,
                     onActivate = { basePlanId ->
                         val activity = context as? android.app.Activity
                         if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.SUBSCRIBE) != null) {
@@ -389,7 +396,8 @@ fun PremiumScreen(
                             PriceLoadNotice(
                                 isLoading = pricesLoading,
                                 hasPrice = false,
-                                onRetry = { viewModel.refreshBilling() }
+                                onRetry = retryPrices,
+                                retryLabel = stringResource(R.string.settings_retry_pro_price)
                             )
                         }
                     }
@@ -446,15 +454,6 @@ fun PremiumScreen(
                     }
                 }
 
-                if (!staticPro && proPrice == null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    PriceLoadNotice(
-                        isLoading = pricesLoading,
-                        hasPrice = false,
-                        onRetry = { viewModel.refreshBilling() }
-                    )
-                }
-
                 Spacer(modifier = Modifier.height(16.dp))
 
                 ProIncludedFeatureRow("CSV del resumen de IVA")
@@ -476,6 +475,16 @@ fun PremiumScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                if (!staticPro && proPrice == null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PriceLoadNotice(
+                        isLoading = pricesLoading,
+                        hasPrice = false,
+                        onRetry = retryPrices,
+                        retryLabel = stringResource(R.string.settings_retry_pro_price)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -864,11 +873,27 @@ internal fun AiIncludedSection(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            Text(
-                text = monthlyPrice?.let { "Suscripción: $it" }
-                    ?: if (isPriceLoading) "Suscripción: cargando precio…" else "Suscripción: ver planes",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
-            )
+            if (monthlyPrice != null) {
+                Text(
+                    text = "Suscripción: $monthlyPrice",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+            } else if (isPriceLoading) {
+                Text(
+                    text = "Suscripción: cargando precio…",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+            } else {
+                TextButton(
+                    onClick = onRetryPrices,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_see_plans),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
             Text(
                 text = "150 escaneos/mes · 150 consultas/mes · Sin configurar clave",
                 style = MaterialTheme.typography.bodySmall
@@ -890,7 +915,8 @@ internal fun AiIncludedSection(
                 PriceLoadNotice(
                     isLoading = isPriceLoading,
                     hasPrice = monthlyPrice != null || annualPrice != null,
-                    onRetry = onRetryPrices
+                    onRetry = onRetryPrices,
+                    retryLabel = stringResource(R.string.settings_retry_ai_price)
                 )
                 if (monthlyPrice != null) {
                     Button(
@@ -920,7 +946,8 @@ internal fun AiIncludedSection(
 private fun PriceLoadNotice(
     isLoading: Boolean,
     hasPrice: Boolean,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    retryLabel: String = "Reintentar"
 ) {
     if (hasPrice) return
     if (isLoading) {
@@ -950,7 +977,7 @@ private fun PriceLoadNotice(
                 onClick = onRetry,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("Reintentar") }
+            ) { Text(retryLabel) }
         }
     }
 }

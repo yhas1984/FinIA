@@ -31,8 +31,10 @@
     <string name="ai_choice_service_title">Servicio FinAI (IA Incluida)</string>
     <string name="ai_choice_service_badge">Suscripción</string>
     <string name="ai_choice_service_ready">Listo en segundos, sin claves ni cuentas de Google AI</string>
-    <string name="ai_choice_service_quota">150 escaneos y 150 consultas/mes · %1$s · Sin permanencia</string>
-    <string name="ai_choice_service_pro">Incluye todas las ventajas Pro: Drive automático, fotos en Drive, Sheets, libro con NIF y CSV</string>
+    <string name="ai_choice_service_quota">150 escaneos y 150 consultas/mes · Sin permanencia</string>
+    <string name="ai_choice_service_price">Suscripción: %1$s</string>
+    <string name="ai_choice_see_plans">Ver planes</string>
+    <string name="ai_choice_service_pro">Incluye todas las ventajas Pro: Drive automático, fotos en Drive, Sheets, libro con NIF en Sheets y CSV</string>
     <string name="ai_choice_own_title">Mi cuenta de Google AI</string>
     <string name="ai_choice_own_badge">Tu propia clave</string>
     <string name="ai_choice_own_key">Conecta tu clave API personal de Google AI Studio (cifrada en este móvil)</string>

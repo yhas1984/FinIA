@@ -7,7 +7,10 @@ import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.Purchase
 import com.gastos.repository.AccountAuthRepository
+import com.gastos.repository.AccountSessionStore
 import com.gastos.repository.AccountSubscriptionRepository
+import com.gastos.domain.account.AccountSessionState
+import com.gastos.domain.account.SubscriptionInfo
 import com.gastos.repository.ApiResult
 import com.gastos.repository.FinAiApiClient
 import com.gastos.repository.GoogleSessionSignOut
@@ -27,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -408,6 +412,40 @@ class BillingDeletionDurabilityTest {
         assertFalse(restarted.isConnecting.value)
         assertFalse(restarted.isPremium.value)
         verify(exactly = 1) { BillingClient.newBuilder(context) }
+    }
+
+    @Test
+    fun `after deletion and rearm a newly linked session grants premium without restart`() = billingTest {
+        val sessionState = MutableStateFlow(AccountSessionState())
+        val store = mockk<AccountSessionStore>(relaxed = true) {
+            every { state } returns sessionState
+        }
+        val manager = BillingManager(
+            context,
+            mockk(relaxed = true),
+            client,
+            SharedPreferencesBillingPreferences(encryptedPrefs),
+            store
+        ).also { managers += it }
+        assertTrue(manager.clearForAccountDeletion())
+
+        manager.onAccountSignedIn()
+        runCurrent()
+
+        // La sesión llega después del rearmado, como en un vínculo nuevo.
+        sessionState.value = AccountSessionState(
+            sessionToken = "new-session",
+            subscription = SubscriptionInfo(
+                productId = "finai_ai_150",
+                basePlanId = "mensual",
+                estado = "ACTIVA"
+            ),
+            managedAiEnabled = true,
+            lastStatusAtMs = System.currentTimeMillis()
+        )
+        runCurrent()
+
+        assertTrue(manager.isPremium.value)
     }
 
     private fun BillingManager.sealedForTest(): Boolean =

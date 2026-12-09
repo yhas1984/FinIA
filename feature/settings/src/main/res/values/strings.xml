@@ -2,7 +2,7 @@
     <string name="account_title">Cuenta</string>
     <string name="settings_title">Configuración</string>
     <string name="back">Volver</string>
-    <string name="settings_ai_section">Asistente IA</string>
+    <string name="settings_ai_section">Configuración de IA</string>
     <string name="settings_ai_description">La IA es opcional. Puedes usar el servicio gestionado de FinAI (IA Incluida, sin configurar claves), conectar tu propia cuenta de Google AI con una clave de Gemini, o seguir en modo manual y offline sin ninguna de las dos.</string>
     <string name="settings_ai_managed_title">Servicio FinAI (IA Incluida)</string>
     <string name="settings_ai_recommended">Recomendado</string>
@@ -135,4 +135,9 @@
     <string name="gemini_consent_footer">Puedes retirar este consentimiento y borrar la clave en Ajustes → IA opcional.</string>
     <string name="gemini_consent_withdraw">Retirar consentimiento</string>
     <string name="gemini_consent_active">IA con mi clave · Activada</string>
+    <string name="settings_retry_ai_price">Reintentar precio de IA Incluida</string>
+    <string name="settings_retry_pro_price">Reintentar precio de Pro de por vida</string>
+    <string name="settings_see_plans">Ver planes</string>
+    <string name="settings_ai_subscription_chip">Suscripción</string>
+    <string name="settings_instructions_save_hint">Escribe una instrucción para guardar</string>
 </resources>
