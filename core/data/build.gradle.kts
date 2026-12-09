@@ -10,7 +10,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 26
 
         val apiBaseUrl = providers.environmentVariable("FINAI_API_BASE_URL")
             .orElse("https://finai-ai-proxy.ymiydev.workers.dev")
