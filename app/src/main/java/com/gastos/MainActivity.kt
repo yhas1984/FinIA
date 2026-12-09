@@ -35,6 +35,7 @@ import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
 import com.gastos.extension.SafeLog
+import com.gastos.review.ReviewEligibilityGate
 import com.gastos.review.ReviewLaunchCoordinator
 import com.gastos.review.ReviewLaunchHandler
 import com.google.android.play.core.review.ReviewManagerFactory
@@ -97,6 +98,12 @@ class MainActivity : ComponentActivity() {
      * persistir el ciclo nuevo y suprime relanzamientos si la persistencia falla.
      */
     private val reviewLaunchHandler = ReviewLaunchHandler(reviewLaunchCoordinator)
+
+    /**
+     * La elegibilidad persistida arranca en `null` (aún sin lectura). Ese `null` no debe limpiar la
+     * supresión de un fallo de `markReviewAsked()` al recrear la activity: solo un `false` real.
+     */
+    private val reviewEligibilityGate = ReviewEligibilityGate(reviewLaunchCoordinator)
     private fun receiveDocument(intent: android.content.Intent?) {
         if (intent?.action == android.content.Intent.ACTION_SEND && (intent.type == "application/pdf" || intent.type?.startsWith("image/") == true)) {
             @Suppress("DEPRECATION")
@@ -182,13 +189,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel()
             val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-            val isReviewEligible by inAppReviewTracker.isEligibleForReview.collectAsStateWithLifecycle(initialValue = false)
+            val isReviewEligible by inAppReviewTracker.isEligibleForReview
+                .collectAsStateWithLifecycle<Boolean?>(initialValue = null)
             val lifecycleOwner = LocalLifecycleOwner.current
             var reviewEligibleNow by remember { mutableStateOf(false) }
 
             LaunchedEffect(isReviewEligible) {
-                reviewEligibleNow = isReviewEligible
-                if (!isReviewEligible) reviewLaunchCoordinator.clearSuppression()
+                // `null` = DataStore aún no ha emitido; una composición recreada no debe limpiar la
+                // supresión de un fallo de persistencia con el valor de relleno.
+                val eligible = reviewEligibilityGate.accept(isReviewEligible) ?: return@LaunchedEffect
+                reviewEligibleNow = eligible
             }
             // Nunca durante el onboarding ni con ajustes aún cargando. Si la elegibilidad llega
             // antes de terminar el onboarding, se lanza en cuanto el usuario ya tiene perfil.
