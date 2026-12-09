@@ -537,6 +537,7 @@ class EditInvoiceViewModel @Inject constructor(
 
     fun selectIrpfPreset(percent: Double, locale: Locale) {
         val formatted = if (percent == percent.toLong().toDouble()) percent.toLong().toString() else percent.toString()
+        val recalculable = canRecalcBreakdown(_form.value, locale)
         _form.update {
             it.copy(
                 irpfPercent = formatted,
@@ -544,13 +545,23 @@ class EditInvoiceViewModel @Inject constructor(
                 taxes = it.taxes.filter { row -> row.effect != TaxEffect.WITHHOLDING },
                 withheldAmountRead = null,
                 withheldRateRead = null,
-                baseImponible = "",
-                cuotaIva = "",
+                baseImponible = if (recalculable) "" else it.baseImponible,
+                cuotaIva = if (recalculable) "" else it.cuotaIva,
                 manualAmountAdjusted = false
             )
         }
-        recalcBreakdownFromTotal(locale)
+        if (recalculable) recalcBreakdownFromTotal(locale)
     }
+
+    /**
+     * Solo se puede reconstruir base/cuota cuando hay un IVA aplicable: un tipo
+     * parseable o filas de impuestos. En exentas o «sin identificar» la base es
+     * informativa y debe sobrevivir a los cambios de IRPF.
+     */
+    private fun canRecalcBreakdown(form: EditInvoiceForm, locale: Locale): Boolean =
+        form.vatEnabled &&
+            form.vatTreatment !in setOf(TaxTreatment.EXEMPT.name, TaxTreatment.OUT_OF_SCOPE.name) &&
+            (form.taxes.isNotEmpty() || LocalizedNumbers.parse(form.ivaPercent, locale) != null)
 
     private fun recalcBreakdownFromTotal(locale: Locale) {
         val current = _form.value
@@ -698,17 +709,18 @@ class EditInvoiceViewModel @Inject constructor(
 
     fun updateIrpfPercent(value: String, locale: Locale = Locale.getDefault()) {
         if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        val recalculable = canRecalcBreakdown(_form.value, locale)
         _form.update {
             it.copy(
                 irpfPercent = value,
-                baseImponible = "",
-                cuotaIva = "",
+                baseImponible = if (recalculable) "" else it.baseImponible,
+                cuotaIva = if (recalculable) "" else it.cuotaIva,
                 manualAmountAdjusted = false,
                 withheldAmountRead = null,
                 withheldRateRead = null
             )
         }
-        recalcBreakdownFromTotal(locale)
+        if (recalculable) recalcBreakdownFromTotal(locale)
     }
     fun updatePaisCodigo(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(paisCodigo = value) } }
     fun updateNifEmisor(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(nifEmisor = value) } }

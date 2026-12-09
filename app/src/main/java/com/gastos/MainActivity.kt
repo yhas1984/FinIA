@@ -639,10 +639,13 @@ fun FinAIApp(
                         isAutonomo = isAutonomo,
                         onNavigate = { route ->
                             if (route == Screen.Dashboard.route) {
-                                // Inicio siempre abre el dashboard. Sin saveState/restoreState:
-                                // una pila de Ajustes guardada no puede volver a colarse encima.
+                                // Inicio siempre abre el dashboard. Se guarda el estado del
+                                // carril actual (scroll/filtros) pero no se restaura encima:
+                                // restoreState volvía a abrir Ajustes y demás pantallas.
                                 navController.navigate(route) {
-                                    popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
                                     launchSingleTop = true
                                 }
                             } else {

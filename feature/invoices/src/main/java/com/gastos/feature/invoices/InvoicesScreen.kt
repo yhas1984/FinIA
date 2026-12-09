@@ -52,9 +52,9 @@ fun InvoicesScreen(
     var requestSearchFocus by remember { mutableStateOf(false) }
     LaunchedEffect(requestSearchFocus) {
         if (requestSearchFocus) {
-            searchFocus.requestFocus()
-            keyboard?.show()
-            requestSearchFocus = false
+            // El campo vive dentro del LazyColumn: si la lista está desplazada
+            // todavía no está compuesto y el foco no abriría el teclado.
+            listState.scrollToItem(0)
         }
     }
 
@@ -169,6 +169,15 @@ fun InvoicesScreen(
                 }
                 if (showSearch || uiState.query.isNotBlank()) {
                     item {
+                        LaunchedEffect(requestSearchFocus) {
+                            if (requestSearchFocus) {
+                                // Dentro del item el nodo ya está adjunto: el foco
+                                // y el teclado se piden cuando el campo existe.
+                                searchFocus.requestFocus()
+                                keyboard?.show()
+                                requestSearchFocus = false
+                            }
+                        }
                         OutlinedTextField(
                             value = uiState.query,
                             onValueChange = viewModel::search,
