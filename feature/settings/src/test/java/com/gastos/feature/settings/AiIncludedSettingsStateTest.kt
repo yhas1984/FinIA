@@ -29,6 +29,30 @@ class AiIncludedSettingsStateTest {
     }
 
     @Test
+    fun `an AI subscriber never shows the lifetime pro state`() {
+        assertEquals(
+            PremiumPlanStatus.AI_INCLUDED_PRO,
+            premiumPlanStatus(hasLifetimePro = false, isAiSubscriptionActive = true, isAiSessionLinked = false)
+        )
+        assertEquals(
+            PremiumPlanStatus.AI_INCLUDED_PRO,
+            premiumPlanStatus(hasLifetimePro = false, isAiSubscriptionActive = false, isAiSessionLinked = true)
+        )
+        assertEquals(
+            PremiumPlanStatus.NONE,
+            premiumPlanStatus(hasLifetimePro = false, isAiSubscriptionActive = false, isAiSessionLinked = false)
+        )
+    }
+
+    @Test
+    fun `lifetime pro keeps priority when the AI subscription is also active`() {
+        assertEquals(
+            PremiumPlanStatus.LIFETIME_PRO,
+            premiumPlanStatus(hasLifetimePro = true, isAiSubscriptionActive = true, isAiSessionLinked = true)
+        )
+    }
+
+    @Test
     fun `active linked session is shown as active`() {
         assertEquals(
             AiIncludedLinkStatus.ACTIVE,

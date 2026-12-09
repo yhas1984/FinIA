@@ -88,9 +88,20 @@ class BillingManager internal constructor(
         const val PREMIUM_SKU = BillingCatalog.PREMIUM_PRODUCT_ID
         const val AI_SUBSCRIPTION_SKU = BillingCatalog.AI_SUBSCRIPTION_PRODUCT_ID
 
-        internal fun resolvePremium(isDebugBuild: Boolean, playEntitled: Boolean, debugOverride: Boolean): Boolean {
-            return playEntitled || (isDebugBuild && debugOverride)
+        internal fun resolvePremium(
+            isDebugBuild: Boolean,
+            playEntitled: Boolean,
+            debugOverride: Boolean,
+            aiSubscriptionActive: Boolean = false
+        ): Boolean {
+            return playEntitled || aiSubscriptionActive || (isDebugBuild && debugOverride)
         }
+
+        internal fun resolveLifetimePro(
+            isDebugBuild: Boolean,
+            playEntitled: Boolean,
+            debugOverride: Boolean
+        ): Boolean = playEntitled || (isDebugBuild && debugOverride)
 
         internal fun nextAckDelayMillis(attempt: Int): Long = when (attempt.coerceAtLeast(0)) {
             0 -> 60_000L
@@ -133,15 +144,29 @@ class BillingManager internal constructor(
     private var debugOverride: Boolean = prefs.getBoolean(KEY_DEBUG_PREMIUM, if (isDebugBuild) legacyPremium else false)
     private var isStartingConnection: Boolean = false
     private var lastAutomaticRefreshAt: Long = 0L
-    private val _isPremium = MutableStateFlow(resolvePremium(isDebugBuild, playEntitled, debugOverride))
+    private val initialAiActive = !accountDeleted && prefs.getBoolean(KEY_AI_ACTIVE, false)
+    private val _hasLifetimePro = MutableStateFlow(
+        !accountDeleted && resolveLifetimePro(isDebugBuild, playEntitled, debugOverride)
+    )
+    /** Pro de por vida: pago único o override de debug. No incluye la suscripción IA. */
+    val hasLifetimePro: StateFlow<Boolean> = _hasLifetimePro.asStateFlow()
+    // La IA se inicializa antes que Premium para que el primer valor ya incluya el acceso efectivo.
+    private val _isAiSubscriptionActive = MutableStateFlow(initialAiActive)
+    val isAiSubscriptionActive: StateFlow<Boolean> = _isAiSubscriptionActive.asStateFlow()
+    private val _isPremium = MutableStateFlow(
+        if (accountDeleted) false else resolvePremium(
+            isDebugBuild = isDebugBuild,
+            playEntitled = playEntitled,
+            debugOverride = debugOverride,
+            aiSubscriptionActive = initialAiActive
+        )
+    )
     override val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
     private val _productDetails = MutableStateFlow<ProductDetails?>(null)
     val productDetails: StateFlow<ProductDetails?> = _productDetails.asStateFlow()
     private val _aiProductDetails = MutableStateFlow<ProductDetails?>(null)
     private val _aiPlanOffers = MutableStateFlow<List<AiPlanOffer>>(emptyList())
     val aiPlanOffers: StateFlow<List<AiPlanOffer>> = _aiPlanOffers.asStateFlow()
-    private val _isAiSubscriptionActive = MutableStateFlow(prefs.getBoolean(KEY_AI_ACTIVE, false))
-    val isAiSubscriptionActive: StateFlow<Boolean> = _isAiSubscriptionActive.asStateFlow()
     private val _aiSubscriptionPurchase = MutableStateFlow<SubscriptionPurchase?>(null)
     override val aiSubscriptionPurchase: StateFlow<SubscriptionPurchase?> = _aiSubscriptionPurchase.asStateFlow()
     private val _premiumPurchaseToken = MutableStateFlow<String?>(null)
@@ -173,6 +198,7 @@ class BillingManager internal constructor(
             // Aunque queden claves antiguas, una cuenta sellada no expone Premium ni IA.
             playEntitled = false
             debugOverride = false
+            _hasLifetimePro.value = false
             _isPremium.value = false
             _isAiSubscriptionActive.value = false
             _hasPendingPurchase.value = false
@@ -506,7 +532,7 @@ class BillingManager internal constructor(
         }
     }
 
-    private fun handleSubscriptionPurchases(purchasesList: List<Purchase>) {
+    internal fun handleSubscriptionPurchases(purchasesList: List<Purchase>) {
         if (accountDeleted) return
         val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
         val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
@@ -560,6 +586,7 @@ class BillingManager internal constructor(
         if (accountDeleted) return
         prefs.putAll(mapOf(KEY_AI_ACTIVE to active))
         _isAiSubscriptionActive.value = active
+        refreshPremiumState()
     }
 
     /**
@@ -905,7 +932,18 @@ class BillingManager internal constructor(
     }
 
     private fun refreshPremiumState() {
-        _isPremium.value = resolvePremium(isDebugBuild, playEntitled, debugOverride)
+        if (accountDeleted) {
+            _hasLifetimePro.value = false
+            _isPremium.value = false
+            return
+        }
+        _hasLifetimePro.value = resolveLifetimePro(isDebugBuild, playEntitled, debugOverride)
+        _isPremium.value = resolvePremium(
+            isDebugBuild = isDebugBuild,
+            playEntitled = playEntitled,
+            debugOverride = debugOverride,
+            aiSubscriptionActive = _isAiSubscriptionActive.value
+        )
     }
 
     fun debugSetPremium(value: Boolean) {
@@ -955,6 +993,7 @@ class BillingManager internal constructor(
         _purchaseError.value = null
         playEntitled = false
         debugOverride = false
+        _hasLifetimePro.value = false
         _isPremium.value = false
         _isAiSubscriptionActive.value = false
         setAiSubscriptionPurchase(null)

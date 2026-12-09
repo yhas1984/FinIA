@@ -155,7 +155,8 @@ fun AiModeChoiceScreen(
                 badge = "Sin configurar clave",
                 highlights = listOf(
                     "Listo en segundos, sin claves ni cuentas de Google AI",
-                    "150 escaneos y 150 consultas/mes · ${monthlyPrice ?: "Suscripción en Google Play"} · Sin permanencia"
+                    "150 escaneos y 150 consultas/mes · ${monthlyPrice ?: "Suscripción en Google Play"} · Sin permanencia",
+                    "Incluye todas las ventajas Pro: Drive automático, fotos en Drive, Sheets y CSV"
                 ),
                 icon = Icons.Outlined.AutoAwesome,
                 selected = selected == AiModeChoice.FINAI_SERVICE,

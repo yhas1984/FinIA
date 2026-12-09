@@ -163,16 +163,68 @@ class BillingDeletionDurabilityTest {
         every { products } returns listOf(BillingManager.PREMIUM_SKU)
     }
 
+    private fun aiPurchase(token: String) = mockk<Purchase> {
+        every { purchaseState } returns Purchase.PurchaseState.PURCHASED
+        every { purchaseToken } returns token
+        every { isAcknowledged } returns true
+        every { products } returns listOf(BillingManager.AI_SUBSCRIPTION_SKU)
+    }
+
+    @Test
+    fun `ai subscription alone grants effective premium without lifetime pro`() = billingTest {
+        val manager = manager()
+
+        manager.handleSubscriptionPurchases(listOf(aiPurchase("ai-token")))
+
+        assertTrue(manager.isPremium.value)
+        assertFalse(manager.hasLifetimePro.value)
+        assertEquals(true, encryptedValues["ai_subscription_active"])
+    }
+
+    @Test
+    fun `cancelling ai subscription removes effective premium`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPurchase("ai-token")))
+        assertTrue(manager.isPremium.value)
+
+        manager.handleSubscriptionPurchases(emptyList())
+
+        assertFalse(manager.isPremium.value)
+        assertFalse(manager.hasLifetimePro.value)
+        assertEquals(false, encryptedValues["ai_subscription_active"])
+    }
+
+    @Test
+    fun `cancelling ai keeps lifetime pro when it was already bought`() = billingTest {
+        encryptedValues["play_premium"] = true
+        encryptedValues["signed_grant"] = "signed"
+        encryptedValues["grant_subject"] = "subject"
+        encryptedValues["last_verified_at"] = System.currentTimeMillis()
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPurchase("ai-token")))
+        assertTrue(manager.hasLifetimePro.value)
+        assertTrue(manager.isPremium.value)
+
+        manager.handleSubscriptionPurchases(emptyList())
+
+        assertTrue(manager.hasLifetimePro.value)
+        assertTrue(manager.isPremium.value)
+    }
+
     @Test
     fun `after clear resume refresh and late callbacks do not write or repopulate`() = billingTest {
         encryptedValues["play_premium"] = true
         encryptedValues["signed_grant"] = "signed"
         encryptedValues["grant_subject"] = "subject"
+        encryptedValues["last_verified_at"] = System.currentTimeMillis()
         encryptedValues["ack_token"] = "ack"
         encryptedValues["ai_ack_token"] = "ai-ack"
+        encryptedValues["ai_subscription_active"] = true
         encryptedValues["last_sync_at"] = 1L
         val manager = manager()
 
+        assertTrue(manager.isPremium.value)
+        assertTrue(manager.hasLifetimePro.value)
         assertTrue(manager.clearForAccountDeletion())
         assertEquals(true, encryptedValues["account_deleted"])
         assertEquals(true, legacyValues["account_deleted"])
@@ -192,6 +244,8 @@ class BillingDeletionDurabilityTest {
         assertFalse(encryptedValues.containsKey("last_sync_at"))
         assertFalse(legacyValues.containsKey("ack_token"))
         assertFalse(manager.isPremium.value)
+        assertFalse(manager.hasLifetimePro.value)
+        assertFalse(manager.isAiSubscriptionActive.value)
     }
 
     @Test

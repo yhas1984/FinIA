@@ -33,6 +33,7 @@ data class SettingsUiState(
     val isApiKeyValidating: Boolean = false,
     val apiKeyValidation: ApiKeyValidation = ApiKeyValidation.None,
     val isPremium: Boolean = false,
+    val hasLifetimePro: Boolean = false,
     val productDetails: ProductDetails? = null,
     val isBillingConnecting: Boolean = false,
     val purchaseError: String? = null,
@@ -174,6 +175,11 @@ class SettingsViewModel @Inject constructor(
                         settings = it.settings.copy(isPro = premium)
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.hasLifetimePro.collect { lifetime ->
+                _uiState.update { it.copy(hasLifetimePro = lifetime) }
             }
         }
         viewModelScope.launch {

@@ -221,6 +221,11 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Text(
+                                text = stringResource(R.string.settings_ai_managed_pro_included),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             OutlinedButton(
                                 onClick = onNavigateToPremium,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

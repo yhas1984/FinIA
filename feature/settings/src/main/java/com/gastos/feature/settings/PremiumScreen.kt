@@ -32,6 +32,11 @@ fun PremiumScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
     val showTopAiSection = premiumAiSectionAtTop(focusAiIncluded, uiState.isAiIncludedEnabled)
+    val planStatus = premiumPlanStatus(
+        hasLifetimePro = uiState.hasLifetimePro,
+        isAiSubscriptionActive = uiState.isAiSubscriptionActive,
+        isAiSessionLinked = aiSubscriptionLinked(accountState.session)
+    )
     val context = LocalContext.current
     val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
@@ -55,7 +60,7 @@ fun PremiumScreen(
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (uiState.isPremium && !accountState.isSignedIn && showLegacyProBanner) {
+            if (uiState.hasLifetimePro && !accountState.isSignedIn && showLegacyProBanner) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -157,7 +162,8 @@ fun PremiumScreen(
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (uiState.isPremium) {
+            when (planStatus) {
+                PremiumPlanStatus.LIFETIME_PRO -> {
                 // S09.2 Estado activo: sin párrafo de venta repetido
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -199,6 +205,7 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
                 ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
+                ProIncludedFeatureRow("Google Sheets")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -251,7 +258,81 @@ fun PremiumScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else {
+                }
+                PremiumPlanStatus.AI_INCLUDED_PRO -> {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column {
+                                    Text(
+                                        text = "Pro incluido con tu Suscripción IA",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Activo mientras tu suscripción IA esté vigente",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ProIncludedFeatureRow("CSV del resumen de IVA")
+                    ProIncludedFeatureRow("Libro de facturas con NIF")
+                    ProIncludedFeatureRow("Fotos de facturas en Drive")
+                    ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
+                    ProIncludedFeatureRow("Google Sheets")
+                    ProIncludedFeatureRow("Chat con más memoria")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                    "https://play.google.com/store/account/subscriptions?package=com.gastos.ingresos"
+                                )
+                            )
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text("Gestionar suscripción en Play")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Las ventajas Pro van incluidas en IA Incluida. Tus facturas siguen en este móvil y en tu Google Drive.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!staticPro) uiState.billingNotice?.let { notice ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                PremiumPlanStatus.NONE -> {
                 val price = uiState.productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
 
                 Card(
@@ -296,6 +377,7 @@ fun PremiumScreen(
                 ProIncludedFeatureRow("Libro de facturas con NIF")
                 ProIncludedFeatureRow("Fotos de facturas en Drive")
                 ProIncludedFeatureRow("Copia cifrada automática (hasta 5 versiones)")
+                ProIncludedFeatureRow("Google Sheets")
                 ProIncludedFeatureRow(
                     if (uiState.isAiIncludedEnabled) {
                         "Chat con más memoria (con tu clave o IA Incluida)"
@@ -401,6 +483,7 @@ fun PremiumScreen(
                             .heightIn(min = 56.dp)
                             .minimumInteractiveComponentSize()
                     ) { Text(PRO_WAITLIST_CTA) }
+                }
                 }
             }
 
@@ -628,6 +711,19 @@ internal fun aiIncludedPurchaseState(
 internal fun premiumAiSectionAtTop(focusAiIncluded: Boolean, isAiIncludedEnabled: Boolean): Boolean =
     focusAiIncluded && isAiIncludedEnabled
 
+/** Los tres estados que puede mostrar la cabecera de Premium. */
+internal enum class PremiumPlanStatus { LIFETIME_PRO, AI_INCLUDED_PRO, NONE }
+
+internal fun premiumPlanStatus(
+    hasLifetimePro: Boolean,
+    isAiSubscriptionActive: Boolean,
+    isAiSessionLinked: Boolean
+): PremiumPlanStatus = when {
+    hasLifetimePro -> PremiumPlanStatus.LIFETIME_PRO
+    isAiSubscriptionActive || isAiSessionLinked -> PremiumPlanStatus.AI_INCLUDED_PRO
+    else -> PremiumPlanStatus.NONE
+}
+
 @Composable
 internal fun AiIncludedSection(
     monthlyPrice: String?,
@@ -659,7 +755,7 @@ internal fun AiIncludedSection(
             )
             when {
                 isLinked -> Text(
-                    "Suscripción activa y vinculada. La IA usa la cuota gestionada sin configurar clave.",
+                    "Suscripción activa y vinculada. La IA usa la cuota gestionada sin configurar clave y también tienes todas las ventajas Pro: copia y fotos en tu Google Drive, Google Sheets, CSV y memoria ampliada.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -685,6 +781,11 @@ internal fun AiIncludedSection(
             Text(
                 text = "150 escaneos/mes · 150 consultas/mes · Sin configurar clave",
                 style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = "Incluye todas las ventajas Pro mientras esté activa: copia automática y fotos en tu Google Drive, Google Sheets, CSV del resumen de IVA y chat con más memoria.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = "Se renueva cada mes o año. Cancela cuando quieras. Sin permanencia.",

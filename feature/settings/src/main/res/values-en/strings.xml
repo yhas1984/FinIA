@@ -9,6 +9,7 @@
     <string name="settings_ai_managed_pending">Waiting to be linked</string>
     <string name="settings_ai_managed_inactive">Not active</string>
     <string name="settings_ai_managed_quota">%1$d scans · %2$d queries left</string>
+    <string name="settings_ai_managed_pro_included">Includes every Pro benefit: backup and photos in your Google Drive, Google Sheets, VAT summary CSV and extended memory.</string>
     <string name="settings_ai_managed_cta">Activate or manage AI Included</string>
     <string name="settings_ai_owned_title">Your own Google AI account (Gemini key)</string>
     <string name="settings_ai_both_active">AI Included is used first. Your Gemini key is the backup if the monthly quota runs out.</string>

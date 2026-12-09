@@ -9,6 +9,7 @@
     <string name="settings_ai_managed_pending">Pendiente de vincular</string>
     <string name="settings_ai_managed_inactive">No activa</string>
     <string name="settings_ai_managed_quota">%1$d escaneos · %2$d consultas restantes</string>
+    <string name="settings_ai_managed_pro_included">Incluye todas las ventajas Pro: copia y fotos en tu Google Drive, Google Sheets, CSV del resumen de IVA y memoria ampliada.</string>
     <string name="settings_ai_managed_cta">Activar o gestionar IA Incluida</string>
     <string name="settings_ai_owned_title">Tu propia cuenta de Google AI (clave Gemini)</string>
     <string name="settings_ai_both_active">Se usa primero IA Incluida. Tu clave de Gemini queda como respaldo si se agota la cuota mensual.</string>

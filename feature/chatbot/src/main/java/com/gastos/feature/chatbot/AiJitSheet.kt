@@ -72,7 +72,7 @@ fun AiJitSheet(
                 JitOptionCard(
                     title = "Usar el servicio de FinAI · IA Incluida",
                     badge = "Sin configurar clave",
-                    description = priceLine + "150 escaneos y 150 consultas/mes. Sin permanencia.",
+                    description = priceLine + "150 escaneos y 150 consultas/mes. Sin permanencia. Incluye todas las ventajas Pro: Drive, fotos, Sheets y CSV.",
                     enabled = !isOffline,
                     highlighted = true,
                     onClick = {
