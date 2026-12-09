@@ -24,6 +24,10 @@ export async function ensureUserProfile(
       throw new ApiError(403, "SIN_SUSCRIPCION", "La cuenta está eliminada.");
     }
     const existing = await tx.get(path);
+    if (isDeletedProfile(existing)) {
+      // Legacy tombstone (c478a45): the profile was deleted, do not resurrect it.
+      throw new ApiError(403, "SIN_SUSCRIPCION", "La cuenta está eliminada.");
+    }
     if (existing) return existing;
     const nowIso = isoSeconds(nowMs);
     const fresh = {
@@ -44,7 +48,7 @@ export async function assertActiveUser(firestore: Firestore, uid: string): Promi
     firestore.get(await deletedAccountPath(uid)),
     firestore.get(`users/${uid}`),
   ]);
-  if (isDeletedProfile(tombstone) || !user) {
+  if (isDeletedProfile(tombstone) || !user || isDeletedProfile(user)) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "La cuenta no está activa.");
   }
 }

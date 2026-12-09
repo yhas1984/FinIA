@@ -1,6 +1,6 @@
 import { beforeEach, beforeAll, describe, expect, it } from "vitest";
 import { handleRequest } from "../src/index";
-import { deletedAccountPath } from "../src/account-state";
+import { assertActiveUser, deletedAccountPath, ensureUserProfile } from "../src/account-state";
 import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
@@ -96,6 +96,64 @@ describe("health, account profile and account deletion", () => {
     expect(body.profile_type).toBeNull();
     expect(body.auth_providers).toContain("google.com");
     expect(db.docs.has("users/uid-profile")).toBe(true);
+  });
+
+  it("rejects a legacy deleted_at profile instead of returning it", async () => {
+    db.docs.set("users/uid-legacy-profile", {
+      uid: "uid-legacy-profile",
+      email: "legacy@example.com",
+      auth_providers: ["google.com"],
+      profile_type: "particular",
+      created_at: "2026-12-01T00:00:00Z",
+      updated_at: "2026-12-01T00:00:00Z",
+      deleted_at: "2026-12-08T10:00:00Z",
+    });
+    const token = await signFirebaseToken(env, keys, { uid: "uid-legacy-profile" });
+    const response = await handleRequest(request("/v2/account/profile", { token }), env, deps);
+    expect(response.status).toBe(410);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.codigo).toBe("CUENTA_ELIMINADA");
+    expect(body.mensaje).toBe("Esta cuenta fue eliminada.");
+  });
+
+  it("does not resurrect a legacy deleted_at profile in ensureUserProfile", async () => {
+    db.docs.set("users/uid-legacy-ensure", {
+      uid: "uid-legacy-ensure",
+      email: "legacy@example.com",
+      auth_providers: ["google.com"],
+      created_at: "2026-12-01T00:00:00Z",
+      deleted_at: "2026-12-08T10:00:00Z",
+    });
+    await expect(
+      ensureUserProfile(
+        db,
+        {
+          uid: "uid-legacy-ensure",
+          email: "legacy@example.com",
+          providers: ["google.com"],
+          authTime: null,
+        },
+        NOW,
+      ),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "SIN_SUSCRIPCION",
+      message: "La cuenta está eliminada.",
+    });
+    expect(db.docs.get("users/uid-legacy-ensure")?.deleted_at).toBe("2026-12-08T10:00:00Z");
+  });
+
+  it("treats a legacy deleted_at profile as inactive in assertActiveUser", async () => {
+    db.docs.set("users/uid-legacy-active", {
+      uid: "uid-legacy-active",
+      email: "legacy@example.com",
+      deleted_at: "2026-12-08T10:00:00Z",
+    });
+    await expect(assertActiveUser(db, "uid-legacy-active")).rejects.toMatchObject({
+      status: 403,
+      code: "SIN_SUSCRIPCION",
+      message: "La cuenta no está activa.",
+    });
   });
 
   it("updates profile_type and preserves created_at", async () => {

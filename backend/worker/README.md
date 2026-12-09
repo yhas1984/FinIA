@@ -84,6 +84,11 @@ solo para el aislamiento 409, quitándolo al borrar. La marca dura 48 h tras con
 falló y hay que reintentar; el Cron la purga al vencer. El registro mínimo de compra
 (`token_hash`, producto, estado, fechas) se conserva 5 años.
 
+Los perfiles con `deleted_at` escritos por la versión anterior del Worker se tratan como
+eliminados (`410 CUENTA_ELIMINADA` al leer el perfil y `403 SIN_SUSCRIPCION` al verificar o usar
+la IA) y nunca se resucitan. El script `scripts/migrate-legacy-tombstones.mjs` los migra a
+`deleted_accounts/{sha256(uid)}` y elimina `users/{uid}` (ver «Migración única»).
+
 Las operaciones de cuota usan una transacción de Firestore (`beginTransaction` + `batchGet` +
 `commit`) y reintentan ante `ABORTED`. El Cron diario (`03:00 UTC`) pagina la limpieza de
 idempotencia, expira suscripciones, revoca compras anuladas con `voidedpurchases.list` y purga
@@ -127,6 +132,25 @@ La suite usa un Firestore en memoria y un `fetch` simulado para Play, Gemini, OA
 Firebase Auth. Cubre estados de `subscriptionsv2`, `linkedPurchaseToken`, Play Integrity,
 concurrencia de cuota, idempotencia, reembolsos 5xx vs 422, bloqueo de `3.8-flash`, validación
 de archivos/chat, cuenta y borrado, CORS y auditoría de logs.
+
+## Migración única de tombstones legacy
+
+El commit `c478a45` guardó el tombstone dentro de `users/{uid}`. Antes de desplegar sobre una
+base que haya usado esa versión, ejecuta el script desde `backend/worker` (dry-run por defecto):
+
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=/ruta/cuenta-servicio.json \
+FIREBASE_PROJECT_ID=finai-501616 FIRESTORE_DATABASE_ID=finai \
+node scripts/migrate-legacy-tombstones.mjs
+
+# Revisa el recuento y aplica:
+GOOGLE_APPLICATION_CREDENTIALS=/ruta/cuenta-servicio.json \
+FIREBASE_PROJECT_ID=finai-501616 FIRESTORE_DATABASE_ID=finai \
+node scripts/migrate-legacy-tombstones.mjs --apply
+```
+
+Solo lee `users` con `deleted_at`, es idempotente y no imprime `uid` ni correo; con `--verbose`
+muestra únicamente el hash. No necesita secretos del Worker y no toca `backend/billing`.
 
 ## Despliegue
 

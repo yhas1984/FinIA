@@ -198,6 +198,29 @@ describe("subscription verification and status", () => {
     expect(((await response.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
   });
 
+  it("rejects verification for a legacy deleted profile without resurrecting it", async () => {
+    db.docs.set(`users/${UID}`, {
+      uid: UID,
+      email: "legacy@example.com",
+      auth_providers: ["google.com"],
+      deleted_at: "2026-12-08T10:00:00Z",
+    });
+    mock.playSubscription = subscriptionPlay();
+    const response = await verify({
+      package_name: "com.gastos.ingresos",
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      base_plan_id: "mensual",
+      purchase_token: PURCHASE,
+    });
+    expect(response.status).toBe(403);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.codigo).toBe("SIN_SUSCRIPCION");
+    expect(body.mensaje).toBe("La cuenta está eliminada.");
+    expect(db.docs.get(`users/${UID}`)?.deleted_at).toBe("2026-12-08T10:00:00Z");
+    expect([...db.docs.keys()].some((key) => key.startsWith("entitlements/"))).toBe(false);
+  });
+
   it("verifies legacy finai_premium as a one-time purchase", async () => {
     mock.playProduct = productPurchase();
     const response = await verify({
