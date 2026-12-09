@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,7 +15,6 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.annotation.StringRes
@@ -328,7 +328,7 @@ internal fun dashboardFabStyle(colors: ColorScheme): DashboardFabStyle = Dashboa
 
 private data class FloatingButtonSpec(
     val id: String,
-    val icon: ImageVector,
+    val icon: @Composable () -> Unit,
     val contentDescription: String,
     val onClick: () -> Unit,
     val shape: Shape,
@@ -477,7 +477,13 @@ fun FinAIApp(
             val style = dashboardFabStyle(MaterialTheme.colorScheme)
             FloatingButtonSpec(
                 id = FloatingButtonIds.DASHBOARD_AI,
-                icon = Icons.Rounded.AutoAwesome,
+                icon = {
+                    Image(
+                        painter = painterResource(R.drawable.ic_finai_assistant),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
                 contentDescription = stringResource(R.string.open_ai_assistant),
                 onClick = {
                     settingsModel.markAssistantFabOnboardingSeen()
@@ -501,7 +507,7 @@ fun FinAIApp(
         }
         Screen.Invoices.route -> if (reformEnabled) null else FloatingButtonSpec(
             id = FloatingButtonIds.EXPENSES_ADD,
-            icon = Icons.Filled.Add,
+            icon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(24.dp)) },
             contentDescription = stringResource(R.string.new_expense),
             onClick = { navController.navigate("edit_invoice/0") { launchSingleTop = true } },
             shape = MaterialTheme.shapes.large,
@@ -513,7 +519,7 @@ fun FinAIApp(
         )
         Screen.Incomes.route -> if (reformEnabled) null else FloatingButtonSpec(
             id = FloatingButtonIds.INCOMES_ADD,
-            icon = Icons.Filled.Add,
+            icon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(24.dp)) },
             contentDescription = stringResource(R.string.new_income),
             onClick = { navController.navigate("edit_income/0") { launchSingleTop = true } },
             shape = MaterialTheme.shapes.large,
