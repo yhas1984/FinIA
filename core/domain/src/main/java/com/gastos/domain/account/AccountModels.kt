@@ -63,6 +63,8 @@ data class AccountSessionState(
     val managedAiEnabled: Boolean = false,
     /** Token/compra presente pero hay que volver a vincular (no es cuota agotada). */
     val needsRelink: Boolean = false,
+    /** Este móvil perdió su slot de los 3; la suscripción sigue existiendo en la cuenta. */
+    val deviceUnlinked: Boolean = false,
     val warning: String? = null,
     /**
      * Momento de la última verificación del estado con `/v2` (o del vínculo verificado).

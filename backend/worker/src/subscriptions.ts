@@ -32,7 +32,12 @@ import {
   type PeriodInfo,
 } from "./quota";
 import { createSessionToken } from "./session";
-import { assertSessionDevice, mergeDevices, requireDeviceHash } from "./devices";
+import {
+  assertSessionDevice,
+  mergeDevices,
+  optionalDeviceHash,
+  touchDeviceUsage,
+} from "./devices";
 import {
   PURCHASE_TOKEN_RE,
   isPlainObject,
@@ -190,8 +195,9 @@ export async function verifySubscription(
   checkRateLimit(user.uid, env, deps.now());
   const body = parseVerifyBody(await readLimitedText(request, 8 * 1024));
   await ensureUserProfile(deps.firestore, user, deps.now());
-  // /verify ocupa un slot desde esta versión: sin identificación no hay límite que aplicar.
-  const deviceHash = await requireDeviceHash(request);
+  // Sin cabecera solo se acepta durante la ventana de gracia de apps antiguas; en ese caso
+  // se emite un token legacy sin `dev` y no se ocupa slot.
+  const deviceHash = await optionalDeviceHash(request, env, deps.now());
 
   if ((body.product_type ?? "subs") === "inapp") {
     return verifyInApp(env, deps, user, body);
@@ -320,7 +326,9 @@ export async function verifySubscription(
       fecha_reinicio_ms: period.reiniciaMs,
       ai_incluida: true,
       linked_from_token_hash: linkedHash,
-      dispositivos: mergeDevices(currentEnt, deviceHash, nowMs),
+      dispositivos: deviceHash
+        ? mergeDevices(currentEnt, deviceHash, nowMs)
+        : (currentEnt?.dispositivos ?? []),
       created_at: currentEnt?.created_at || nowIso,
       updated_at: nowIso,
     };
@@ -336,7 +344,12 @@ export async function verifySubscription(
 
   const session = await createSessionToken(
     env,
-    { uid: user.uid, tokenHash, pkg: packageName, dev: deviceHash },
+    {
+      uid: user.uid,
+      tokenHash,
+      pkg: packageName,
+      ...(deviceHash ? { dev: deviceHash } : {}),
+    },
     nowMs,
   );
   return jsonResponse(
@@ -486,9 +499,9 @@ export async function renewSession(
     throw new ApiError(400, "ENTRADA_INVALIDA", "X-App-Package no permitido.");
   }
 
-  // La ruta de recuperación ocupa un slot igual que /verify: sin identificador no se
-  // puede aplicar el límite de 3 dispositivos y se convertiría en una vía de bypass.
-  const deviceHash = await requireDeviceHash(request);
+  // La ruta de recuperación ocupa un slot igual que /verify. Durante la ventana de gracia
+  // se acepta a un cliente antiguo sin cabecera y se emite un token legacy sin `dev`.
+  const deviceHash = await optionalDeviceHash(request, env, deps.now());
 
   const nowMs = deps.now();
   const active = (await entitlementsForUid(deps.firestore, user.uid))
@@ -500,30 +513,36 @@ export async function renewSession(
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción activa vinculada a esta cuenta.");
   }
 
-  const device = deviceHash;
   const tokenHash = active.token_hash;
-  await deps.firestore.runTransaction(async (tx) => {
-    const path = `entitlements/${tokenHash}`;
-    const raw = await tx.get(path);
-    const current = normalizeEntitlement(raw);
-    if (!current || current.uid !== user.uid || !hasManagedAiAccess(current, nowMs)) {
-      throw new ApiError(
-        403,
-        "SIN_SUSCRIPCION",
-        "No hay una suscripción activa vinculada a esta cuenta.",
-      );
-    }
-    // Mismo criterio que /verify: si el móvil es nuevo, entra sustituyendo al más antiguo.
-    tx.set(path, {
-      ...(raw ?? {}),
-      dispositivos: mergeDevices(current, device, nowMs),
-      updated_at: isoSeconds(nowMs),
+  if (deviceHash) {
+    await deps.firestore.runTransaction(async (tx) => {
+      const path = `entitlements/${tokenHash}`;
+      const raw = await tx.get(path);
+      const current = normalizeEntitlement(raw);
+      if (!current || current.uid !== user.uid || !hasManagedAiAccess(current, nowMs)) {
+        throw new ApiError(
+          403,
+          "SIN_SUSCRIPCION",
+          "No hay una suscripción activa vinculada a esta cuenta.",
+        );
+      }
+      // Mismo criterio que /verify: si el móvil es nuevo, entra sustituyendo al más antiguo.
+      tx.set(path, {
+        ...(raw ?? {}),
+        dispositivos: mergeDevices(current, deviceHash, nowMs),
+        updated_at: isoSeconds(nowMs),
+      });
     });
-  });
+  }
 
   const session = await createSessionToken(
     env,
-    { uid: user.uid, tokenHash: active.token_hash, pkg: packageName, dev: deviceHash },
+    {
+      uid: user.uid,
+      tokenHash: active.token_hash,
+      pkg: packageName,
+      ...(deviceHash ? { dev: deviceHash } : {}),
+    },
     nowMs,
   );
   const period = periodForEntitlement(active, nowMs);
@@ -551,18 +570,15 @@ export async function subscriptionStatus(
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
   }
   await assertActiveUser(deps.firestore, session.sub);
-  await assertSessionDevice(request, session, ent, deps.now());
+  const nowMs = deps.now();
+  await assertSessionDevice(request, session, ent, nowMs, env);
+  // Usar /status también mantiene vivo el slot frente a la LRU, con una escritura por hora.
+  if (session.dev) {
+    ent = await touchDeviceUsage(deps, ent, session.dev, nowMs);
+  }
 
   const url = new URL(request.url);
   const wantsRefresh = url.searchParams.get("refrescar") === "true";
-  if (wantsRefresh && !session.dev) {
-    // Un token legacy no se renueva: la app debe revincular para ligar la sesión al móvil.
-    throw new ApiError(
-      403,
-      "SIN_SUSCRIPCION",
-      "Vuelve a vincular la suscripción en este dispositivo.",
-    );
-  }
   const purchaseToken = request.headers.get("x-purchase-token");
   if (wantsRefresh && purchaseToken) {
     if (!PURCHASE_TOKEN_RE.test(purchaseToken)) {
@@ -585,7 +601,6 @@ export async function subscriptionStatus(
     if (!lineItem?.expiryTime) {
       throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción no está activa.");
     }
-    const nowMs = deps.now();
     const expiryMs = Date.parse(lineItem.expiryTime);
     const estado = playStateToEstado(play.subscriptionState, expiryMs, nowMs);
     const startMs = play.startTime ? Date.parse(play.startTime) : ent.inicio_ciclo_ms;
@@ -626,7 +641,6 @@ export async function subscriptionStatus(
     });
   }
 
-  const nowMs = deps.now();
   const period = periodForEntitlement(ent, nowMs);
   const existingQuota = await readQuota(deps.firestore, session.th, period.periodo);
   if (!hasManagedAiAccess(ent, nowMs)) {

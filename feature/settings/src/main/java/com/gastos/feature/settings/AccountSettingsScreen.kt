@@ -40,6 +40,7 @@ fun AccountSettingsSection(
     var passwordVisible by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showReauth by remember { mutableStateOf(false) }
+    var showRecoverDevice by remember { mutableStateOf(false) }
     var legalAccepted by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
 
@@ -72,7 +73,7 @@ fun AccountSettingsSection(
         val linkError = state.linkError
         (linkError ?: state.error)?.let { message ->
             Notice(
-                text = message,
+                text = noticeSummary(message),
                 isError = true,
                 onDismiss = {
                     viewModel.clearMessage()
@@ -224,7 +225,8 @@ fun AccountSettingsSection(
                 }
                 SubscriptionStatusCard(
                     state = state,
-                    onLink = { viewModel.linkSubscription() }
+                    onLink = { viewModel.linkSubscription() },
+                    onRecover = { showRecoverDevice = true }
                 )
                 TextButton(
                     onClick = { viewModel.signOut() },
@@ -274,6 +276,30 @@ fun AccountSettingsSection(
             }
         )
     }
+
+    if (showRecoverDevice) {
+        AlertDialog(
+            onDismissRequest = { showRecoverDevice = false },
+            title = { Text("Recuperar este móvil") },
+            text = {
+                Text(
+                    "Este móvil sustituirá al que llevaba más tiempo sin usarse. " +
+                        "Los otros dos seguirán vinculados."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRecoverDevice = false
+                        viewModel.recoverDeviceSlot()
+                    }
+                ) { Text("Recuperar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRecoverDevice = false }) { Text("Cancelar") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -303,7 +329,11 @@ private fun TermsAcceptance(
 }
 
 @Composable
-private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
+private fun SubscriptionStatusCard(
+    state: AccountUiState,
+    onLink: () -> Unit,
+    onRecover: () -> Unit
+) {
     val subscription = state.session.subscription
     if (subscription == null && state.session.sessionToken == null && !state.playSubscriptionActive) return
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))) {
@@ -331,7 +361,14 @@ private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
-            if (state.playSubscriptionActive &&
+            if (state.session.deviceUnlinked) {
+                // Recuperación explícita: /session sustituye al móvil más antiguo. Nunca un
+                // reintento ciego de /status, que seguiría devolviendo el mismo 403.
+                Button(
+                    onClick = onRecover,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Recuperar este móvil") }
+            } else if (state.playSubscriptionActive &&
                 (state.session.sessionToken == null || state.session.needsRelink)
             ) {
                 Text(
@@ -352,6 +389,17 @@ private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
         }
     }
 }
+
+/**
+ * El aviso superior debe caber a fontScale 200 %. El detalle largo se queda en la tarjeta;
+ * aquí solo va la causa en una línea.
+ */
+internal fun noticeSummary(message: String): String =
+    if (message.startsWith("No se pudo verificar tu suscripción de IA con Google Play")) {
+        "No pudimos verificar tu suscripción con Google Play."
+    } else {
+        message
+    }
 
 @Composable
 internal fun Notice(
@@ -376,16 +424,17 @@ internal fun Notice(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // En Material 3 la acción que confirma va la última: primero se descarta.
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cerrar") }
                 if (actionLabel != null && onAction != null) {
                     TextButton(
                         onClick = onAction,
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text(actionLabel) }
                 }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Cerrar") }
             }
         }
     }

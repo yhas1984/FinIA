@@ -225,7 +225,11 @@ class AccountCoordinator @Inject constructor(
                     return
                 }
                 is ApiResult.Failure -> {
-                    if (result.code == "SIN_CUENTA") return
+                    // Un dispositivo expulsado no se arregla reintentando /verify: la tarjeta
+                    // ofrece la recuperación explícita por /session.
+                    if (result.code == "SIN_CUENTA" ||
+                        result.code == "DISPOSITIVO_NO_VINCULADO"
+                    ) return
                     if (index == delays.lastIndex) {
                         // Sin vínculo tras agotar reintentos: persistir la degradación y avisar.
                         runCatching {

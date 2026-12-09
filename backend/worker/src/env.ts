@@ -9,6 +9,12 @@ export interface Env {
   PLAY_BASE_PLAN_IDS?: string;
   REQUIRE_PLAY_INTEGRITY?: string;
 
+  /**
+   * Fin de la ventana en la que `/verify` y `/session` aceptan clientes antiguos sin
+   * `X-Device-Instance-Id`. Pasada la fecha, la cabecera es obligatoria (400).
+   */
+  DEVICE_HEADER_GRACE_UNTIL?: string;
+
   ALLOWED_CORS_ORIGINS?: string;
 
   GEMINI_API_KEY: string;

@@ -103,6 +103,31 @@ class PremiumScreenStateTest {
         assertFalse(state.annualEnabled)
     }
     @Test
+    fun `the recommended badge moves to its own line at 200 percent`() {
+        assertFalse(aiIncludedBadgeOnOwnLine(1.0f))
+        assertFalse(aiIncludedBadgeOnOwnLine(1.5f))
+        assertTrue(aiIncludedBadgeOnOwnLine(1.6f))
+        assertTrue(aiIncludedBadgeOnOwnLine(2.0f))
+    }
+
+    @Test
+    fun `a device unlinked from the slots never offers buying again`() {
+        val state = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = false,
+            isLinked = false,
+            isDeviceUnlinked = true
+        )
+
+        assertFalse(state.showLink)
+        assertFalse(state.showReconnect)
+        assertFalse(state.showPurchaseButtons)
+        assertFalse(state.monthlyEnabled)
+        assertFalse(state.annualEnabled)
+    }
+
+    @Test
     fun `needsRelink hides the link until the subscription is verified again`() {
         val session = com.gastos.domain.account.AccountSessionState(
             sessionToken = "session-1",

@@ -655,6 +655,7 @@ class AIService @Inject constructor(
                         "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini.",
                         needsRelink = false
                     )
+                    "DISPOSITIVO_NO_VINCULADO" -> aiSessionProvider.markDeviceUnlinked()
                     "SIN_SUSCRIPCION" -> aiSessionProvider.disableManaged(
                         "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini.",
                         needsRelink = true
@@ -674,6 +675,8 @@ class AIService @Inject constructor(
 
     private fun managedFailureMessage(failure: ApiResult.Failure): String = when (failure.code) {
         "CUOTA_AGOTADA" -> "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini."
+        "DISPOSITIVO_NO_VINCULADO" ->
+            "Este móvil ya no está entre los 3 vinculados a tu IA. Recupéralo desde Ajustes → Cuenta."
         "SIN_SUSCRIPCION" -> "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini."
         "TOKEN_INVALIDO" -> "Tu sesión de IA ha caducado. Vuelve a iniciar sesión."
         "ENTRADA_INVALIDA" -> failure.message

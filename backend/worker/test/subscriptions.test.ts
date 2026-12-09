@@ -501,7 +501,9 @@ describe("subscription verification and status", () => {
       deps,
     );
     expect(evicted.status).toBe(403);
-    expect(((await evicted.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+    expect(((await evicted.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
 
     const chat = await handleRequest(
       request("/v2/ai/chat", {
@@ -523,7 +525,9 @@ describe("subscription verification and status", () => {
       deps,
     );
     expect(chat.status).toBe(403);
-    expect(((await chat.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+    expect(((await chat.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
   });
 
   it("rejects a session used from another device or without the header", async () => {
@@ -546,7 +550,9 @@ describe("subscription verification and status", () => {
       deps,
     );
     expect(other.status).toBe(403);
-    expect(((await other.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+    expect(((await other.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
   });
 
   it("keeps accepting a legacy session without device until it expires", async () => {
@@ -572,8 +578,8 @@ describe("subscription verification and status", () => {
       env,
       deps,
     );
-    expect(refresh.status).toBe(403);
-    expect(((await refresh.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+    // Un token legacy puede refrescar su estado: la ruta no emite tokens ni ocupa slot.
+    expect(refresh.status).toBe(200);
   });
 
   it("rejects renewing a session without the device header", async () => {
@@ -609,6 +615,176 @@ describe("subscription verification and status", () => {
       expect(response.status).toBe(400);
       expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
     }
+  });
+
+  it("rejects an inapp verification without the device header", async () => {
+    mock.playProduct = productPurchase();
+    const response = await handleRequest(
+      request("/v2/subscriptions/verify", {
+        method: "POST",
+        token: firebaseToken,
+        ...jsonBody({
+          product_type: "inapp",
+          product_id: "finai_premium",
+          purchase_token: PURCHASE,
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe(
+      "ENTRADA_INVALIDA",
+    );
+  });
+
+  it("accepts an old app without the device header during the grace window", async () => {
+    env = makeEnv({
+      GOOGLE_SERVICE_ACCOUNT_JSON: keys.serviceAccountJson,
+      DEVICE_HEADER_GRACE_UNTIL: "2027-01-01T00:00:00Z",
+    });
+    deps = makeDeps(env, db, mock);
+    mock.playSubscription = subscriptionPlay();
+
+    const verified = await handleRequest(
+      request("/v2/subscriptions/verify", {
+        method: "POST",
+        token: firebaseToken,
+        ...jsonBody({
+          package_name: "com.gastos.ingresos",
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          base_plan_id: "mensual",
+          purchase_token: PURCHASE,
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(verified.status).toBe(200);
+    const body = (await verified.json()) as Record<string, unknown>;
+    const legacySession = String(body.session_token);
+
+    // El token de gracia no lleva `dev`: sigue valiendo sin cabecera hasta su exp.
+    const status = await handleRequest(
+      request("/v2/subscriptions/status", { token: legacySession }),
+      env,
+      deps,
+    );
+    expect(status.status).toBe(200);
+
+    const renewed = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+      }),
+      env,
+      deps,
+    );
+    expect(renewed.status).toBe(200);
+  });
+
+  it("accepts a dev token without header during grace only while its device keeps the slot", async () => {
+    const { session } = await subscribe();
+    env = makeEnv({
+      GOOGLE_SERVICE_ACCOUNT_JSON: keys.serviceAccountJson,
+      DEVICE_HEADER_GRACE_UNTIL: "2027-01-01T00:00:00Z",
+    });
+    deps = makeDeps(env, db, mock);
+
+    const accepted = await handleRequest(
+      request("/v2/subscriptions/status", { token: session }),
+      env,
+      deps,
+    );
+    expect(accepted.status).toBe(200);
+
+    const path = `entitlements/${await sha256Base64Url(PURCHASE)}`;
+    const ent = db.docs.get(path)!;
+    db.docs.set(path, {
+      ...ent,
+      dispositivos: [
+        { id_hash: await sha256Hex("device-0002"), visto_en_ms: NOW },
+      ],
+    });
+
+    const evicted = await handleRequest(
+      request("/v2/subscriptions/status", { token: session }),
+      env,
+      deps,
+    );
+    expect(evicted.status).toBe(403);
+    expect(((await evicted.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+  });
+
+  it("touches the device slot on real use so the LRU does not evict an active phone", async () => {
+    const hashes = {
+      one: await sha256Hex("device-0001"),
+      two: await sha256Hex("device-0002"),
+      three: await sha256Hex("device-0003"),
+    };
+    mock.playSubscription = subscriptionPlay();
+    const first = await verify(
+      {
+        product_type: "subs",
+        product_id: "finai_ai_150",
+        purchase_token: PURCHASE,
+      },
+      { "x-device-instance-id": "device-0001" },
+    );
+    const firstSession = String(
+      ((await first.json()) as Record<string, unknown>).session_token,
+    );
+    for (const device of ["device-0002", "device-0003"]) {
+      expect((await verify(
+        {
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: PURCHASE,
+        },
+        { "x-device-instance-id": device },
+      )).status).toBe(200);
+    }
+
+    const path = `entitlements/${await sha256Base64Url(PURCHASE)}`;
+    const entitlement = db.docs.get(path)!;
+    entitlement.dispositivos = [
+      { id_hash: hashes.one, visto_en_ms: NOW - 2 * 60 * 60 * 1000 },
+      { id_hash: hashes.two, visto_en_ms: NOW - 60 * 60 * 1000 },
+      { id_hash: hashes.three, visto_en_ms: NOW - 30 * 60 * 1000 },
+    ];
+
+    const useDeps = makeDeps(env, db, mock, () => NOW + 10 * 60 * 1000);
+    const used = await handleRequest(
+      request("/v2/subscriptions/status", {
+        token: firstSession,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
+      env,
+      useDeps,
+    );
+    expect(used.status).toBe(200);
+
+    const joinDeps = makeDeps(env, db, mock, () => NOW + 20 * 60 * 1000);
+    const fourth = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0004" },
+      }),
+      env,
+      joinDeps,
+    );
+    expect(fourth.status).toBe(200);
+
+    const devices = (db.docs.get(path)?.dispositivos as Array<{ id_hash: string }>).map(
+      (item) => item.id_hash,
+    );
+    expect(devices).toContain(hashes.one);
+    expect(devices).not.toContain(hashes.two);
+    expect(devices).toContain(await sha256Hex("device-0004"));
   });
 
   it("rejects an invalid device header when renewing a session", async () => {

@@ -21,8 +21,9 @@ Worker de Cloudflare para FinAI. Sustituye el proxy de IA planteado sobre Cloud 
 | `GET` | `/v2/account/profile` | Firebase ID token | Perfil mínimo + resumen de `entitlements` |
 | `PUT` | `/v2/account/profile` | Firebase ID token | `profile_type`: `particular` \| `autonomo` |
 | `DELETE` | `/v2/account` | Firebase ID token + `auth_time <= 300 s` | Borra perfil, desvincula compras y borra el usuario de Firebase Auth |
-| `POST` | `/v2/subscriptions/verify` | Firebase ID token | Verifica `subs` o `inapp`, reconoce la compra y emite `session_token` |
-| `GET` | `/v2/subscriptions/status` | `session_token` | Estado, `suscripcion` (`product_id`, `base_plan_id`, `estado`) y cuota; `?refrescar=true` + `X-Purchase-Token` revalida contra Play |
+| `POST` | `/v2/subscriptions/verify` | Firebase ID token | Verifica `subs` o `inapp`, reconoce la compra, ocupa un slot de dispositivo y emite `session_token` |
+| `POST` | `/v2/subscriptions/session` | Firebase ID token + `X-Device-Instance-Id` | Renueva la sesión por titularidad de la cuenta sin la compra local. Aplica la misma LRU de 3 dispositivos; es la vía de «Recuperar este móvil» |
+| `GET` | `/v2/subscriptions/status` | `session_token` + `X-Device-Instance-Id` | Estado, `suscripcion` (`product_id`, `base_plan_id`, `estado`) y cuota; `?refrescar=true` + `X-Purchase-Token` revalida contra Play |
 | `POST` | `/v2/ai/ocr` | `session_token` | `multipart/form-data` con `archivo` y `metadata` |
 | `POST` | `/v2/ai/chat` | `session_token` | Consultas, comandos de voz o chat |
 
@@ -30,20 +31,33 @@ Cabeceras de cuota en respuestas de suscripción e IA:
 `X-FinAI-Periodo`, `X-FinAI-Escaneos-Restantes`, `X-FinAI-Consultas-Restantes`,
 `X-FinAI-Aviso-80`, `X-FinAI-Fecha-Reinicio`.
 
-Códigos estables: `TOKEN_INVALIDO`, `REAUTH_REQUIRED`, `SIN_SUSCRIPCION`, `INTEGRIDAD_FALLIDA`,
-`ENTRADA_INVALIDA`, `CONFLICTO_IDEMPOTENCIA`, `DOCUMENTO_ILEGIBLE`, `CUOTA_AGOTADA`,
-`RATE_LIMITED`, `ERROR_PROVEEDOR_IA`. Se añade `ERROR_INTERNO` para fallos de Play/Firebase
-no clasificables; el cliente debe tratarlo como error temporal.
+Códigos estables: `TOKEN_INVALIDO`, `REAUTH_REQUIRED`, `SIN_SUSCRIPCION`,
+`DISPOSITIVO_NO_VINCULADO`, `INTEGRIDAD_FALLIDA`, `ENTRADA_INVALIDA`, `CONFLICTO_IDEMPOTENCIA`,
+`DOCUMENTO_ILEGIBLE`, `CUOTA_AGOTADA`, `RATE_LIMITED`, `ERROR_PROVEEDOR_IA`. Se añade
+`ERROR_INTERNO` para fallos de Play/Firebase no clasificables; el cliente debe tratarlo como
+error temporal.
+
+`DISPOSITIVO_NO_VINCULADO` (403) no significa que la suscripción esté inactiva: este móvil ya
+no está entre los 3 slots. La app conserva la suscripción, explica el caso y ofrece
+«Recuperar este móvil», que llama a `POST /v2/subscriptions/session` tras confirmación.
 
 ## Autenticación
 
 1. **Firebase ID token** (RS256) en `Authorization: Bearer ...` para cuenta y `verify`.
    Se valida contra el JWKS oficial cacheado en el isolate: `iss`, `aud`, `sub`, `exp` y firma.
-2. **Session token** HS256 emitido por `verify`, TTL 24 h, claims
-   `{ sub, th, pkg, ai, iat, exp, iss }`. Se usa en `status` y en `/v2/ai/*`.
+2. **Session token** HS256 emitido por `verify` y `session`, TTL 24 h, claims
+   `{ sub, th, pkg, ai, dev, iat, exp, iss }`. Se usa en `status` y en `/v2/ai/*`.
 3. `POST /v2/ai/*` exige además `X-Idempotency-Key` (UUID v4) y `X-App-Package`.
-4. `POST /v2/subscriptions/verify` acepta `X-Device-Instance-Id`; se guarda su SHA-256 y se
-   conservan como máximo 3 dispositivos vistos en 30 días por compra.
+4. `X-Device-Instance-Id` es obligatoria en `verify`, `session`, `status` y `/v2/ai/*` para
+   tokens nuevos. Se guarda su SHA-256 (nunca el identificador en claro) y se conservan como
+   máximo 3 dispositivos simultáneos por compra. La LRU expulsa al que lleva más tiempo sin
+   usarse; usar `status` o la IA también actualiza `visto_en_ms` (una escritura por hora).
+   El móvil expulsado recibe `403 DISPOSITIVO_NO_VINCULADO` y puede recuperar el slot con
+   `POST /session` tras confirmarlo en la app; no se le borra la suscripción.
+5. **Ventana de gracia:** una app anterior a esta versión no envía `X-Device-Instance-Id`.
+   `verify` y `session` la aceptan sin cabecera hasta `DEVICE_HEADER_GRACE_UNTIL`, emitiendo un
+   token legacy sin `dev` (sin slot). Pasada esa fecha, la cabecera es obligatoria (400). Esta
+   opción evita que una 1.9.14 pierda la IA entre el despliegue del Worker y la actualización.
 
 ## Cuota y modelos
 

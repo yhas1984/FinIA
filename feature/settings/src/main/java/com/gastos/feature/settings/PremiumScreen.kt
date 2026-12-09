@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,6 +63,7 @@ fun PremiumScreen(
     var showLegacyProBanner by remember { mutableStateOf(true) }
     var priceTimedOut by remember { mutableStateOf(false) }
     var priceRetryKey by remember { mutableIntStateOf(0) }
+    var showRecoverDevice by remember { mutableStateOf(false) }
 
     val proPrice = uiState.productDetails?.oneTimePurchaseOfferDetails?.formattedPrice
     val monthlyPrice = uiState.aiPlanOffers
@@ -161,7 +163,7 @@ fun PremiumScreen(
             val linkError = accountState.linkError
             (linkError ?: accountState.error)?.let { message ->
                 Notice(
-                    text = message,
+                    text = noticeSummary(message),
                     isError = true,
                     onDismiss = {
                         accountViewModel.clearMessage()
@@ -196,6 +198,7 @@ fun PremiumScreen(
                     isPlayActive = uiState.isAiSubscriptionActive,
                     isLinked = isAiSessionLinked,
                     isSessionStale = isAiSessionStale,
+                    isDeviceUnlinked = accountState.session.deviceUnlinked,
                     warning = accountState.session.warning
                         .takeIf { accountState.linkError == null },
                     isPriceLoading = pricesLoading,
@@ -205,6 +208,7 @@ fun PremiumScreen(
                         (!isAiSessionLinked && !isAiSessionStale && !uiState.hasLifetimePro),
                     onLink = linkAiSubscription,
                     onReconnect = accountViewModel::refreshSubscription,
+                    onRecoverDevice = { showRecoverDevice = true },
                     onRetryPrices = retryPrices,
                     onActivate = { basePlanId ->
                         val activity = context as? android.app.Activity
@@ -693,6 +697,30 @@ fun PremiumScreen(
         )
     }
 
+    if (showRecoverDevice) {
+        AlertDialog(
+            onDismissRequest = { showRecoverDevice = false },
+            title = { Text("Recuperar este móvil") },
+            text = {
+                Text(
+                    "Este móvil sustituirá al que llevaba más tiempo sin usarse. " +
+                        "Los otros dos seguirán vinculados."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRecoverDevice = false
+                        accountViewModel.recoverDeviceSlot()
+                    }
+                ) { Text("Recuperar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRecoverDevice = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
     previewState?.let { state ->
         ProStateSheet(
             state = state,
@@ -813,14 +841,17 @@ internal fun aiIncludedPurchaseState(
     annualPrice: String?,
     isPlayActive: Boolean,
     isLinked: Boolean,
-    isSessionStale: Boolean = false
+    isSessionStale: Boolean = false,
+    isDeviceUnlinked: Boolean = false
 ): AiIncludedPurchaseState {
     val playUnlinked = isPlayActive && !isLinked
-    val canBuy = !isLinked && !isPlayActive && !isSessionStale
+    val canBuy = !isLinked && !isPlayActive && !isSessionStale && !isDeviceUnlinked
     return AiIncludedPurchaseState(
-        showLink = playUnlinked && !isSessionStale,
-        showReconnect = isSessionStale,
-        showPurchaseButtons = !playUnlinked && !isLinked && !isSessionStale,
+        // Un móvil expulsado no debe comprar otra vez ni reintentar /status: la tarjeta
+        // muestra «Recuperar este móvil» y llama a /session tras la confirmación.
+        showLink = playUnlinked && !isSessionStale && !isDeviceUnlinked,
+        showReconnect = isSessionStale && !isDeviceUnlinked,
+        showPurchaseButtons = !playUnlinked && !isLinked && !isSessionStale && !isDeviceUnlinked,
         monthlyEnabled = monthlyPrice != null && canBuy,
         annualEnabled = annualPrice != null && canBuy
     )
@@ -848,6 +879,25 @@ internal fun premiumPlanStatus(
     else -> PremiumPlanStatus.NONE
 }
 
+/** A partir de 1,5× el chip «Recomendado» ocupa su propia línea para no partirse. */
+internal fun aiIncludedBadgeOnOwnLine(fontScale: Float): Boolean = fontScale > 1.5f
+
+@Composable
+private fun RecommendedBadge() {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary
+    ) {
+        Text(
+            text = "Recomendado",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
 @Composable
 internal fun AiIncludedSection(
     monthlyPrice: String?,
@@ -856,11 +906,13 @@ internal fun AiIncludedSection(
     isPlayActive: Boolean = false,
     isLinked: Boolean = false,
     isSessionStale: Boolean = false,
+    isDeviceUnlinked: Boolean = false,
     warning: String? = null,
     isPriceLoading: Boolean = false,
     highlightFocus: Boolean = false,
     onLink: () -> Unit = {},
     onReconnect: () -> Unit = {},
+    onRecoverDevice: () -> Unit = {},
     onRetryPrices: () -> Unit = {},
     onActivate: (basePlanId: String) -> Unit
 ) {
@@ -869,7 +921,8 @@ internal fun AiIncludedSection(
         annualPrice = annualPrice,
         isPlayActive = isPlayActive,
         isLinked = isLinked,
-        isSessionStale = isSessionStale
+        isSessionStale = isSessionStale,
+        isDeviceUnlinked = isDeviceUnlinked
     )
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -883,31 +936,42 @@ internal fun AiIncludedSection(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "IA Incluida",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                if (highlightFocus) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ) {
-                        Text(
-                            text = "Recomendado",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+            // A 200 % el chip no cabe junto al título y se partía en «Recomend/ado».
+            // En ese tamaño baja a su propia línea; a 100 % se queda a la derecha como antes.
+            if (aiIncludedBadgeOnOwnLine(LocalDensity.current.fontScale)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "IA Incluida",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    if (highlightFocus) RecommendedBadge()
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "IA Incluida",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    if (highlightFocus) RecommendedBadge()
                 }
             }
             when {
+                isDeviceUnlinked -> {
+                    Text(
+                        text = "Este móvil ya no está entre los 3 vinculados a tu IA. " +
+                            "Recupéralo para volver a usarla.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Button(
+                        onClick = onRecoverDevice,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Recuperar este móvil") }
+                }
                 isSessionStale -> {
                     Text(
                         text = stringResource(R.string.premium_ai_session_stale_body),
@@ -980,8 +1044,10 @@ internal fun AiIncludedSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            warning?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (!isDeviceUnlinked) {
+                warning?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
             if (purchaseState.showPurchaseButtons) {
                 PriceLoadNotice(

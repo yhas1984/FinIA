@@ -30,6 +30,9 @@ interface AccountSessionStore {
 
     suspend fun setNeedsRelink(enabled: Boolean)
 
+    /** Marca que este móvil ya no está entre los 3 slots, sin borrar la suscripción. */
+    suspend fun setDeviceUnlinked(unlinked: Boolean)
+
     suspend fun setWarning(message: String?)
 
     suspend fun clearSession()

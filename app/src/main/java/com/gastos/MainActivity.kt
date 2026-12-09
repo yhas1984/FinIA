@@ -1345,6 +1345,12 @@ internal fun snackbarBottomPadding(hasFloatingButton: Boolean): Dp =
     if (hasFloatingButton) 80.dp else 16.dp
 
 
+/**
+ * A 200 % la etiqueta «Ajustes» no cabe en un carril de 82 dp. Por encima de 1,5× se ocultan
+ * las cinco etiquetas; el icono conserva su `contentDescription` para TalkBack.
+ */
+internal fun bottomBarLabelsVisible(fontScale: Float): Boolean = fontScale <= 1.5f
+
 /** Barra 2.0: Inicio, Movimientos, `+`, Estadísticas/Trimestre y Ajustes en 5 carriles. */
 @Composable
 private fun ReformBottomBar(
@@ -1356,13 +1362,18 @@ private fun ReformBottomBar(
     val fontScale = LocalDensity.current.fontScale
     val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val alwaysShowLabel = fontScale <= 1.3f
+    val showLabels = bottomBarLabelsVisible(fontScale)
     val compactLabels = fontScale > 1.0f || screenWidthDp < 430
     NavigationBar {
         NavigationBarItem(
             selected = currentRoute == Screen.Dashboard.route,
             onClick = { onNavigate(Screen.Dashboard.route) },
             icon = { Icon(Icons.Filled.Dashboard, contentDescription = stringResource(R.string.dashboard_title)) },
-            label = { Text(stringResource(R.string.dashboard_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
+            label = if (showLabels) {
+                { Text(stringResource(R.string.dashboard_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+            } else {
+                null
+            },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )
@@ -1375,13 +1386,17 @@ private fun ReformBottomBar(
                     contentDescription = stringResource(R.string.movements_title)
                 )
             },
-            label = {
-                Text(
-                    stringResource(if (compactLabels) R.string.movements_title_short else R.string.movements_title),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    softWrap = false
-                )
+            label = if (showLabels) {
+                {
+                    Text(
+                        stringResource(if (compactLabels) R.string.movements_title_short else R.string.movements_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else {
+                null
             },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
@@ -1415,14 +1430,18 @@ private fun ReformBottomBar(
                     )
                 )
             },
-            label = {
-                val labelRes = when {
-                    isAutonomo && compactLabels -> R.string.quarter_title_short
-                    isAutonomo -> R.string.quarter_title
-                    compactLabels -> R.string.statistics_title_short
-                    else -> R.string.statistics_title
+            label = if (showLabels) {
+                {
+                    val labelRes = when {
+                        isAutonomo && compactLabels -> R.string.quarter_title_short
+                        isAutonomo -> R.string.quarter_title
+                        compactLabels -> R.string.statistics_title_short
+                        else -> R.string.statistics_title
+                    }
+                    Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 }
-                Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+            } else {
+                null
             },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
@@ -1431,7 +1450,11 @@ private fun ReformBottomBar(
             selected = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_PAGE,
             onClick = { onNavigate(Routes.SETTINGS) },
             icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title)) },
-            label = { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) },
+            label = if (showLabels) {
+                { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+            } else {
+                null
+            },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )

@@ -85,6 +85,7 @@ class DataStoreAccountSessionStore @Inject constructor(
             prefs.putLong(Keys.LAST_STATUS_AT, nowMs)
             prefs.putBoolean(Keys.MANAGED_ENABLED, true)
             prefs.putBoolean(Keys.NEEDS_RELINK, false)
+            prefs.putBoolean(Keys.DEVICE_UNLINKED, false)
             prefs.remove(Keys.WARNING)
             // Solo se guarda el plan ya resuelto; el purchase_token no se persiste.
             if (resolvedPlan != null) prefs.putString(Keys.BASE_PLAN_ID, resolvedPlan) else prefs.remove(Keys.BASE_PLAN_ID)
@@ -96,6 +97,7 @@ class DataStoreAccountSessionStore @Inject constructor(
             quota = mergeQuota(_state.value.quota, quota),
             managedAiEnabled = true,
             needsRelink = false,
+            deviceUnlinked = false,
             warning = null,
             lastStatusAtMs = nowMs
         )
@@ -133,6 +135,11 @@ class DataStoreAccountSessionStore @Inject constructor(
         _state.value = _state.value.copy(needsRelink = enabled)
     }
 
+    override suspend fun setDeviceUnlinked(unlinked: Boolean) {
+        edit { it.putBoolean(Keys.DEVICE_UNLINKED, unlinked) }
+        _state.value = _state.value.copy(deviceUnlinked = unlinked)
+    }
+
     override suspend fun setWarning(message: String?) {
         edit { if (message == null) it.remove(Keys.WARNING) else it.putString(Keys.WARNING, message) }
         _state.value = _state.value.copy(warning = message)
@@ -159,6 +166,7 @@ class DataStoreAccountSessionStore @Inject constructor(
         quota = toQuota(),
         managedAiEnabled = getBoolean(Keys.MANAGED_ENABLED, false),
         needsRelink = getBoolean(Keys.NEEDS_RELINK, false),
+        deviceUnlinked = getBoolean(Keys.DEVICE_UNLINKED, false),
         warning = getString(Keys.WARNING, null),
         lastStatusAtMs = getLong(Keys.LAST_STATUS_AT, 0L).takeIf { it > 0L }
     )
@@ -246,6 +254,7 @@ class DataStoreAccountSessionStore @Inject constructor(
         const val BASE_PLAN_ID = "base_plan_id"
         const val MANAGED_ENABLED = "managed_enabled"
         const val NEEDS_RELINK = "needs_relink"
+        const val DEVICE_UNLINKED = "device_unlinked"
         const val WARNING = "warning"
         const val LAST_STATUS_AT = "last_status_at"
         const val SUB_PRODUCT_ID = "sub_product_id"

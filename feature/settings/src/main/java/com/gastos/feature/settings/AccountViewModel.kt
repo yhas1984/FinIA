@@ -118,6 +118,17 @@ class AccountViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Recuperación explícita del slot perdido. Solo debe llamarse tras la confirmación del
+     * usuario: `/session` sustituye al dispositivo que llevaba más tiempo sin usarse.
+     */
+    fun recoverDeviceSlot() = launchBusy {
+        when (val result = subscriptionRepository.recoverDeviceSlot()) {
+            is ApiResult.Success -> message("Este móvil vuelve a tener la IA Incluida.")
+            is ApiResult.Failure -> error(result.message)
+        }
+    }
+
     fun clearLinkError() {
         viewModelScope.launch { subscriptionRepository.clearLinkError() }
     }

@@ -27,6 +27,12 @@ interface AccountSubscriptionRepository {
 
     suspend fun refreshStatus(): ApiResult<SubscriptionStatus>
 
+    /**
+     * Recupera el slot de este móvil llamando a `/session` (LRU). Solo se invoca tras una
+     * confirmación explícita: nunca reintenta `/status` con un token que el servidor ya rechazó.
+     */
+    suspend fun recoverDeviceSlot(): ApiResult<VerifiedSubscription>
+
     /** Desactiva la IA gestionada y deja el motivo visible sin borrar el resto de la cuenta. */
     suspend fun disableManaged(reason: String, needsRelink: Boolean)
 

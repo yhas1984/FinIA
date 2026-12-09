@@ -162,6 +162,24 @@ class AIServiceManagedTest {
     }
 
     @Test
+    fun `a device unlinked from the slots explains the recovery`() = runBlocking {
+        val session = FakeSession()
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Failure(403, "DISPOSITIVO_NO_VINCULADO", "Este móvil ya no está vinculado")
+            )
+        )
+        val (ai, _) = service(api, session)
+
+        val result = ai.processCommand("hola")
+
+        assertFalse(result.success)
+        assertTrue(result.message.contains("3 vinculados", ignoreCase = true))
+        assertFalse(session.state.value.managedAiEnabled)
+        assertTrue(session.lastNeedsRelink == true)
+    }
+
+    @Test
     fun `missing subscription without byok degrades cleanly`() = runBlocking {
         val session = FakeSession()
         val api = FakeApi(mutableListOf(ApiResult.Failure(403, "SIN_SUSCRIPCION", "Sin suscripción")))

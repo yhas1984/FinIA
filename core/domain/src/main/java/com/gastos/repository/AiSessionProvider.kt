@@ -20,5 +20,14 @@ interface AiSessionProvider {
     /** 429 CUOTA_AGOTADA o 403 SIN_SUSCRIPCION: degrada a manual/BYOK sin borrar datos. */
     suspend fun disableManaged(reason: String, needsRelink: Boolean)
 
+    /**
+     * 403 DISPOSITIVO_NO_VINCULADO: la suscripción sigue en la cuenta, pero este móvil perdió
+     * el slot. Se distingue de la inactividad real para ofrecer una recuperación explícita.
+     */
+    suspend fun markDeviceUnlinked() = disableManaged(
+        "Este móvil ya no está entre los 3 vinculados a tu IA. Recupéralo para volver a usarla.",
+        needsRelink = true
+    )
+
     suspend fun enableManaged()
 }

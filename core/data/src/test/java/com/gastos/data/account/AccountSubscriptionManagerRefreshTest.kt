@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountSubscriptionManagerRefreshTest {
@@ -252,6 +253,214 @@ class AccountSubscriptionManagerRefreshTest {
         coVerify(exactly = 1) { store.setNeedsRelink(true) }
         coVerify(exactly = 1) { store.setManagedEnabled(false) }
         coVerify(exactly = 1) { store.setWarning(any()) }
+    }
+
+    @Test
+    fun `a device unlinked 403 keeps the subscription and offers recovery`() = runBlocking {
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "token",
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                ),
+                managedAiEnabled = true,
+                lastStatusAtMs = System.currentTimeMillis()
+            )
+        )
+        coEvery { store.setSubscription(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.setDeviceUnlinked(any()) } just Runs
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.markStatusChecked(any()) } just Runs
+        coEvery { store.setWarning(any()) } just Runs
+
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.subscriptionStatus("token", false, any()) } returns ApiResult.Failure(
+            httpStatus = 403,
+            code = "DISPOSITIVO_NO_VINCULADO",
+            message = "Este dispositivo ya no está entre los 3."
+        )
+
+        val result = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = mockk<AccountAuthRepository>(relaxed = true),
+            api = api,
+            store = store,
+            purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        ).refreshStatus()
+
+        assertEquals("DISPOSITIVO_NO_VINCULADO", (result as ApiResult.Failure).code)
+        coVerify(exactly = 0) { store.setSubscription(null) }
+        coVerify(exactly = 1) { store.setDeviceUnlinked(true) }
+        coVerify(exactly = 1) {
+            store.setWarning(
+                "Este móvil ya no está entre los 3 vinculados a tu IA. " +
+                    "Recupéralo para volver a usarla."
+            )
+        }
+    }
+
+    @Test
+    fun `a device 403 while refreshing the token does not become inactivity`() = runBlocking {
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        val state = MutableStateFlow(AccountSessionState(sessionToken = "old"))
+        every { store.state } returns state
+        coEvery { store.setSubscription(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.setDeviceUnlinked(any()) } answers {
+            state.value = state.value.copy(deviceUnlinked = args[0] as Boolean)
+        }
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.markStatusChecked(any()) } just Runs
+        coEvery { store.setWarning(any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "id"
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(
+            SubscriptionPurchase("purchase", "finai_ai_150", "mensual")
+        )
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.subscriptionStatus("old", false, any()) } returns ApiResult.Failure(
+            httpStatus = 401,
+            code = "TOKEN_INVALIDO",
+            message = "Sesión caducada"
+        )
+        coEvery { api.verifySubscription(any(), any()) } returns ApiResult.Failure(
+            httpStatus = 403,
+            code = "DISPOSITIVO_NO_VINCULADO",
+            message = "Este dispositivo ya no está entre los 3."
+        )
+
+        AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = purchases
+        ).refreshStatus()
+
+        coVerify(exactly = 0) { store.setSubscription(null) }
+        coVerify(exactly = 1) { store.setDeviceUnlinked(true) }
+    }
+
+    @Test
+    fun `recovering the device slot renews the session instead of retrying status`() = runBlocking {
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "old",
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                )
+            )
+        )
+        coEvery { store.saveVerifiedSubscription(any(), any(), any(), any(), any(), any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(true) } returns "firebase-id"
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.renewSession("firebase-id") } returns ApiResult.Success(
+            VerifiedSubscription(
+                sessionToken = "new",
+                expiresAt = null,
+                subscription = null,
+                quota = QuotaSnapshot(),
+                aviso80 = false
+            )
+        )
+
+        val manager = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        )
+
+        assertTrue(manager.recoverDeviceSlot() is ApiResult.Success)
+        coVerify(exactly = 1) {
+            store.saveVerifiedSubscription(
+                sessionToken = "new",
+                expiresAt = null,
+                subscription = null,
+                quota = any(),
+                productId = any(),
+                basePlanId = any()
+            )
+        }
+    }
+
+    @Test
+    fun `a transient link failure does not persist needsRelink or warning`() = runBlocking {
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(AccountSessionState())
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(false) } returns "id"
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.verifySubscription(any(), any()) } returns ApiResult.Failure(
+            httpStatus = 503,
+            code = "ERROR_INTERNO",
+            message = "Google Play no respondió"
+        )
+
+        val manager = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        )
+
+        manager.verifyAiSubscription(
+            SubscriptionPurchase("purchase", "finai_ai_150", "mensual")
+        )
+
+        assertEquals("Google Play no respondió", manager.linkState.value.error)
+        coVerify(exactly = 0) { store.setNeedsRelink(any()) }
+        coVerify(exactly = 0) { store.setWarning(any()) }
+    }
+
+    @Test
+    fun `a device failure while linking marks recovery without a retry notice`() = runBlocking {
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(AccountSessionState())
+        coEvery { store.setDeviceUnlinked(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.markStatusChecked(any()) } just Runs
+        coEvery { store.setWarning(any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(false) } returns "id"
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.verifySubscription(any(), any()) } returns ApiResult.Failure(
+            httpStatus = 403,
+            code = "DISPOSITIVO_NO_VINCULADO",
+            message = "Este dispositivo ya no está entre los 3."
+        )
+
+        val manager = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        )
+
+        manager.verifyAiSubscription(
+            SubscriptionPurchase("purchase", "finai_ai_150", "mensual")
+        )
+
+        coVerify(exactly = 0) { store.setSubscription(null) }
+        coVerify(exactly = 1) { store.setDeviceUnlinked(true) }
+        assertNull(manager.linkState.value.error)
     }
 
     @Test
