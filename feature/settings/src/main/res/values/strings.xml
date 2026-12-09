@@ -6,7 +6,7 @@
     <string name="settings_ai_description">El asistente IA usa tu propia clave de la API de Gemini. Es opcional: sin clave, FinAI funciona en modo manual y offline.</string>
     <string name="settings_api_key_validating">Validando API key…</string>
     <string name="settings_api_key_not_configured">API key no configurada</string>
-    <string name="settings_api_key_configured">API key configurada (Gemini 3.6 Flash)</string>
+    <string name="settings_api_key_configured">API key configurada (Gemini 3.8 Flash)</string>
     <string name="settings_configure_api_key">Configurar API Key</string>
     <string name="settings_change_api_key">Cambiar API Key</string>
     <string name="settings_delete_api_key">Eliminar API Key</string>
