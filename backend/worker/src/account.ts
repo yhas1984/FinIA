@@ -63,6 +63,10 @@ export async function getProfile(request: Request, env: Env, deps: Deps): Promis
   }
   const path = `users/${user.uid}`;
   let current = await deps.firestore.get(path);
+  if (isDeletedProfile(current)) {
+    // Legacy tombstone written by c478a45 inside users/{uid}: never expose it as a profile.
+    throw new ApiError(410, "CUENTA_ELIMINADA", "Esta cuenta fue eliminada.");
+  }
   if (!current) {
     const nowIso = isoSeconds(deps.now());
     const fresh: ProfileDoc = {
