@@ -105,7 +105,15 @@ internal class InMemoryBillingPreferences(
 }
 
 internal const val LEGACY_BILLING_PREFS = "finai_billing"
-private const val ENCRYPTED_BILLING_PREFS = "finai_billing_secure"
+internal const val ENCRYPTED_BILLING_PREFS = "finai_billing_secure"
+
+/**
+ * Sello local de cuenta eliminada. Vive en ambos almacenes y debe sobrevivir a la
+ * migración: si el Keystore falla más adelante, el fallback en memoria se siembra
+ * desde el heredado y necesita seguir leyendo el sello.
+ */
+internal const val ACCOUNT_DELETED_PREF = "account_deleted"
+
 private const val TAG = "BillingPreferences"
 
 internal fun createEncryptedBillingPreferences(context: Context): BillingPreferences {
@@ -147,6 +155,10 @@ internal fun openBillingPreferences(
  * Copia las claves heredadas que falten y solo borra el archivo en claro
  * cuando la escritura cifrada ha ido bien. Un fallo de escritura conserva el
  * original: no se pierde el estado de compra.
+ *
+ * El sello de cuenta eliminada se conserva además en el almacén heredado: si
+ * el Keystore falla después de migrar, el fallback en memoria se siembra desde
+ * ese archivo y debe seguir sellado.
  */
 internal fun migrateLegacyBillingPreferences(
     legacy: BillingPreferences,
@@ -154,9 +166,13 @@ internal fun migrateLegacyBillingPreferences(
 ): Boolean {
     val legacyValues = legacy.snapshot()
     if (legacyValues.isEmpty()) return true
+    val sealed = legacyValues[ACCOUNT_DELETED_PREF] == true
     val pending = legacyValues.filterKeys { !target.contains(it) }
     if (pending.isNotEmpty() && !target.putAll(pending)) return false
-    return legacy.clear()
+    if (sealed && !target.putAll(mapOf(ACCOUNT_DELETED_PREF to true))) return false
+    if (!legacy.clear()) return false
+    if (sealed && !legacy.putAll(mapOf(ACCOUNT_DELETED_PREF to true))) return false
+    return true
 }
 
 /** Borra el almacén cifrado y el archivo heredado en claro; intenta ambos aunque uno falle. */

@@ -73,7 +73,7 @@ class BillingManager internal constructor(
          * Marca local sin datos personales que impide reconectar con Play y volver a
          * guardar tokens después de borrar la cuenta, aunque el proceso se reinicie.
          */
-        private const val KEY_ACCOUNT_DELETED = "account_deleted"
+        private const val KEY_ACCOUNT_DELETED = ACCOUNT_DELETED_PREF
         private const val KEY_ACK_TOKEN = "ack_token"
         private const val KEY_ACK_ATTEMPT = "ack_attempt"
         private const val KEY_ACK_NEXT_AT = "ack_next_at"
@@ -176,8 +176,8 @@ class BillingManager internal constructor(
             _isPremium.value = false
             _isAiSubscriptionActive.value = false
             _hasPendingPurchase.value = false
-            _aiSubscriptionPurchase.value = null
-            _premiumPurchaseToken.value = null
+            setAiSubscriptionPurchase(null)
+            setPremiumPurchaseToken(null)
         }
     }
 
@@ -516,11 +516,11 @@ class BillingManager internal constructor(
             pending != null -> {
                 // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
                 setPendingPurchase(true)
-                _aiSubscriptionPurchase.value = null
+                setAiSubscriptionPurchase(null)
                 setAiSubscriptionActive(false)
             }
             else -> {
-                _aiSubscriptionPurchase.value = null
+                setAiSubscriptionPurchase(null)
                 setAiSubscriptionActive(false)
                 clearAiAckRetryState()
             }
@@ -536,10 +536,12 @@ class BillingManager internal constructor(
                 val basePlanId = prefs.getString(KEY_AI_BASE_PLAN, null)
                     ?.takeIf(BillingCatalog::isValidBasePlan)
                 setAiSubscriptionActive(true)
-                _aiSubscriptionPurchase.value = SubscriptionPurchase(
-                    purchaseToken = purchase.purchaseToken,
-                    productId = AI_SUBSCRIPTION_SKU,
-                    basePlanId = basePlanId
+                setAiSubscriptionPurchase(
+                    SubscriptionPurchase(
+                        purchaseToken = purchase.purchaseToken,
+                        productId = AI_SUBSCRIPTION_SKU,
+                        basePlanId = basePlanId
+                    )
                 )
                 if (!purchase.isAcknowledged) {
                     // El Worker también hace ack; esto evita el reembolso a los 3 días si falla.
@@ -560,6 +562,20 @@ class BillingManager internal constructor(
         _isAiSubscriptionActive.value = active
     }
 
+    /**
+     * Los callbacks de Play pueden llegar mientras el borrado corre en otro hilo.
+     * Un valor no nulo nunca repuebla estado tras el sello; los resets a null sí pasan.
+     */
+    private fun setAiSubscriptionPurchase(value: SubscriptionPurchase?) {
+        if (accountDeleted && value != null) return
+        _aiSubscriptionPurchase.value = value
+    }
+
+    private fun setPremiumPurchaseToken(value: String?) {
+        if (accountDeleted && value != null) return
+        _premiumPurchaseToken.value = value
+    }
+
     private fun handlePurchase(purchase: Purchase) {
         if (accountDeleted) return
         when (purchase.purchaseState) {
@@ -570,7 +586,7 @@ class BillingManager internal constructor(
             }
             Purchase.PurchaseState.PURCHASED -> {
                 setPendingPurchase(false)
-                _premiumPurchaseToken.value = purchase.purchaseToken
+                setPremiumPurchaseToken(purchase.purchaseToken)
                 val generation = ++verificationGeneration
                 verificationToken = purchase.purchaseToken
                 if (entitlementClient.isEnabled) {
@@ -736,7 +752,7 @@ class BillingManager internal constructor(
 
     private fun revokePremium() {
         if (accountDeleted) return
-        _premiumPurchaseToken.value = null
+        setPremiumPurchaseToken(null)
         prefs.removeAll(setOf(KEY_SIGNED_GRANT, KEY_GRANT_SUBJECT, KEY_LAST_VERIFIED_AT))
         invalidateVerification()
         clearAckRetryState()
@@ -941,8 +957,8 @@ class BillingManager internal constructor(
         debugOverride = false
         _isPremium.value = false
         _isAiSubscriptionActive.value = false
-        _aiSubscriptionPurchase.value = null
-        _premiumPurchaseToken.value = null
+        setAiSubscriptionPurchase(null)
+        setPremiumPurchaseToken(null)
         _hasPendingPurchase.value = false
         _billingNotice.value = null
         return cleared && secureFileDeleted && connectionEnded && legacyMarked && prefsMarked

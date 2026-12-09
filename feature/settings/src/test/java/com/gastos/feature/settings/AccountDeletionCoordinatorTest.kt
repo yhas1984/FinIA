@@ -242,11 +242,12 @@ class AccountDeletionCoordinatorTest {
 
         coordinator.delete(deleteLocalData = true)
         assertEquals(2, local.walletCleared)
-        assertEquals(1, local.billingCleared)
+        // Sello temprano antes del wipe y sello final después.
+        assertEquals(2, local.billingCleared)
     }
 
     @Test
-    fun `local wipe runs before the billing seal and does not abort it on failure`() = runBlocking {
+    fun `the final billing seal runs after the local wipe even if the wipe fails`() = runBlocking {
         val order = mutableListOf<String>()
         val coordinator = AccountDeletionCoordinator(
             FakeAuth(),
@@ -271,7 +272,7 @@ class AccountDeletionCoordinatorTest {
         val result = coordinator.delete(deleteLocalData = true)
 
         assertEquals(DeleteAccountResult.Deleted(localCleanupFailed = true), result)
-        assertEquals(listOf("local", "billing"), order)
+        assertEquals(listOf("billing", "local", "billing"), order)
     }
 
     @Test

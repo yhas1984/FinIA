@@ -276,6 +276,23 @@ class BillingDeletionDurabilityTest {
     }
 
     @Test
+    fun `a migrated seal plus a later keystore failure still starts sealed`() = billingTest {
+        val legacy = InMemoryBillingPreferences(mapOf("account_deleted" to true))
+        val encrypted = InMemoryBillingPreferences()
+        assertTrue(migrateLegacyBillingPreferences(legacy, encrypted))
+        val fallback = openBillingPreferences(
+            openEncrypted = { throw IllegalStateException("Keystore invalidado") },
+            legacy = legacy,
+            fallback = ::InMemoryBillingPreferences
+        )
+        val manager = manager(fallback)
+
+        assertTrue(manager.sealedForTest())
+        assertFalse(manager.isConnecting.value)
+        verify(exactly = 0) { BillingClient.newBuilder(context) }
+    }
+
+    @Test
     fun `a confirmed purchase reopens billing without a new sign in`() = billingTest {
         legacyValues["account_deleted"] = true
         coEvery { client.verifyPurchase(any(), any()) } returns EntitlementVerification.Valid(

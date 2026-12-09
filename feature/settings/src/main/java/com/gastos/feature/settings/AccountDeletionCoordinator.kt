@@ -19,7 +19,12 @@ sealed interface DeleteAccountResult {
 
 /**
  * Orden obligatorio del borrado: `DELETE /v2/account` con `ok:true` → cerrar sesión y
- * limpiar el almacén de sesión → borrar datos locales solo si el usuario marcó la casilla.
+ * limpiar el almacén de sesión → sellar Billing → borrar datos locales solo si el
+ * usuario marcó la casilla → resellar Billing al final.
+ *
+ * Residual: si el proceso muere entre el barrido local y el sello final, Billing
+ * puede quedar sin marcador. El sello temprano reduce la ventana, pero el propio
+ * barrido también puede borrarlo; el siguiente inicio de sesión o compra rearma.
  */
 @Singleton
 class AccountDeletionCoordinator @Inject constructor(
@@ -46,6 +51,9 @@ class AccountDeletionCoordinator @Inject constructor(
                     .onSuccess { if (!it) cleanupFailed = true }
                     .onFailure { cleanupFailed = true }
                 if (deleteLocalData) {
+                    // Sello temprano best-effort: cubre la ventana hasta el barrido.
+                    // No sustituye al sello final, que es el que sobrevive al wipe.
+                    runCatching { localStateCleaner.clearBillingState() }
                     // El barrido local borra `finai_billing` (registro de prefs). El sello de
                     // Billing se escribe después para que el wipe no se lo lleve por delante.
                     // Si el barrido falla, se intenta el sello igualmente y se marca parcial.
