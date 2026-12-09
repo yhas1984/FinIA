@@ -214,35 +214,74 @@ class AccountSubscriptionManager @Inject constructor(
     private suspend fun refreshLocked(): VerifiedSubscription? {
         val idToken = auth.currentIdToken(forceRefresh = false) ?: return null
         // El token de compra se consulta a Play; nunca se persiste en el almacén de sesión.
-        val purchase = purchases.aiSubscriptionPurchase.value ?: return null
-        return when (
-            val result = api.verifySubscription(
-                idToken,
-                VerifySubscriptionRequest(
-                    packageName = context.packageName,
-                    productType = "subs",
-                    productId = store.state.value.subscription?.productId ?: purchase.productId,
-                    // Play/backend manda: el plan persistido de la verificación tiene prioridad.
-                    basePlanId = store.state.value.subscription?.basePlanId ?: purchase.basePlanId,
-                    purchaseToken = purchase.purchaseToken
-                )
+        val purchase = purchases.aiSubscriptionPurchase.value
+        if (purchase != null) {
+            verifyPurchaseLocked(idToken, purchase)?.let { return it }
+        }
+        // Sin compra local (segundo móvil) o si Play falla, el servidor puede renovar la sesión
+        // por titularidad de la cuenta. Así el JWT de 24 h no obliga a revincular ni revoca Pro.
+        return renewSessionLocked(idToken)
+    }
+
+    private suspend fun verifyPurchaseLocked(
+        idToken: String,
+        purchase: SubscriptionPurchase
+    ): VerifiedSubscription? = when (
+        val result = api.verifySubscription(
+            idToken,
+            VerifySubscriptionRequest(
+                packageName = context.packageName,
+                productType = "subs",
+                productId = store.state.value.subscription?.productId ?: purchase.productId,
+                // Play/backend manda: el plan persistido de la verificación tiene prioridad.
+                basePlanId = store.state.value.subscription?.basePlanId ?: purchase.basePlanId,
+                purchaseToken = purchase.purchaseToken
             )
-        ) {
+        )
+    ) {
+        is ApiResult.Success -> {
+            val value = result.value
+            val token = value.sessionToken
+            if (token != null) {
+                store.saveVerifiedSubscription(
+                    sessionToken = token,
+                    expiresAt = value.expiresAt,
+                    subscription = value.subscription,
+                    quota = value.quota.copy(aviso80 = value.aviso80),
+                    productId = purchase.productId,
+                    basePlanId = value.subscription?.basePlanId ?: purchase.basePlanId
+                )
+                _linkState.value = SubscriptionLinkState(linked = true)
+                value
+            } else {
+                null
+            }
+        }
+        is ApiResult.Failure -> null
+    }
+
+    private suspend fun renewSessionLocked(idToken: String? = null): VerifiedSubscription? {
+        val token = idToken ?: auth.currentIdToken(forceRefresh = false) ?: return null
+        return when (val result = api.renewSession(token)) {
             is ApiResult.Success -> {
                 val value = result.value
-                val token = value.sessionToken
-                if (token != null) {
+                val sessionToken = value.sessionToken
+                if (sessionToken != null) {
                     store.saveVerifiedSubscription(
-                        sessionToken = token,
+                        sessionToken = sessionToken,
                         expiresAt = value.expiresAt,
                         subscription = value.subscription,
                         quota = value.quota.copy(aviso80 = value.aviso80),
-                        productId = purchase.productId,
-                        basePlanId = value.subscription?.basePlanId ?: purchase.basePlanId
+                        productId = value.subscription?.productId
+                            ?: store.state.value.subscription?.productId.orEmpty(),
+                        basePlanId = value.subscription?.basePlanId
+                            ?: store.state.value.subscription?.basePlanId
                     )
                     _linkState.value = SubscriptionLinkState(linked = true)
+                    value
+                } else {
+                    null
                 }
-                value
             }
             is ApiResult.Failure -> null
         }

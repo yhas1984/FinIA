@@ -33,10 +33,22 @@ fun PremiumScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
+    val nowMs = System.currentTimeMillis()
+    val isAiSessionLinked = aiSubscriptionLinked(
+        session = accountState.session,
+        accountDeleted = accountState.accountDeleted,
+        nowMs = nowMs
+    )
+    val isAiSessionStale = aiSessionNeedsReverification(
+        session = accountState.session,
+        accountDeleted = accountState.accountDeleted,
+        nowMs = nowMs
+    )
     val planStatus = premiumPlanStatus(
         hasLifetimePro = uiState.hasLifetimePro,
         isAiSubscriptionActive = uiState.isAiSubscriptionActive,
-        isAiSessionLinked = aiSubscriptionLinked(accountState.session)
+        isAiSessionLinked = isAiSessionLinked,
+        isAiSessionStale = isAiSessionStale
     )
     val context = LocalContext.current
     val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
@@ -187,11 +199,16 @@ fun PremiumScreen(
                     annualPrice = annualPrice,
                     isLaunchOffer = uiState.aiPlanOffers.any { it.isLaunchOffer },
                     isPlayActive = uiState.isAiSubscriptionActive,
-                    isLinked = aiSubscriptionLinked(accountState.session),
+                    isLinked = isAiSessionLinked,
+                    isSessionStale = isAiSessionStale,
                     warning = accountState.session.warning,
                     isPriceLoading = pricesLoading,
-                    highlightFocus = focusAiIncluded,
+                    // La recomendación vuelve también al entrar desde Ajustes o Inicio; no se
+                    // recomienda lo que el usuario ya tiene activo.
+                    highlightFocus = focusAiIncluded ||
+                        (!isAiSessionLinked && !isAiSessionStale && !uiState.hasLifetimePro),
                     onLink = linkAiSubscription,
+                    onReconnect = accountViewModel::refreshSubscription,
                     onRetryPrices = retryPrices,
                     onActivate = { basePlanId ->
                         val activity = context as? android.app.Activity
@@ -414,6 +431,36 @@ fun PremiumScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+                PremiumPlanStatus.AI_INCLUDED_STALE -> {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.premium_ai_session_stale_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = stringResource(R.string.premium_ai_session_stale_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = accountViewModel::refreshSubscription,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) { Text(stringResource(R.string.premium_ai_session_reconnect)) }
+                        }
                     }
                 }
                 PremiumPlanStatus.NONE -> {
@@ -737,35 +784,47 @@ private fun ProIncludedFeatureRow(text: String) {
 
 internal data class AiIncludedPurchaseState(
     val showLink: Boolean,
+    val showReconnect: Boolean,
     val showPurchaseButtons: Boolean,
     val monthlyEnabled: Boolean,
     val annualEnabled: Boolean
 )
 
 /**
- * Vinculada si la suscripción está activa; el modo gestionado solo cubre sesiones antiguas
- * sin detalle de suscripción. La cuota agotada no cambia el vínculo.
+ * Vinculada solo si el gate real concede Pro: suscripción activa y estado reverificado dentro
+ * de la ventana de 7 días. Una sesión sin comprobación fresca no se anuncia como activa.
  */
-internal fun aiSubscriptionLinked(session: com.gastos.domain.account.AccountSessionState): Boolean =
-    session.sessionToken != null &&
-        !session.needsRelink &&
-        (session.hasActiveSubscription || (session.subscription == null && session.managedAiEnabled))
+internal fun aiSubscriptionLinked(
+    session: com.gastos.domain.account.AccountSessionState,
+    accountDeleted: Boolean = false,
+    nowMs: Long = System.currentTimeMillis()
+): Boolean = BillingManager.sessionGrantsPro(session, accountDeleted, nowMs)
+
+/** Sesión con forma activa a la que solo le falta la comprobación de los últimos 7 días. */
+internal fun aiSessionNeedsReverification(
+    session: com.gastos.domain.account.AccountSessionState,
+    accountDeleted: Boolean = false,
+    nowMs: Long = System.currentTimeMillis()
+): Boolean = BillingManager.sessionNeedsReverification(session, accountDeleted, nowMs)
 
 /**
  * Con una suscripción activa en Play pero sin vincular solo se ofrece «Vincular»:
- * lanzar otro checkout devolvería ITEM_ALREADY_OWNED o una compra duplicada.
+ * lanzar otro checkout devolvería ITEM_ALREADY_OWNED o una compra duplicada. Si la sesión
+ * existe pero está sin verificar, se ofrece reconectar, nunca comprar otra vez.
  */
 internal fun aiIncludedPurchaseState(
     monthlyPrice: String?,
     annualPrice: String?,
     isPlayActive: Boolean,
-    isLinked: Boolean
+    isLinked: Boolean,
+    isSessionStale: Boolean = false
 ): AiIncludedPurchaseState {
     val playUnlinked = isPlayActive && !isLinked
-    val canBuy = !isLinked && !isPlayActive
+    val canBuy = !isLinked && !isPlayActive && !isSessionStale
     return AiIncludedPurchaseState(
-        showLink = playUnlinked,
-        showPurchaseButtons = !playUnlinked && !isLinked,
+        showLink = playUnlinked && !isSessionStale,
+        showReconnect = isSessionStale,
+        showPurchaseButtons = !playUnlinked && !isLinked && !isSessionStale,
         monthlyEnabled = monthlyPrice != null && canBuy,
         annualEnabled = annualPrice != null && canBuy
     )
@@ -778,16 +837,18 @@ internal fun aiIncludedPurchaseState(
 internal fun premiumAiSectionAtTop(focusAiIncluded: Boolean, isAiIncludedEnabled: Boolean): Boolean =
     focusAiIncluded && isAiIncludedEnabled
 
-/** Los tres estados que puede mostrar la cabecera de Premium. */
-internal enum class PremiumPlanStatus { LIFETIME_PRO, AI_INCLUDED_PRO, NONE }
+/** Los estados que puede mostrar la cabecera de Premium. */
+internal enum class PremiumPlanStatus { LIFETIME_PRO, AI_INCLUDED_PRO, AI_INCLUDED_STALE, NONE }
 
 internal fun premiumPlanStatus(
     hasLifetimePro: Boolean,
     isAiSubscriptionActive: Boolean,
-    isAiSessionLinked: Boolean
+    isAiSessionLinked: Boolean,
+    isAiSessionStale: Boolean = false
 ): PremiumPlanStatus = when {
     hasLifetimePro -> PremiumPlanStatus.LIFETIME_PRO
     isAiSubscriptionActive || isAiSessionLinked -> PremiumPlanStatus.AI_INCLUDED_PRO
+    isAiSessionStale -> PremiumPlanStatus.AI_INCLUDED_STALE
     else -> PremiumPlanStatus.NONE
 }
 
@@ -798,10 +859,12 @@ internal fun AiIncludedSection(
     isLaunchOffer: Boolean = false,
     isPlayActive: Boolean = false,
     isLinked: Boolean = false,
+    isSessionStale: Boolean = false,
     warning: String? = null,
     isPriceLoading: Boolean = false,
     highlightFocus: Boolean = false,
     onLink: () -> Unit = {},
+    onReconnect: () -> Unit = {},
     onRetryPrices: () -> Unit = {},
     onActivate: (basePlanId: String) -> Unit
 ) {
@@ -809,7 +872,8 @@ internal fun AiIncludedSection(
         monthlyPrice = monthlyPrice,
         annualPrice = annualPrice,
         isPlayActive = isPlayActive,
-        isLinked = isLinked
+        isLinked = isLinked,
+        isSessionStale = isSessionStale
     )
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -848,6 +912,18 @@ internal fun AiIncludedSection(
                 }
             }
             when {
+                isSessionStale -> {
+                    Text(
+                        text = stringResource(R.string.premium_ai_session_stale_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = onReconnect,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text(stringResource(R.string.premium_ai_session_reconnect)) }
+                }
                 isLinked -> Text(
                     "Suscripción activa y vinculada. La IA usa la cuota gestionada sin configurar clave y también tienes todas las ventajas Pro: copia y fotos en tu Google Drive, Google Sheets, libro con NIF en Sheets, CSV y 6 turnos de chat (10 con tu clave y Pro).",
                     style = MaterialTheme.typography.bodySmall,

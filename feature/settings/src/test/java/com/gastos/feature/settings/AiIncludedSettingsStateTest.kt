@@ -18,7 +18,8 @@ class AiIncludedSettingsStateTest {
             estado = "ACTIVA"
         ),
         quota = QuotaSnapshot(escaneosRestantes = 120, consultasRestantes = 118),
-        managedAiEnabled = true
+        managedAiEnabled = true,
+        lastStatusAtMs = System.currentTimeMillis()
     )
 
     @Test
@@ -41,6 +42,15 @@ class AiIncludedSettingsStateTest {
         assertEquals(
             PremiumPlanStatus.NONE,
             premiumPlanStatus(hasLifetimePro = false, isAiSubscriptionActive = false, isAiSessionLinked = false)
+        )
+        assertEquals(
+            PremiumPlanStatus.AI_INCLUDED_STALE,
+            premiumPlanStatus(
+                hasLifetimePro = false,
+                isAiSubscriptionActive = false,
+                isAiSessionLinked = false,
+                isAiSessionStale = true
+            )
         )
     }
 
@@ -65,11 +75,32 @@ class AiIncludedSettingsStateTest {
         val inherited = AccountSessionState(
             sessionToken = "legacy-session",
             subscription = null,
-            managedAiEnabled = true
+            managedAiEnabled = true,
+            lastStatusAtMs = System.currentTimeMillis()
         )
         assertEquals(
             AiIncludedLinkStatus.ACTIVE,
             aiIncludedLinkStatus(inherited, playSubscriptionActive = false)
+        )
+    }
+
+    @Test
+    fun `a linked session older than seven days asks to reconnect instead of showing active`() {
+        val stale = activeSession().copy(
+            lastStatusAtMs = System.currentTimeMillis() - 8L * 24L * 60L * 60L * 1000L
+        )
+        assertEquals(
+            AiIncludedLinkStatus.STALE,
+            aiIncludedLinkStatus(stale, playSubscriptionActive = false)
+        )
+        val inheritedWithoutTimestamp = AccountSessionState(
+            sessionToken = "legacy-session",
+            subscription = null,
+            managedAiEnabled = true
+        )
+        assertEquals(
+            AiIncludedLinkStatus.STALE,
+            aiIncludedLinkStatus(inheritedWithoutTimestamp, playSubscriptionActive = false)
         )
     }
 

@@ -1,7 +1,7 @@
 import type { Deps } from "./deps";
 import type { EntitlementDoc, Env, FirebaseUser } from "./env";
 import { assertActiveUser, ensureUserProfile } from "./account-state";
-import { hasManagedAiAccess, normalizeEntitlement, readEntitlement } from "./entitlements";
+import { entitlementsForUid, hasManagedAiAccess, normalizeEntitlement, readEntitlement } from "./entitlements";
 import { ApiError } from "./errors";
 import { requireFirebaseUser, requireSession } from "./auth";
 import { checkRateLimit } from "./rate-limit";
@@ -510,6 +510,54 @@ async function verifyInApp(
   });
 }
 
+/**
+ * Renueva el token de sesión (24 h) con el Firebase ID token y una suscripción
+ * vinculada a la cuenta. Es la vía de recuperación de un móvil sin la compra local
+ * de Play: no depende del `purchase_token`, solo de la titularidad en Firestore.
+ */
+export async function renewSession(
+  request: Request,
+  env: Env,
+  deps: Deps,
+): Promise<Response> {
+  const user = await requireFirebaseUser(request, env, deps);
+  checkRateLimit(user.uid, env, deps.now());
+  await ensureUserProfile(deps.firestore, user, deps.now());
+
+  const packageName = request.headers.get("x-app-package") ?? env.PLAY_PACKAGE_NAME;
+  if (!allowedPackages(env).includes(packageName)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "X-App-Package no permitido.");
+  }
+
+  const nowMs = deps.now();
+  const active = (await entitlementsForUid(deps.firestore, user.uid))
+    .map((row) => normalizeEntitlement(row.data))
+    .filter((ent): ent is EntitlementDoc => Boolean(ent))
+    .filter((ent) => ent.tipo === "subscription" && hasManagedAiAccess(ent, nowMs))
+    .sort((a, b) => b.fin_periodo_ms - a.fin_periodo_ms)[0];
+  if (!active) {
+    throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción activa vinculada a esta cuenta.");
+  }
+
+  const session = await createSessionToken(
+    env,
+    { uid: user.uid, tokenHash: active.token_hash, pkg: packageName },
+    nowMs,
+  );
+  const period = periodForEntitlement(active, nowMs);
+  const quota = await ensureQuota(deps.firestore, active, active.token_hash, period);
+  return jsonResponse(
+    {
+      ok: true,
+      session_token: session.token,
+      expira_en: isoSeconds(session.expMs),
+      ...subscriptionPayload(active, quota),
+    },
+    200,
+    quotaHeaders(quota),
+  );
+}
+
 export async function subscriptionStatus(
   request: Request,
   env: Env,
@@ -605,6 +653,8 @@ export async function subscriptionStatus(
         product_id: ent.product_id,
         base_plan_id: ent.base_plan_id,
         estado: ent.estado,
+        auto_renovacion: ent.auto_renovacion,
+        fin_periodo_play: isoSeconds(ent.fin_periodo_ms),
       },
       periodo: quota.periodo,
       ...quotaPayload(quota),

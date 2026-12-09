@@ -4,7 +4,7 @@ import { ApiError, errorEnvelope, type QuotaContext } from "./errors";
 import { runScheduled } from "./cron";
 import { createDeps, type Deps } from "./deps";
 import type { Env } from "./env";
-import { subscriptionStatus, verifySubscription } from "./subscriptions";
+import { renewSession, subscriptionStatus, verifySubscription } from "./subscriptions";
 import { jsonResponse } from "./util";
 
 interface ExecutionContext {
@@ -47,6 +47,9 @@ async function route(request: Request, env: Env, deps: Deps): Promise<Response> 
   }
   if (url.pathname === "/v2/subscriptions/status" && method === "GET") {
     return subscriptionStatus(request, env, deps);
+  }
+  if (url.pathname === "/v2/subscriptions/session" && method === "POST") {
+    return renewSession(request, env, deps);
   }
   if (url.pathname === "/v2/ai/ocr" && method === "POST") {
     return handleOcr(request, env, deps);

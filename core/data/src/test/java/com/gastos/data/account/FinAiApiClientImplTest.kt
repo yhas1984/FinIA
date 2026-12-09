@@ -94,6 +94,29 @@ class FinAiApiClientImplTest {
     }
 
     @Test
+    fun `renew session uses the firebase token and reads the paid period end`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"ok":true,"session_token":"session-2","expira_en":"2026-12-10T12:00:00Z",
+                   "suscripcion":{"product_id":"finai_ai_150","base_plan_id":"mensual",
+                   "estado":"ACTIVA","fin_periodo_play":"2027-01-08T12:00:00Z"},
+                   "cuota_restante":{"escaneos":149,"consultas":150}}"""
+            )
+        )
+
+        val result = client.renewSession("firebase-id-token")
+
+        assertTrue(result is ApiResult.Success)
+        val value = (result as ApiResult.Success).value
+        assertEquals("session-2", value.sessionToken)
+        assertEquals("2027-01-08T12:00:00Z", value.subscription?.finPeriodoPlay)
+        assertEquals(149, value.quota.escaneosRestantes)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/session", request.path)
+        assertEquals("Bearer firebase-id-token", request.getHeader("Authorization"))
+    }
+
+    @Test
     fun `chat sends idempotency and package headers and extracts response text`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"respuesta":"hola"}"""))
 

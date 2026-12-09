@@ -339,21 +339,6 @@ fun ChatbotScreen(
                     )
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        if (isAiIncludedEnabled) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.chatbot_api_key_card_subscription),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                        }
                         Text(
                             text = stringResource(R.string.chatbot_api_key_card_title),
                             style = MaterialTheme.typography.titleSmall,
@@ -366,6 +351,19 @@ fun ChatbotScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         if (isAiIncludedEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.chatbot_api_key_card_subscription),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                             Button(
                                 onClick = onNavigateToAiIncluded,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

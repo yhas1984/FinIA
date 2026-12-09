@@ -99,6 +99,12 @@ interface FinAiApiClient {
         request: VerifySubscriptionRequest
     ): ApiResult<VerifiedSubscription>
 
+    /**
+     * Renueva el token de sesión (24 h) con el Firebase ID token y la suscripción vinculada a
+     * la cuenta, sin depender de la compra local de Play. Es la vía de un segundo móvil.
+     */
+    suspend fun renewSession(idToken: String): ApiResult<VerifiedSubscription>
+
     suspend fun subscriptionStatus(
         sessionToken: String,
         refresh: Boolean = false,

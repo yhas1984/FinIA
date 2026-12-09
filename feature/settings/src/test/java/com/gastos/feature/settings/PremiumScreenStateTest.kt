@@ -16,7 +16,8 @@ class PremiumScreenStateTest {
                 estado = "ACTIVA"
             ),
             managedAiEnabled = false,
-            warning = "Has agotado tu cuota mensual"
+            warning = "Has agotado tu cuota mensual",
+            lastStatusAtMs = System.currentTimeMillis()
         )
 
         assertTrue(aiSubscriptionLinked(session))
@@ -28,7 +29,8 @@ class PremiumScreenStateTest {
             aiSubscriptionLinked(
                 com.gastos.domain.account.AccountSessionState(
                     sessionToken = "session-token",
-                    managedAiEnabled = true
+                    managedAiEnabled = true,
+                    lastStatusAtMs = System.currentTimeMillis()
                 )
             )
         )
@@ -110,10 +112,38 @@ class PremiumScreenStateTest {
                 estado = "ACTIVA"
             ),
             managedAiEnabled = false,
-            needsRelink = true
+            needsRelink = true,
+            lastStatusAtMs = System.currentTimeMillis()
         )
 
         assertFalse(aiSubscriptionLinked(session))
+    }
+
+    @Test
+    fun `a session without fresh verification is not linked and offers reconnect`() {
+        val stale = com.gastos.domain.account.AccountSessionState(
+            sessionToken = "session-1",
+            subscription = com.gastos.domain.account.SubscriptionInfo(
+                productId = "finai_ai_150",
+                basePlanId = "mensual",
+                estado = "ACTIVA"
+            ),
+            managedAiEnabled = true,
+            lastStatusAtMs = System.currentTimeMillis() - 8L * 24L * 60L * 60L * 1000L
+        )
+        assertFalse(aiSubscriptionLinked(stale))
+        assertTrue(aiSessionNeedsReverification(stale))
+        val purchase = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = false,
+            isLinked = false,
+            isSessionStale = true
+        )
+        assertTrue(purchase.showReconnect)
+        assertFalse(purchase.showPurchaseButtons)
+        assertFalse(purchase.monthlyEnabled)
+        assertFalse(purchase.annualEnabled)
     }
 
 }

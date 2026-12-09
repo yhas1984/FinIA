@@ -6,11 +6,13 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.gastos.extension.SafeLog
+import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.PremiumStatusProvider
 import com.gastos.repository.PremiumVerification
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Qué hacer con el backup diario tras comprobar el entitlement. */
 internal enum class CloudBackupEntitlementDecision { RUN, SKIP_INACTIVE, SKIP_UNVERIFIED }
@@ -35,11 +37,15 @@ class CloudBackupWorker @AssistedInject constructor(
     private val archiveService: BackupArchiveService,
     private val sheetsExportService: SheetsExportService,
     private val premiumStatus: PremiumStatusProvider,
+    private val accountSubscriptionRepository: AccountSubscriptionRepository,
     private val preferences: CloudBackupPreferences
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         if (sheetsExportService.isSignedIn()) preferences.selectAccount(cloudBackupService.accountKey())
         if (!preferences.status().enabled) return Result.success()
+        // La sesión vinculada puede seguir activa en el servidor aunque Play no tenga la compra
+        // local. Se reverifica /v2 antes de decidir para no saltarse la copia de un suscriptor.
+        refreshLinkedSession()
         // El flag local de Premium caduca a los 7 días. Sin esta espera, un proceso nuevo de
         // WorkManager se saltaba la copia de un cliente de pago sin avisar.
         when (cloudBackupDecision(premiumStatus.verifyFreshPremium(PREMIUM_CHECK_TIMEOUT_MS))) {
@@ -85,9 +91,22 @@ class CloudBackupWorker @AssistedInject constructor(
         }
     }
 
+    /**
+     * Refresca `/v2/subscriptions/status` cuando hay una sesión vinculada. La renovación del
+     * token de 24 h ya no depende de la compra local; si la red falla, se deja que la
+     * verificación fresca devuelva UNVERIFIED y el worker lo registre.
+     */
+    private suspend fun refreshLinkedSession() {
+        if (accountSubscriptionRepository.sessionState.value.sessionToken == null) return
+        withTimeoutOrNull(SESSION_CHECK_TIMEOUT_MS) {
+            runCatching { accountSubscriptionRepository.refreshStatus() }
+        }
+    }
+
     private companion object {
         const val TAG = "CloudBackupWorker"
         const val MAX_RETRY_ATTEMPTS = 3
         const val PREMIUM_CHECK_TIMEOUT_MS = 7_000L
+        const val SESSION_CHECK_TIMEOUT_MS = 7_000L
     }
 }

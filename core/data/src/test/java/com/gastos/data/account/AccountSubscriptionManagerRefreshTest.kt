@@ -65,6 +65,87 @@ class AccountSubscriptionManagerRefreshTest {
     }
 
     @Test
+    fun `an expired session without local purchase renews with the account identity`() = runBlocking {
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "old",
+                sessionExpiresAtMillis = System.currentTimeMillis() - 1_000L,
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                ),
+                managedAiEnabled = true,
+                lastStatusAtMs = System.currentTimeMillis() - 1_000L
+            )
+        )
+        coEvery { store.saveVerifiedSubscription(any(), any(), any(), any(), any(), any()) } just Runs
+        coEvery { store.updateQuota(any()) } just Runs
+        coEvery { store.setSubscription(any()) } just Runs
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.markStatusChecked(any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "firebase-id"
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(null)
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.renewSession("firebase-id") } returns ApiResult.Success(
+            VerifiedSubscription(
+                sessionToken = "new",
+                expiresAt = "2026-12-10T12:00:00Z",
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA",
+                    finPeriodoPlay = "2027-01-08T12:00:00Z"
+                ),
+                quota = QuotaSnapshot(escaneosRestantes = 150),
+                aviso80 = false
+            )
+        )
+        coEvery { api.subscriptionStatus("new", false, any()) } returns ApiResult.Success(
+            SubscriptionStatus(
+                estado = "ACTIVA",
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA",
+                    finPeriodoPlay = "2027-01-08T12:00:00Z"
+                ),
+                quota = QuotaSnapshot(escaneosRestantes = 149),
+                aviso80 = false,
+                manualFallback = true,
+                byokFallback = true
+            )
+        )
+
+        AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = purchases
+        ).refreshStatus()
+
+        coVerify(exactly = 1) { api.renewSession("firebase-id") }
+        coVerify(exactly = 1) {
+            store.saveVerifiedSubscription(
+                sessionToken = "new",
+                expiresAt = any(),
+                subscription = any(),
+                quota = any(),
+                productId = any(),
+                basePlanId = any()
+            )
+        }
+        coVerify(exactly = 0) { store.setNeedsRelink(true) }
+        coVerify(exactly = 1) { store.markStatusChecked(any()) }
+    }
+
+    @Test
     fun `a retried token with inactive status also clears subscription and marks relink`() = runBlocking {
         val store = mockk<AccountSessionStore>(relaxed = true)
         every { store.state } returns MutableStateFlow(AccountSessionState(sessionToken = "old"))

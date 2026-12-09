@@ -165,8 +165,49 @@ class BillingManagerTest {
     }
 
     @Test
-    fun `expired session token or play period revokes premium`() {
+    fun `stale session needs reverification while a fresh one does not`() {
         assertFalse(
+            BillingManager.sessionNeedsReverification(
+                session(checkedAt = now - day),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+        assertTrue(
+            BillingManager.sessionNeedsReverification(
+                session(checkedAt = now - 8 * day),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+        assertTrue(
+            BillingManager.sessionNeedsReverification(
+                session(checkedAt = null),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+        assertTrue(
+            BillingManager.sessionNeedsReverification(
+                session(checkedAt = now + day),
+                accountDeleted = false,
+                nowMs = now
+            )
+        )
+        // Un periodo ya vencido no es «pendiente de verificar», es inactivo.
+        assertFalse(
+            BillingManager.sessionNeedsReverification(
+                session(checkedAt = now - 8 * day, periodEnd = "2026-01-01"),
+                accountDeleted = false,
+                nowMs = 1_800_000_000_000L
+            )
+        )
+    }
+
+    @Test
+    fun `expired session JWT keeps pro while the paid period and status are fresh`() {
+        // El JWT de 24 h solo limita las llamadas a /v2/ai/*: no es el fin de la suscripción.
+        assertTrue(
             BillingManager.sessionGrantsPro(
                 session(expiresAt = now - 1),
                 accountDeleted = false,

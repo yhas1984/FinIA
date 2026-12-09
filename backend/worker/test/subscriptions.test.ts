@@ -481,8 +481,45 @@ describe("subscription verification and status", () => {
       product_id: "finai_ai_150",
       base_plan_id: "mensual",
       estado: "ACTIVA",
+      auto_renovacion: true,
+      fin_periodo_play: PERIOD_END,
     });
     expect(body.fallback).toEqual({ modo_manual_disponible: true, byok_disponible: true });
+  });
+
+  it("renews a session with the account identity without the local purchase token", async () => {
+    await subscribe();
+    const response = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "X-App-Package": "com.gastos.ingresos" },
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.ok).toBe(true);
+    expect(body.session_token).toBeTruthy();
+    expect(body.session_token).not.toBe("");
+    const subscription = body.suscripcion as Record<string, unknown>;
+    expect(subscription.estado).toBe("ACTIVA");
+    expect(subscription.fin_periodo_play).toBe(PERIOD_END);
+    expect(body.cuota_restante).toBeTruthy();
+  });
+
+  it("refuses to renew a session when the account has no active subscription", async () => {
+    const response = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
   });
 
   it("rate limits subscription verification per account", async () => {

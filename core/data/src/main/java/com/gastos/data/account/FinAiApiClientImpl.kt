@@ -129,16 +129,26 @@ class FinAiApiClientImpl internal constructor(
             idToken,
             body,
             extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
-        ).map { payload ->
-            val json = payload.json
-            VerifiedSubscription(
-                sessionToken = json.optStringOrNull("session_token"),
-                expiresAt = json.optStringOrNull("expira_en"),
-                subscription = parseSubscription(json),
-                quota = parseQuota(json, payload.quota),
-                aviso80 = payload.quota.aviso80 || json.optBoolean("aviso_80_por_ciento", false)
-            )
-        }
+        ).map { payload -> payload.toVerifiedSubscription() }
+    }
+
+    override suspend fun renewSession(idToken: String): ApiResult<VerifiedSubscription> =
+        authorizedJson(
+            "POST",
+            "/v2/subscriptions/session",
+            idToken,
+            body = JSONObject()
+        ).map { payload -> payload.toVerifiedSubscription() }
+
+    private fun ApiPayload.toVerifiedSubscription(): VerifiedSubscription {
+        val json = this.json
+        return VerifiedSubscription(
+            sessionToken = json.optStringOrNull("session_token"),
+            expiresAt = json.optStringOrNull("expira_en"),
+            subscription = parseSubscription(json),
+            quota = parseQuota(json, quota),
+            aviso80 = quota.aviso80 || json.optBoolean("aviso_80_por_ciento", false)
+        )
     }
 
     override suspend fun subscriptionStatus(

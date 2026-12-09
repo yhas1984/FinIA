@@ -177,7 +177,8 @@ fun SettingsScreen(
                 if (uiState.isAiIncludedEnabled) {
                     val managedStatus = aiIncludedLinkStatus(
                         session = accountState.session,
-                        playSubscriptionActive = accountState.playSubscriptionActive
+                        playSubscriptionActive = accountState.playSubscriptionActive,
+                        accountDeleted = accountState.accountDeleted
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -217,8 +218,8 @@ fun SettingsScreen(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ) {
                                 Text(
                                     text = stringResource(R.string.settings_ai_subscription_chip),
@@ -231,6 +232,7 @@ fun SettingsScreen(
                                 text = stringResource(
                                     when (managedStatus) {
                                         AiIncludedLinkStatus.ACTIVE -> R.string.settings_ai_managed_active
+                                        AiIncludedLinkStatus.STALE -> R.string.settings_ai_managed_stale
                                         AiIncludedLinkStatus.PENDING_LINK -> R.string.settings_ai_managed_pending
                                         AiIncludedLinkStatus.INACTIVE -> R.string.settings_ai_managed_inactive
                                     }
@@ -264,7 +266,15 @@ fun SettingsScreen(
                                 onClick = onNavigateToPremium,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
-                                Text(stringResource(R.string.settings_ai_managed_cta))
+                                Text(
+                                    stringResource(
+                                        if (managedStatus == AiIncludedLinkStatus.STALE) {
+                                            R.string.settings_ai_managed_reconnect
+                                        } else {
+                                            R.string.settings_ai_managed_cta
+                                        }
+                                    )
+                                )
                             }
                         }
                     }
@@ -1389,14 +1399,17 @@ private fun FiscalSetupCard(
 }
 
 /** Estado que Ajustes muestra para la suscripción gestionada de IA. */
-internal enum class AiIncludedLinkStatus { ACTIVE, PENDING_LINK, INACTIVE }
+internal enum class AiIncludedLinkStatus { ACTIVE, STALE, PENDING_LINK, INACTIVE }
 
 internal fun aiIncludedLinkStatus(
     session: com.gastos.domain.account.AccountSessionState,
-    playSubscriptionActive: Boolean
+    playSubscriptionActive: Boolean,
+    accountDeleted: Boolean = false,
+    nowMs: Long = System.currentTimeMillis()
 ): AiIncludedLinkStatus = when {
-    // Misma fuente que PremiumScreen: una sesión heredada con managedAiEnabled ya está activa.
-    aiSubscriptionLinked(session) -> AiIncludedLinkStatus.ACTIVE
+    // Misma regla de frescura que BillingManager: nunca marcar activa una sesión que el gate niega.
+    aiSubscriptionLinked(session, accountDeleted, nowMs) -> AiIncludedLinkStatus.ACTIVE
+    aiSessionNeedsReverification(session, accountDeleted, nowMs) -> AiIncludedLinkStatus.STALE
     session.needsRelink || playSubscriptionActive -> AiIncludedLinkStatus.PENDING_LINK
     else -> AiIncludedLinkStatus.INACTIVE
 }

@@ -9,7 +9,7 @@
     <string name="capture_show_all">Ver todos los datos</string>
     <string name="capture_show_issues">Mostrar solo lo que necesita revisión</string>
     <string name="capture_cancel_read">Cancelar lectura</string>
-    <string name="capture_storage_error">No se pudo guardar. La foto se conserva; vuelve a intentarlo.</string>
+    <string name="capture_storage_error">No se pudo guardar. La foto se conserva; toca Escanear para reintentar.</string>
     <string name="capture_saved">Documento guardado. La sincronización continúa en segundo plano.</string>
     <string name="capture_open">Ver registro</string>
     <string name="capture_close">Cerrar</string>

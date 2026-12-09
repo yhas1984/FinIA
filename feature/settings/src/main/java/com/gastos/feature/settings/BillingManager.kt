@@ -117,8 +117,9 @@ class BillingManager internal constructor(
          * con suscripción activa o modo gestionado heredado y con el estado reverificado dentro
          * de la ventana de 7 días. Un `account_deleted` lo anula todo.
          *
-         * También respeta la caducidad explícita del token (`sessionExpiresAtMillis`) y el fin
-         * de periodo que Play/backend hayan comunicado (`finPeriodoPlay`). Un reloj hacia atrás
+         * La caducidad del JWT de sesión (24 h) **no** limita Pro: solo obliga a renovar el token
+         * para llamar a los endpoints `/v2/ai`. La vigencia real la marcan `finPeriodoPlay` (fin del periodo
+         * pagado que devuelve el servidor) y la frescura de `lastStatusAtMs`. Un reloj hacia atrás
          * (timestamp futuro) nunca concede Pro.
          */
         internal fun sessionGrantsPro(
@@ -130,11 +131,29 @@ class BillingManager internal constructor(
             if (!session.hasActiveSubscription &&
                 !(session.subscription == null && session.managedAiEnabled)
             ) return false
-            val expiresAt = session.sessionExpiresAtMillis
-            if (expiresAt != null && nowMs >= expiresAt) return false
             if (playPeriodEnded(session.subscription?.finPeriodoPlay, nowMs)) return false
             val checkedAt = session.lastStatusAtMs ?: return false
             return checkedAt > 0L && checkedAt <= nowMs && nowMs - checkedAt <= AI_CACHE_TTL_MS
+        }
+
+        /**
+         * La sesión tiene forma de suscripción vigente pero le falta una comprobación fresca
+         * (sin timestamp, con más de 7 días o con reloj hacia atrás). La UI debe pedir reconexión,
+         * no afirmar «activa y vinculada». Un periodo ya vencido no es «pendiente», es inactivo.
+         */
+        internal fun sessionNeedsReverification(
+            session: AccountSessionState,
+            accountDeleted: Boolean,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (accountDeleted || session.needsRelink || session.sessionToken == null) return false
+            if (!session.hasActiveSubscription &&
+                !(session.subscription == null && session.managedAiEnabled)
+            ) return false
+            if (playPeriodEnded(session.subscription?.finPeriodoPlay, nowMs)) return false
+            val checkedAt = session.lastStatusAtMs
+            return checkedAt == null || checkedAt <= 0L || checkedAt > nowMs ||
+                nowMs - checkedAt > AI_CACHE_TTL_MS
         }
 
         /**
@@ -1184,10 +1203,23 @@ class BillingManager internal constructor(
     /**
      * Espera una consulta fresca de suscripciones cuando el estado local no concede Pro.
      * El backup diario la usa para no saltarse una copia por un flag de 7 días caducado.
+     *
+     * Si hay una sesión vinculada con forma activa y Play no tiene compra local, no se puede
+     * afirmar «inactivo»: la suscripción puede seguir vigente en el servidor. El worker refresca
+     * `/v2` antes de llamar aquí; si aun así no hay confirmación, se devuelve UNVERIFIED para
+     * reintentar y dejar un error visible, nunca un falso negativo silencioso.
      */
     override suspend fun verifyFreshPremium(timeoutMs: Long): PremiumVerification {
-        if (isPremium.value) return PremiumVerification.ACTIVE
+        if (isPremium.value || sessionGrantsProNow()) return PremiumVerification.ACTIVE
+        val linkedSessionActive = accountSessionStore?.state?.value?.let { session ->
+            session.sessionToken != null && !session.needsRelink &&
+                (session.hasActiveSubscription || (session.subscription == null && session.managedAiEnabled))
+        } == true
         val query = refreshAndAwaitSubscriptionQuery(timeoutMs)
+        // El worker pudo refrescar /v2 justo antes: el store ya concede Pro aunque el colector
+        // reactivo aún no haya publicado el nuevo valor.
+        if (isPremium.value || sessionGrantsProNow()) return PremiumVerification.ACTIVE
+        if (linkedSessionActive) return PremiumVerification.UNVERIFIED
         return resolvePremiumVerification(isPremium.value, query.completed)
     }
 

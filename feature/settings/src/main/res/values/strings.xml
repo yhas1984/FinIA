@@ -7,6 +7,8 @@
     <string name="settings_ai_managed_title">Servicio FinAI (IA Incluida)</string>
     <string name="settings_ai_recommended">Recomendado</string>
     <string name="settings_ai_managed_active">Activa y vinculada</string>
+    <string name="settings_ai_managed_stale">Reconecta para verificar tu suscripción</string>
+    <string name="settings_ai_managed_reconnect">Reconectar y verificar</string>
     <string name="settings_ai_managed_pending">Pendiente de vincular</string>
     <string name="settings_ai_managed_inactive">No activa</string>
     <string name="settings_ai_managed_quota">%1$d escaneos · %2$d consultas restantes</string>
@@ -140,4 +142,7 @@
     <string name="settings_see_plans">Ver planes</string>
     <string name="settings_ai_subscription_chip">Suscripción</string>
     <string name="settings_instructions_save_hint">Escribe una instrucción para guardar</string>
+    <string name="premium_ai_session_stale_title">Suscripción pendiente de verificar</string>
+    <string name="premium_ai_session_stale_body">Han pasado más de 7 días desde la última comprobación. Reconecta para confirmar que tu suscripción sigue activa; las ventajas Pro se reactivarán al verificarla.</string>
+    <string name="premium_ai_session_reconnect">Reconectar y verificar</string>
 </resources>

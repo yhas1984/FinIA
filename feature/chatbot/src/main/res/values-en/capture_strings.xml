@@ -9,7 +9,7 @@
     <string name="capture_show_all">View all details</string>
     <string name="capture_show_issues">Show only fields needing review</string>
     <string name="capture_cancel_read">Cancel reading</string>
-    <string name="capture_storage_error">Could not save. Your photo is retained; try again.</string>
+    <string name="capture_storage_error">Could not save. Your photo is retained; tap Scan to try again.</string>
     <string name="capture_saved">Document saved. Synchronization continues in the background.</string>
     <string name="capture_open">View record</string>
     <string name="capture_close">Close</string>

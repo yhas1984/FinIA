@@ -71,6 +71,7 @@ class AIServiceManagedTest {
         override suspend fun updateProfile(idToken: String, profileType: AccountProfileType): ApiResult<AccountProfile> = error("not used")
         override suspend fun deleteAccount(idToken: String): ApiResult<Unit> = error("not used")
         override suspend fun verifySubscription(idToken: String, request: VerifySubscriptionRequest): ApiResult<VerifiedSubscription> = error("not used")
+        override suspend fun renewSession(idToken: String): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun subscriptionStatus(sessionToken: String, refresh: Boolean, purchaseToken: String?): ApiResult<SubscriptionStatus> = error("not used")
         override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String, idempotencyKey: String?): ApiResult<AiProxyResponse> {
             ocrCalls++
