@@ -122,8 +122,8 @@ export async function handleRequest(request: Request, env: Env, deps: Deps): Pro
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
-    return handleRequest(request, env, createDeps(env));
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return handleRequest(request, env, createDeps(env, (promise) => ctx.waitUntil(promise)));
   },
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(runScheduled(env, createDeps(env)));

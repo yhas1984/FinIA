@@ -31,6 +31,8 @@ export interface GeminiFile {
 }
 
 const DEFAULT_TIMEOUT_MS = 25_000;
+const DEFAULT_UPLOAD_TIMEOUT_MS = 10_000;
+const DEFAULT_DELETE_TIMEOUT_MS = 5_000;
 const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
 const ALLOWED_CHAT_MODELS = new Set(["gemini-3.5-flash-lite"]);
 
@@ -77,6 +79,7 @@ export function classifyGeminiHttpError(status: number, raw: string): GeminiErro
 
   let invalidCredential = false;
   let globalQuota = false;
+  let hasModelViolation = false;
 
   for (const detail of parsed.error?.details ?? []) {
     if (detail.reason === "API_KEY_INVALID" || detail.reason === "API_KEY_EXPIRED") {
@@ -86,18 +89,26 @@ export function classifyGeminiHttpError(status: number, raw: string): GeminiErro
       const metric = `${violation.quotaId ?? ""}${violation.quotaMetric ?? ""}`.toLowerCase();
       const perDay = metric.includes("perday") || metric.includes("per_day");
       const model = (violation.quotaDimensions?.model ?? "").trim();
+      if (model) hasModelViolation = true;
       if ((perDay && !model) || metric.includes("spend") || metric.includes("billing")) {
         globalQuota = true;
       }
     }
   }
 
-  if (status === 429 && !globalQuota && typeof parsed.error?.message === "string") {
+  if (
+    status === 429 &&
+    !globalQuota &&
+    !hasModelViolation &&
+    typeof parsed.error?.message === "string"
+  ) {
     const message = parsed.error.message.toLowerCase();
     if (
-      message.includes("billing") ||
       message.includes("spend limit") ||
-      message.includes("spending cap")
+      message.includes("spending cap") ||
+      message.includes("billing account") ||
+      message.includes("billing is disabled") ||
+      message.includes("billing disabled")
     ) {
       globalQuota = true;
     }
@@ -204,7 +215,11 @@ export async function uploadGeminiFile(
   deps: Deps,
   bytes: Uint8Array,
   mimeType: string,
+  timeoutMs = DEFAULT_UPLOAD_TIMEOUT_MS,
 ): Promise<GeminiFile | null> {
+  if (timeoutMs <= 0) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const startResponse = await deps.fetch(`${uploadBase(env)}/files`, {
       method: "POST",
@@ -217,6 +232,7 @@ export async function uploadGeminiFile(
         "content-type": "application/json",
       },
       body: JSON.stringify({ file: { display_name: "finai-ocr" } }),
+      signal: controller.signal,
     });
     if (!startResponse.ok) {
       await startResponse.text().catch(() => "");
@@ -245,6 +261,7 @@ export async function uploadGeminiFile(
         "content-type": mimeType,
       },
       body: bytes as BodyInit,
+      signal: controller.signal,
     });
     if (!uploadResponse.ok) {
       await uploadResponse.text().catch(() => "");
@@ -261,16 +278,28 @@ export async function uploadGeminiFile(
     };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-export async function deleteGeminiFile(env: Env, deps: Deps, name: string): Promise<void> {
+export async function deleteGeminiFile(
+  env: Env,
+  deps: Deps,
+  name: string,
+  timeoutMs = DEFAULT_DELETE_TIMEOUT_MS,
+): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     await deps.fetch(`${apiBase(env)}/${name}`, {
       method: "DELETE",
       headers: { "x-goog-api-key": env.GEMINI_API_KEY },
+      signal: controller.signal,
     });
   } catch {
     // Best-effort cleanup: the file is ephemeral and expires on Google's side.
+  } finally {
+    clearTimeout(timer);
   }
 }

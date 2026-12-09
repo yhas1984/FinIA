@@ -236,6 +236,7 @@ async function prepareDocumentParts(
   env: Env,
   deps: Deps,
   form: OcrForm,
+  uploadTimeoutMs?: number,
 ): Promise<PreparedInput> {
   const parts: GeminiPart[] = [
     {
@@ -244,7 +245,13 @@ async function prepareDocumentParts(
   ];
   const threshold = Number(env.GEMINI_UPLOAD_THRESHOLD_BYTES ?? 1_500_000) || 1_500_000;
   if (form.bytes.length > threshold) {
-    const uploaded = await uploadGeminiFile(env, deps, form.bytes, form.mimeType);
+    const uploaded = await uploadGeminiFile(
+      env,
+      deps,
+      form.bytes,
+      form.mimeType,
+      uploadTimeoutMs,
+    );
     if (!uploaded) return { parts: null, uploaded: null };
     parts.push({ fileData: { mimeType: uploaded.mimeType, fileUri: uploaded.uri } });
     return { parts, uploaded };
@@ -261,8 +268,12 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-const OCR_PRIMARY_TIMEOUT_MS = 30_000;
-const OCR_FALLBACK_TIMEOUT_MS = 25_000;
+const OCR_TOTAL_BUDGET_MS = 50_000;
+const OCR_UPLOAD_MAX_TIMEOUT_MS = 10_000;
+const OCR_PRIMARY_MAX_TIMEOUT_MS = 25_000;
+const OCR_FALLBACK_MAX_TIMEOUT_MS = 20_000;
+const OCR_MIN_ATTEMPT_TIMEOUT_MS = 1_000;
+const OCR_DELETE_TIMEOUT_MS = 5_000;
 
 async function succeedOcr(
   deps: Deps,
@@ -283,7 +294,7 @@ async function succeedOcr(
     idempotency_key: input.key,
     modelo_usado: input.model,
     uso_modelo_respaldo: input.usedFallback,
-    escalado_a_flash: input.usedFallback && !input.model.toLowerCase().includes("lite"),
+    escalado_a_flash: input.usedFallback && input.model.toLowerCase().includes("3.8"),
     unidades_consumidas: input.unidades,
     paginas_detectadas: input.pages,
     resultado_json: input.value,
@@ -376,20 +387,31 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
   if (reservation.kind === "replay") replayConflict();
 
   const quota = reservation.quota;
+  const deadlineMs = deps.now() + OCR_TOTAL_BUDGET_MS;
+  const remainingBudgetMs = () => deadlineMs - deps.now();
+  const failProvider = (status: number) =>
+    providerFailure(deps, {
+      key,
+      tokenHash: session.th,
+      period: context.period,
+      kind: "escaneos",
+      unidades: form.unidades,
+      quota,
+      status,
+    });
+
   let uploaded: GeminiFile | null = null;
   try {
-    const prepared = await prepareDocumentParts(env, deps, form);
+    const threshold = Number(env.GEMINI_UPLOAD_THRESHOLD_BYTES ?? 1_500_000) || 1_500_000;
+    const uploadTimeoutMs = Math.min(OCR_UPLOAD_MAX_TIMEOUT_MS, remainingBudgetMs());
+    if (form.bytes.length > threshold && uploadTimeoutMs < OCR_MIN_ATTEMPT_TIMEOUT_MS) {
+      return failProvider(504);
+    }
+
+    const prepared = await prepareDocumentParts(env, deps, form, uploadTimeoutMs);
     uploaded = prepared.uploaded;
     if (!prepared.parts) {
-      return providerFailure(deps, {
-        key,
-        tokenHash: session.th,
-        period: context.period,
-        kind: "escaneos",
-        unidades: form.unidades,
-        quota,
-        status: 502,
-      });
+      return failProvider(remainingBudgetMs() <= 0 ? 504 : 502);
     }
 
     const primary = resolveModel(env.GEMINI_OCR_MODEL, "gemini-3.8-flash");
@@ -405,22 +427,15 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       mediaResolution: "MEDIA_RESOLUTION_HIGH" as const,
     };
 
-    const failProvider = (status: number) =>
-      providerFailure(deps, {
-        key,
-        tokenHash: session.th,
-        period: context.period,
-        kind: "escaneos",
-        unidades: form.unidades,
-        quota,
-        status,
-      });
-
     const runFallback = async (): Promise<Response> => {
+      const fallbackTimeoutMs = Math.min(OCR_FALLBACK_MAX_TIMEOUT_MS, remainingBudgetMs());
+      if (fallbackTimeoutMs < OCR_MIN_ATTEMPT_TIMEOUT_MS) {
+        return failProvider(504);
+      }
       const retry = await callGemini(env, deps, {
         ...base,
         model: fallback,
-        timeoutMs: OCR_FALLBACK_TIMEOUT_MS,
+        timeoutMs: fallbackTimeoutMs,
       });
       if (!retry.ok) {
         return failProvider(retry.kind === "timeout" ? 504 : 502);
@@ -438,10 +453,14 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       });
     };
 
+    const primaryTimeoutMs = Math.min(OCR_PRIMARY_MAX_TIMEOUT_MS, remainingBudgetMs());
+    if (primaryTimeoutMs < OCR_MIN_ATTEMPT_TIMEOUT_MS) {
+      return failProvider(504);
+    }
     const first = await callGemini(env, deps, {
       ...base,
       model: primary,
-      timeoutMs: OCR_PRIMARY_TIMEOUT_MS,
+      timeoutMs: primaryTimeoutMs,
     });
     if (first.ok) {
       const valid = validateOcr(first.text, form.isPdf);
@@ -483,17 +502,16 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
     return runFallback();
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    return providerFailure(deps, {
-      key,
-      tokenHash: session.th,
-      period: context.period,
-      kind: "escaneos",
-      unidades: form.unidades,
-      quota,
-      status: 502,
-    });
+    return failProvider(502);
   } finally {
-    if (uploaded) await deleteGeminiFile(env, deps, uploaded.name);
+    if (uploaded) {
+      const cleanup = deleteGeminiFile(env, deps, uploaded.name, OCR_DELETE_TIMEOUT_MS);
+      if (deps.waitUntil) {
+        deps.waitUntil(cleanup);
+      } else {
+        await cleanup;
+      }
+    }
   }
 }
 

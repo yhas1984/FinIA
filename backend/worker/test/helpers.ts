@@ -329,8 +329,14 @@ export function makeDeps(
   db: MemoryFirestore,
   mock: MockFetch,
   now: () => number = () => NOW,
+  waitUntil?: (promise: Promise<unknown>) => void,
 ): Deps {
-  return { fetch: mock.fetch.bind(mock), now, firestore: db };
+  return {
+    fetch: mock.fetch.bind(mock),
+    now,
+    firestore: db,
+    ...(waitUntil ? { waitUntil } : {}),
+  };
 }
 
 export async function signFirebaseToken(

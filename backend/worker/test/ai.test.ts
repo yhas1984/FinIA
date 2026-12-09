@@ -586,6 +586,165 @@ describe("managed AI proxy", () => {
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
   });
 
+  it("falls back to 3.5 Lite on the real 429 daily per-model Gemini payload containing billing text", async () => {
+    mock.geminiHandler = ({ index }) =>
+      index === 0
+        ? {
+            status: 429,
+            body: {
+              error: {
+                code: 429,
+                message:
+                  "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.",
+                status: "RESOURCE_EXHAUSTED",
+                details: [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    violations: [
+                      {
+                        quotaMetric:
+                          "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                        quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                        quotaDimensions: {
+                          location: "global",
+                          model: "gemini-3.8-flash",
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          }
+        : { text: '{"tipo_documento":"ticket","total":14.2,"moneda":"EUR"}' };
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(body.escalado_a_flash).toBe(false);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
+  });
+
+  it("falls back on generic 429 billing-details text without details, but stops on spending cap", async () => {
+    mock.geminiHandler = ({ index }) =>
+      index === 0
+        ? {
+            status: 429,
+            body: {
+              error: {
+                message:
+                  "You exceeded your current quota, please check your plan and billing details.",
+              },
+            },
+          }
+        : { text: '{"tipo_documento":"ticket","total":5.5,"moneda":"EUR"}' };
+    const recovered = await ocr(uuid());
+    expect(recovered.status).toBe(200);
+    expect(((await recovered.json()) as Record<string, unknown>).modelo_usado).toBe(
+      "gemini-3.5-flash-lite",
+    );
+
+    mock.geminiCalls.length = 0;
+    mock.geminiHandler = () => ({
+      status: 429,
+      body: { error: { message: "Spending cap exceeded for this project" } },
+    });
+    const capped = await ocr(uuid());
+    expect(capped.status).toBe(502);
+    expect(mock.geminiCalls).toHaveLength(1);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
+  });
+
+  it("bounds total OCR time across upload and fallback and runs cleanup in waitUntil", async () => {
+    let clockMs = NOW;
+    const background: Array<Promise<unknown>> = [];
+    env = { ...env, GEMINI_UPLOAD_THRESHOLD_BYTES: "1" };
+    deps = makeDeps(env, db, mock, () => clockMs, (promise) => {
+      background.push(promise);
+    });
+    mock.uploadStart = () => {
+      clockMs += 8_000;
+      return new Response(JSON.stringify({ file: { name: "files/uploaded-1" } }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-goog-upload-url": "https://mock.test/gemini-upload/session/1",
+        },
+      });
+    };
+    mock.geminiHandler = ({ index }) => {
+      if (index === 0) {
+        clockMs += 25_000;
+        return { throwAbort: true };
+      }
+      return {
+        text: '{"tipo_documento":"factura_recibida","total":42.0,"document_count":1,"moneda":"EUR"}',
+      };
+    };
+
+    const response = await ocr(uuid(), makePdf(1), "application/pdf");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+    expect(background).toHaveLength(1);
+    await Promise.all(background);
+    const uploadCall = mock.calls.find((call) => call.url.endsWith("/files"));
+    const deleteCall = mock.calls.find((call) => call.url.includes("/gemini/v1beta/files/"));
+    expect(uploadCall?.init?.signal).toBeInstanceOf(AbortSignal);
+    expect(deleteCall?.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("aborts before fallback with 504 and refunds quota when the 50s total budget is exhausted", async () => {
+    let clockMs = NOW;
+    env = { ...env, GEMINI_UPLOAD_THRESHOLD_BYTES: "1" };
+    deps = makeDeps(env, db, mock, () => clockMs);
+    mock.uploadStart = () => {
+      clockMs += 10_000;
+      return new Response(JSON.stringify({ file: { name: "files/uploaded-1" } }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "x-goog-upload-url": "https://mock.test/gemini-upload/session/1",
+        },
+      });
+    };
+    mock.geminiHandler = () => {
+      clockMs += 40_000;
+      return { throwAbort: true };
+    };
+
+    const response = await ocr(uuid(), makePdf(1), "application/pdf");
+    expect(response.status).toBe(504);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ERROR_PROVEEDOR_IA");
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual(["gemini-3.8-flash"]);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
+  });
+
+  it("keeps escalado_a_flash false even if fallback is configured to 3.6 Flash", async () => {
+    env = { ...env, GEMINI_OCR_FALLBACK_MODEL: "gemini-3.6-flash" };
+    deps = makeDeps(env, db, mock);
+    mock.geminiHandler = ({ index }) =>
+      index === 0
+        ? { status: 503 }
+        : { text: '{"tipo_documento":"ticket","total":11.0,"moneda":"EUR"}' };
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.6-flash");
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(body.escalado_a_flash).toBe(false);
+  });
+
   it("does not fall back and refunds when Gemini returns a global quota 429", async () => {
     mock.geminiHandler = () => ({
       status: 429,

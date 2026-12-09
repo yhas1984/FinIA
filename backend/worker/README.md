@@ -53,10 +53,11 @@ no clasificables; el cliente debe tratarlo como error temporal.
 - Al 100 %: `429 CUOTA_AGOTADA` con `fecha_reinicio` y `fallback` a modo manual/BYOK.
 - OCR: `gemini-3.8-flash` (con `thinkingLevel` `low`/`medium` según `perfil_ocr` y
   `mediaResolution` alta) y respaldo automático a `gemini-3.5-flash-lite` si la respuesta no
-  valida, el modelo no está disponible (`404`), supera el límite por modelo/RPM (`429`), falla
-  temporalmente (`5xx`) o agota el tiempo de espera. No reintenta ni cambia de modelo ante
-  errores de autenticación (`401`/`403`), petición inválida (`400`) o cuota global de
-  facturación/gasto (`429` global).
+  valida, el modelo no está disponible (`404`), supera el límite por modelo/RPM/RPD (`429`), falla
+  temporalmente (`5xx`) o agota el tiempo de espera, dentro de un presupuesto total de 50 s
+  (subida de PDF, intento principal y respaldo) y con limpieza de Files API en `waitUntil`. No
+  reintenta ni cambia de modelo ante errores de autenticación (`401`/`403`), petición inválida
+  (`400`) o cuota global de facturación/gasto (`429` global).
 - Chat: `gemini-3.5-flash-lite` (protegido por lista permitida en `GEMINI_CHAT_MODEL` para evitar
   desvíos de cuota/coste), máximo 6 turnos / 12 mensajes, 2.000 caracteres por mensaje y
   16.000 totales. Acepta el formato canónico `{ rol, texto }` y, defensivamente, strings
