@@ -24,6 +24,11 @@ import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Aviso accionable cuando el servidor rechaza una cuarta instalación. */
+internal const val DEVICE_LIMIT_MESSAGE =
+    "Esta suscripción ya está activa en 3 dispositivos. Reintenta la vinculación para " +
+        "sustituir al más antiguo o espera 30 días a que caduque."
+
 @Singleton
 class AccountSubscriptionManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -36,6 +41,12 @@ class AccountSubscriptionManager @Inject constructor(
     private val refreshMutex = Mutex()
     private val _linkState = MutableStateFlow(SubscriptionLinkState())
     override val linkState: StateFlow<SubscriptionLinkState> = _linkState.asStateFlow()
+
+    /**
+     * Último fallo de renovación que la UI debe explicar (p. ej. límite de dispositivos).
+     * Evita que `refreshStatus` lo degrade a un 401 genérico «Vuelve a vincular».
+     */
+    private var lastRefreshFailure: ApiResult.Failure? = null
 
     override val state: StateFlow<AccountSessionState> = store.state
     override val sessionState: StateFlow<AccountSessionState> = store.state
@@ -118,10 +129,17 @@ class AccountSubscriptionManager @Inject constructor(
                     productId = purchase.productId,
                     basePlanId = result.value.subscription?.basePlanId ?: purchase.basePlanId
                 )
+                lastRefreshFailure = null
                 _linkState.value = SubscriptionLinkState(linked = true)
                 result
             }
-            is ApiResult.Failure -> failLink(result.message, result.code ?: "ERROR")
+            is ApiResult.Failure -> {
+                if (result.code == "LIMITE_DISPOSITIVOS") {
+                    failLink(DEVICE_LIMIT_MESSAGE, "LIMITE_DISPOSITIVOS")
+                } else {
+                    failLink(result.message, result.code ?: "ERROR")
+                }
+            }
         }
     }
 
@@ -151,13 +169,15 @@ class AccountSubscriptionManager @Inject constructor(
     }
 
     override suspend fun refreshStatus(): ApiResult<SubscriptionStatus> {
-        val token = sessionToken(forceRefresh = false) ?: return ApiResult.Failure(
-            httpStatus = 401,
-            code = "TOKEN_INVALIDO",
-            message = "Tu sesión de IA ha caducado. Vuelve a vincular la suscripción."
-        )
+        val token = sessionToken(forceRefresh = false) ?: return lastRefreshFailure
+            ?: ApiResult.Failure(
+                httpStatus = 401,
+                code = "TOKEN_INVALIDO",
+                message = "Tu sesión de IA ha caducado. Vuelve a vincular la suscripción."
+            )
         return when (val result = api.subscriptionStatus(token, refresh = false)) {
             is ApiResult.Success -> {
+                lastRefreshFailure = null
                 applyStatus(result.value)
                 result
             }
@@ -170,14 +190,17 @@ class AccountSubscriptionManager @Inject constructor(
                     val refreshed = refreshMutex.withLock { refreshLocked() }?.sessionToken
                     if (refreshed != null && refreshed != token) {
                         when (val retried = api.subscriptionStatus(refreshed, refresh = false)) {
-                            is ApiResult.Success -> applyStatus(retried.value)
+                            is ApiResult.Success -> {
+                                lastRefreshFailure = null
+                                applyStatus(retried.value)
+                            }
                             is ApiResult.Failure -> markSubscriptionInactive()
                         }
-                    } else {
+                    } else if (lastRefreshFailure?.code != "LIMITE_DISPOSITIVOS") {
                         markSubscriptionInactive()
                     }
                 }
-                result
+                lastRefreshFailure ?: result
             }
         }
     }
@@ -197,6 +220,7 @@ class AccountSubscriptionManager @Inject constructor(
     private suspend fun markSubscriptionInactive() {
         // No conservar una suscripción antigua ACTIVA: Premium mostraría
         // «activa y vinculada» con un warning de que no lo está.
+        lastRefreshFailure = null
         store.setSubscription(null)
         store.setNeedsRelink(true)
         store.setManagedEnabled(false)
@@ -206,6 +230,7 @@ class AccountSubscriptionManager @Inject constructor(
     }
 
     override suspend fun signOutLocal() {
+        lastRefreshFailure = null
         store.clearAll()
         _linkState.value = SubscriptionLinkState()
     }
@@ -255,6 +280,7 @@ class AccountSubscriptionManager @Inject constructor(
                     productId = purchase.productId,
                     basePlanId = value.subscription?.basePlanId ?: purchase.basePlanId
                 )
+                lastRefreshFailure = null
                 _linkState.value = SubscriptionLinkState(linked = true)
                 value
             } else {
@@ -281,6 +307,7 @@ class AccountSubscriptionManager @Inject constructor(
                         basePlanId = value.subscription?.basePlanId
                             ?: store.state.value.subscription?.basePlanId
                     )
+                    lastRefreshFailure = null
                     _linkState.value = SubscriptionLinkState(linked = true)
                     value
                 } else {
@@ -292,10 +319,28 @@ class AccountSubscriptionManager @Inject constructor(
                     // El servidor confirma que la cuenta ya no tiene suscripción: limpiar el
                     // store evita conceder Pro durante 7 días con una sesión heredada.
                     markSubscriptionInactive()
+                } else if (result.code == "LIMITE_DISPOSITIVOS") {
+                    markDeviceLimit()
+                    lastRefreshFailure = result.copy(message = DEVICE_LIMIT_MESSAGE)
+                } else {
+                    lastRefreshFailure = null
                 }
                 null
             }
         }
+    }
+
+    /**
+     * El servidor nuevo sustituye al dispositivo más antiguo, así que este aviso solo
+     * aparece contra un Worker antiguo o un rechazo explícito. La clave es no degradarlo
+     * a «Vuelve a vincular»: el usuario debe saber que el problema es el límite de móviles.
+     */
+    private suspend fun markDeviceLimit() {
+        store.setNeedsRelink(true)
+        store.setManagedEnabled(false)
+        store.setWarning(DEVICE_LIMIT_MESSAGE)
+        store.markStatusChecked(System.currentTimeMillis())
+        _linkState.value = SubscriptionLinkState(linked = false, error = DEVICE_LIMIT_MESSAGE)
     }
 
     private fun isDefinitiveInactivity(result: ApiResult.Failure): Boolean =

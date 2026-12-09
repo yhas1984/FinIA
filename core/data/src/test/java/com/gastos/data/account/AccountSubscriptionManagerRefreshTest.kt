@@ -386,4 +386,56 @@ class AccountSubscriptionManagerRefreshTest {
         coVerify(exactly = 0) { store.setNeedsRelink(true) }
         coVerify(exactly = 0) { store.setManagedEnabled(false) }
     }
+
+    @Test
+    fun `a device limit failure keeps a specific message instead of asking to relink`() = runBlocking {
+        val now = System.currentTimeMillis()
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "expired",
+                sessionExpiresAtMillis = now - 1_000L,
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                ),
+                managedAiEnabled = true,
+                lastStatusAtMs = now
+            )
+        )
+        coEvery { store.setSubscription(any()) } just Runs
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.markStatusChecked(any()) } just Runs
+        coEvery { store.setWarning(any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "firebase-id"
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(null)
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.renewSession("firebase-id") } returns ApiResult.Failure(
+            httpStatus = 403,
+            code = "LIMITE_DISPOSITIVOS",
+            message = "Esta suscripción ya está activa en 3 dispositivos."
+        )
+
+        val result = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = purchases
+        ).refreshStatus()
+
+        val failure = result as ApiResult.Failure
+        assertEquals("LIMITE_DISPOSITIVOS", failure.code)
+        assertEquals(DEVICE_LIMIT_MESSAGE, failure.message)
+        coVerify(exactly = 1) { store.setWarning(DEVICE_LIMIT_MESSAGE) }
+        coVerify(exactly = 1) { store.setNeedsRelink(true) }
+        coVerify(exactly = 1) { store.setManagedEnabled(false) }
+        // No se degrada a inactividad genérica: la suscripción existe, solo está el límite.
+        coVerify(exactly = 0) { store.setSubscription(null) }
+    }
 }

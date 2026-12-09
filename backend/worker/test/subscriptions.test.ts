@@ -4,7 +4,7 @@ import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
 import { resetRateLimiter } from "../src/rate-limit";
-import { sha256Base64Url } from "../src/util";
+import { sha256Base64Url, sha256Hex } from "../src/util";
 import type { Deps } from "../src/deps";
 import type { Env } from "../src/env";
 import {
@@ -379,7 +379,7 @@ describe("subscription verification and status", () => {
     expect(((await reused.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
   });
 
-  it("enforces three active devices and allows the same device to refresh", async () => {
+  it("keeps three simultaneous devices by replacing the least recently used", async () => {
     mock.playSubscription = subscriptionPlay();
     const body = {
       product_type: "subs",
@@ -390,37 +390,58 @@ describe("subscription verification and status", () => {
       const response = await verify(body, { "x-device-instance-id": device });
       expect(response.status).toBe(200);
     }
+    // Un cuarto móvil (o una reinstalación) no bloquea al cliente: sustituye al más antiguo.
     const fourth = await verify(body, { "x-device-instance-id": "device-0004" });
-    expect(fourth.status).toBe(403);
-    expect(((await fourth.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+    expect(fourth.status).toBe(200);
+
+    const hash = await sha256Base64Url(PURCHASE);
+    const devices = db.docs.get(`entitlements/${hash}`)?.dispositivos as Array<{
+      id_hash: string;
+    }>;
+    expect(devices).toHaveLength(3);
+    expect(devices.map((item) => item.id_hash)).toEqual([
+      await sha256Hex("device-0002"),
+      await sha256Hex("device-0003"),
+      await sha256Hex("device-0004"),
+    ]);
 
     const same = await verify(body, { "x-device-instance-id": "device-0002" });
     expect(same.status).toBe(200);
   });
 
-  it("enforces the three-device limit when renewing a session", async () => {
+  it("replaces the least recently used device when renewing a session", async () => {
     mock.playSubscription = subscriptionPlay();
     const body = {
       product_type: "subs",
       product_id: "finai_ai_150",
       purchase_token: PURCHASE,
     };
-    for (const device of ["device-0001", "device-0002", "device-0003"]) {
-      const response = await verify(body, { "x-device-instance-id": device });
+    await verify(body, {
+      "x-device-instance-id": "device-0001",
+    });
+    for (const device of ["device-0002", "device-0003", "device-0004"]) {
+      const response = await handleRequest(
+        request("/v2/subscriptions/session", {
+          method: "POST",
+          token: firebaseToken,
+          headers: { "x-device-instance-id": device },
+        }),
+        env,
+        deps,
+      );
       expect(response.status).toBe(200);
     }
 
-    const fourth = await handleRequest(
-      request("/v2/subscriptions/session", {
-        method: "POST",
-        token: firebaseToken,
-        headers: { "x-device-instance-id": "device-0004" },
-      }),
-      env,
-      deps,
-    );
-    expect(fourth.status).toBe(403);
-    expect(((await fourth.json()) as Record<string, unknown>).codigo).toBe("LIMITE_DISPOSITIVOS");
+    const hash = await sha256Base64Url(PURCHASE);
+    const devices = db.docs.get(`entitlements/${hash}`)?.dispositivos as Array<{
+      id_hash: string;
+    }>;
+    expect(devices).toHaveLength(3);
+    expect(devices.map((item) => item.id_hash)).toEqual([
+      await sha256Hex("device-0002"),
+      await sha256Hex("device-0003"),
+      await sha256Hex("device-0004"),
+    ]);
 
     const sameDevice = await handleRequest(
       request("/v2/subscriptions/session", {
@@ -432,6 +453,23 @@ describe("subscription verification and status", () => {
       deps,
     );
     expect(sameDevice.status).toBe(200);
+  });
+
+  it("rejects renewing a session without the device header", async () => {
+    await subscribe();
+    for (const headers of [{}, { "x-device-instance-id": "" }]) {
+      const response = await handleRequest(
+        request("/v2/subscriptions/session", {
+          method: "POST",
+          token: firebaseToken,
+          headers,
+        }),
+        env,
+        deps,
+      );
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+    }
   });
 
   it("rejects an invalid device header when renewing a session", async () => {
@@ -544,7 +582,10 @@ describe("subscription verification and status", () => {
       request("/v2/subscriptions/session", {
         method: "POST",
         token: firebaseToken,
-        headers: { "X-App-Package": "com.gastos.ingresos" },
+        headers: {
+          "X-App-Package": "com.gastos.ingresos",
+          "x-device-instance-id": "device-0001",
+        },
       }),
       env,
       deps,
@@ -565,6 +606,7 @@ describe("subscription verification and status", () => {
       request("/v2/subscriptions/session", {
         method: "POST",
         token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0001" },
       }),
       env,
       deps,

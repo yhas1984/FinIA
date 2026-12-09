@@ -174,19 +174,12 @@ function activeDevices(
     : [];
 }
 
-function assertDeviceSlot(
-  existing: EntitlementDoc | null,
-  deviceHash: string | null,
-  nowMs: number,
-  code = "SIN_SUSCRIPCION",
-): void {
-  if (!deviceHash) return;
-  const devices = activeDevices(existing, nowMs);
-  if (!devices.some((item) => item.id_hash === deviceHash) && devices.length >= 3) {
-    throw new ApiError(403, code, "Esta suscripción ya está activa en 3 dispositivos.");
-  }
-}
-
+/**
+ * Límite de 3 dispositivos *simultáneos*, no 3 instalaciones históricas. El dispositivo
+ * que renueva sustituye al que lleva más tiempo sin aparecer. Así una reinstalación o un
+ * móvil nuevo se autocuran sin dejar al cliente legítimo bloqueado 30 días, y no hace
+ * falta una pantalla de gestión de dispositivos ni cambiar el identificador (privacidad).
+ */
 function mergeDevices(
   existing: EntitlementDoc | null,
   deviceHash: string | null,
@@ -308,7 +301,6 @@ export async function verifySubscription(
     if (currentEnt?.estado === "REEMPLAZADA") {
       throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue reemplazada por otra.");
     }
-    assertDeviceSlot(currentEnt, deviceHash, nowMs);
 
     let inheritedEscaneos = 0;
     let inheritedConsultas = 0;
@@ -530,14 +522,16 @@ export async function renewSession(
     throw new ApiError(400, "ENTRADA_INVALIDA", "X-App-Package no permitido.");
   }
 
-  let deviceHash: string | null = null;
+  // La ruta de recuperación ocupa un slot igual que /verify: sin identificador no se
+  // puede aplicar el límite de 3 dispositivos y se convertiría en una vía de bypass.
   const rawDeviceId = request.headers.get("x-device-instance-id");
-  if (rawDeviceId) {
-    if (!DEVICE_ID_RE.test(rawDeviceId)) {
-      throw new ApiError(400, "ENTRADA_INVALIDA", "X-Device-Instance-Id inválido.");
-    }
-    deviceHash = await sha256Hex(rawDeviceId);
+  if (!rawDeviceId) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "Falta X-Device-Instance-Id.");
   }
+  if (!DEVICE_ID_RE.test(rawDeviceId)) {
+    throw new ApiError(400, "ENTRADA_INVALIDA", "X-Device-Instance-Id inválido.");
+  }
+  const deviceHash = await sha256Hex(rawDeviceId);
 
   const nowMs = deps.now();
   const active = (await entitlementsForUid(deps.firestore, user.uid))
@@ -549,29 +543,26 @@ export async function renewSession(
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción activa vinculada a esta cuenta.");
   }
 
-  if (deviceHash) {
-    const device = deviceHash;
-    const tokenHash = active.token_hash;
-    await deps.firestore.runTransaction(async (tx) => {
-      const path = `entitlements/${tokenHash}`;
-      const raw = await tx.get(path);
-      const current = normalizeEntitlement(raw);
-      if (!current || current.uid !== user.uid || !hasManagedAiAccess(current, nowMs)) {
-        throw new ApiError(
-          403,
-          "SIN_SUSCRIPCION",
-          "No hay una suscripción activa vinculada a esta cuenta.",
-        );
-      }
-      // La ruta de recuperación no puede saltarse el límite de 3 dispositivos de /verify.
-      assertDeviceSlot(current, device, nowMs, "LIMITE_DISPOSITIVOS");
-      tx.set(path, {
-        ...(raw ?? {}),
-        dispositivos: mergeDevices(current, device, nowMs),
-        updated_at: isoSeconds(nowMs),
-      });
+  const device = deviceHash;
+  const tokenHash = active.token_hash;
+  await deps.firestore.runTransaction(async (tx) => {
+    const path = `entitlements/${tokenHash}`;
+    const raw = await tx.get(path);
+    const current = normalizeEntitlement(raw);
+    if (!current || current.uid !== user.uid || !hasManagedAiAccess(current, nowMs)) {
+      throw new ApiError(
+        403,
+        "SIN_SUSCRIPCION",
+        "No hay una suscripción activa vinculada a esta cuenta.",
+      );
+    }
+    // Mismo criterio que /verify: si el móvil es nuevo, entra sustituyendo al más antiguo.
+    tx.set(path, {
+      ...(raw ?? {}),
+      dispositivos: mergeDevices(current, device, nowMs),
+      updated_at: isoSeconds(nowMs),
     });
-  }
+  });
 
   const session = await createSessionToken(
     env,
