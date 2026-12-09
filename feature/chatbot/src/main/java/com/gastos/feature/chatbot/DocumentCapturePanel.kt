@@ -73,7 +73,9 @@ internal fun DocumentCapturePanel(state: CaptureUiState, model: DocumentCaptureV
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             if (state.canRetryLastCapture) {
-                TextButton(onClick = model::retryLastCapture) { Text(stringResource(R.string.capture_retry)) }
+                TextButton(onClick = model::retryLastCapture) {
+                    Text(stringResource(R.string.capture_retry_short))
+                }
             }
             IconButton(onClick = model::dismissNotice) { Icon(Icons.Default.Close, stringResource(R.string.capture_hide_notice)) }
         }

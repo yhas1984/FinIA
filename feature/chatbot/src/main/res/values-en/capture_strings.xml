@@ -6,10 +6,11 @@
     <string name="capture_read_failed">Could not read the document</string>
     <string name="capture_retry_explanation">The photo is saved. Retry now or come back later.</string>
     <string name="capture_retry">Retry reading</string>
+    <string name="capture_retry_short">Retry</string>
     <string name="capture_show_all">View all details</string>
     <string name="capture_show_issues">Show only fields needing review</string>
     <string name="capture_cancel_read">Cancel reading</string>
-    <string name="capture_storage_error">Could not save. Your photo is retained; tap Scan to try again.</string>
+    <string name="capture_storage_error">Could not save. Your photo is retained; tap Retry to try again.</string>
     <string name="capture_saved">Document saved. Synchronization continues in the background.</string>
     <string name="capture_open">View record</string>
     <string name="capture_close">Close</string>
