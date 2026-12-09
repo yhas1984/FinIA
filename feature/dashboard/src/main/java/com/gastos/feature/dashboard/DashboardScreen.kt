@@ -452,15 +452,34 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onScanTicket,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Escanear ticket") }
-                OutlinedButton(
-                    onClick = onAddExpense,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Añadir gasto") }
+            val stacked = emptyHomeActionsStacked(LocalDensity.current.fontScale)
+            if (stacked) {
+                // A 200 % dos botones a mitad de ancho rompen «Escanear ticket» y dejan alturas
+                // distintas. A ancho completo se leen bien y conservan el mismo tamaño.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onScanTicket,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Escanear ticket") }
+                    OutlinedButton(
+                        onClick = onAddExpense,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Añadir gasto") }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onScanTicket,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Escanear ticket") }
+                    OutlinedButton(
+                        onClick = onAddExpense,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Añadir gasto") }
+                }
             }
         }
     }
@@ -468,6 +487,9 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
 
 /** La fila se conserva en Legacy y, en 2.0, solo desde 1,3× para baja visión. */
 internal const val ASSISTANT_ROW_LARGE_FONT_SCALE = 1.3f
+
+/** A partir de 1,5× las dos acciones vacías de Inicio van apiladas a ancho completo. */
+internal fun emptyHomeActionsStacked(fontScale: Float): Boolean = fontScale > 1.5f
 
 internal fun shouldShowAssistantRow(reformEnabled: Boolean, fontScale: Float): Boolean =
     !reformEnabled || fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE

@@ -35,7 +35,7 @@ import { createSessionToken } from "./session";
 import {
   assertSessionDevice,
   mergeDevices,
-  optionalDeviceHash,
+  requireDeviceHash,
   touchDeviceUsage,
 } from "./devices";
 import {
@@ -195,9 +195,8 @@ export async function verifySubscription(
   checkRateLimit(user.uid, env, deps.now());
   const body = parseVerifyBody(await readLimitedText(request, 8 * 1024));
   await ensureUserProfile(deps.firestore, user, deps.now());
-  // Sin cabecera solo se acepta durante la ventana de gracia de apps antiguas; en ese caso
-  // se emite un token legacy sin `dev` y no se ocupa slot.
-  const deviceHash = await optionalDeviceHash(request, env, deps.now());
+  // La cabecera es obligatoria: sin ella no se emite sesión, ni siquiera legacy.
+  const deviceHash = await requireDeviceHash(request);
 
   if ((body.product_type ?? "subs") === "inapp") {
     return verifyInApp(env, deps, user, body);
@@ -326,9 +325,7 @@ export async function verifySubscription(
       fecha_reinicio_ms: period.reiniciaMs,
       ai_incluida: true,
       linked_from_token_hash: linkedHash,
-      dispositivos: deviceHash
-        ? mergeDevices(currentEnt, deviceHash, nowMs)
-        : (currentEnt?.dispositivos ?? []),
+      dispositivos: mergeDevices(currentEnt, deviceHash, nowMs),
       created_at: currentEnt?.created_at || nowIso,
       updated_at: nowIso,
     };
@@ -348,7 +345,7 @@ export async function verifySubscription(
       uid: user.uid,
       tokenHash,
       pkg: packageName,
-      ...(deviceHash ? { dev: deviceHash } : {}),
+      dev: deviceHash,
     },
     nowMs,
   );
@@ -499,9 +496,8 @@ export async function renewSession(
     throw new ApiError(400, "ENTRADA_INVALIDA", "X-App-Package no permitido.");
   }
 
-  // La ruta de recuperación ocupa un slot igual que /verify. Durante la ventana de gracia
-  // se acepta a un cliente antiguo sin cabecera y se emite un token legacy sin `dev`.
-  const deviceHash = await optionalDeviceHash(request, env, deps.now());
+  // La ruta de recuperación ocupa un slot igual que /verify; la cabecera es obligatoria.
+  const deviceHash = await requireDeviceHash(request);
 
   const nowMs = deps.now();
   const active = (await entitlementsForUid(deps.firestore, user.uid))
@@ -514,26 +510,24 @@ export async function renewSession(
   }
 
   const tokenHash = active.token_hash;
-  if (deviceHash) {
-    await deps.firestore.runTransaction(async (tx) => {
-      const path = `entitlements/${tokenHash}`;
-      const raw = await tx.get(path);
-      const current = normalizeEntitlement(raw);
-      if (!current || current.uid !== user.uid || !hasManagedAiAccess(current, nowMs)) {
-        throw new ApiError(
-          403,
-          "SIN_SUSCRIPCION",
-          "No hay una suscripción activa vinculada a esta cuenta.",
-        );
-      }
-      // Mismo criterio que /verify: si el móvil es nuevo, entra sustituyendo al más antiguo.
-      tx.set(path, {
-        ...(raw ?? {}),
-        dispositivos: mergeDevices(current, deviceHash, nowMs),
-        updated_at: isoSeconds(nowMs),
-      });
+  await deps.firestore.runTransaction(async (tx) => {
+    const path = `entitlements/${tokenHash}`;
+    const raw = await tx.get(path);
+    const current = normalizeEntitlement(raw);
+    if (!current || current.uid !== user.uid || !hasManagedAiAccess(current, nowMs)) {
+      throw new ApiError(
+        403,
+        "SIN_SUSCRIPCION",
+        "No hay una suscripción activa vinculada a esta cuenta.",
+      );
+    }
+    // Mismo criterio que /verify: si el móvil es nuevo, entra sustituyendo al más antiguo.
+    tx.set(path, {
+      ...(raw ?? {}),
+      dispositivos: mergeDevices(current, deviceHash, nowMs),
+      updated_at: isoSeconds(nowMs),
     });
-  }
+  });
 
   const session = await createSessionToken(
     env,
@@ -541,7 +535,7 @@ export async function renewSession(
       uid: user.uid,
       tokenHash: active.token_hash,
       pkg: packageName,
-      ...(deviceHash ? { dev: deviceHash } : {}),
+      dev: deviceHash,
     },
     nowMs,
   );
@@ -571,7 +565,7 @@ export async function subscriptionStatus(
   }
   await assertActiveUser(deps.firestore, session.sub);
   const nowMs = deps.now();
-  await assertSessionDevice(request, session, ent, nowMs, env);
+  await assertSessionDevice(request, session, ent, nowMs);
   // Usar /status también mantiene vivo el slot frente a la LRU, con una escritura por hora.
   if (session.dev) {
     ent = await touchDeviceUsage(deps, ent, session.dev, nowMs);

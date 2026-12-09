@@ -1368,7 +1368,7 @@ private fun ReformBottomBar(
         NavigationBarItem(
             selected = currentRoute == Screen.Dashboard.route,
             onClick = { onNavigate(Screen.Dashboard.route) },
-            icon = { Icon(Icons.Filled.Dashboard, contentDescription = stringResource(R.string.dashboard_title)) },
+            icon = { Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.dashboard_title)) },
             label = if (showLabels) {
                 { Text(stringResource(R.string.dashboard_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
             } else {

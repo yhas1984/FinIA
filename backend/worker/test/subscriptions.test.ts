@@ -638,12 +638,7 @@ describe("subscription verification and status", () => {
     );
   });
 
-  it("accepts an old app without the device header during the grace window", async () => {
-    env = makeEnv({
-      GOOGLE_SERVICE_ACCOUNT_JSON: keys.serviceAccountJson,
-      DEVICE_HEADER_GRACE_UNTIL: "2027-01-01T00:00:00Z",
-    });
-    deps = makeDeps(env, db, mock);
+  it("never issues a session without the device header", async () => {
     mock.playSubscription = subscriptionPlay();
 
     const verified = await handleRequest(
@@ -661,17 +656,10 @@ describe("subscription verification and status", () => {
       env,
       deps,
     );
-    expect(verified.status).toBe(200);
-    const body = (await verified.json()) as Record<string, unknown>;
-    const legacySession = String(body.session_token);
-
-    // El token de gracia no lleva `dev`: sigue valiendo sin cabecera hasta su exp.
-    const status = await handleRequest(
-      request("/v2/subscriptions/status", { token: legacySession }),
-      env,
-      deps,
-    );
-    expect(status.status).toBe(200);
+    expect(verified.status).toBe(400);
+    const verifiedBody = (await verified.json()) as Record<string, unknown>;
+    expect(verifiedBody.codigo).toBe("ENTRADA_INVALIDA");
+    expect(verifiedBody.session_token).toBeUndefined();
 
     const renewed = await handleRequest(
       request("/v2/subscriptions/session", {
@@ -681,40 +669,63 @@ describe("subscription verification and status", () => {
       env,
       deps,
     );
-    expect(renewed.status).toBe(200);
+    expect(renewed.status).toBe(400);
+    const renewedBody = (await renewed.json()) as Record<string, unknown>;
+    expect(renewedBody.codigo).toBe("ENTRADA_INVALIDA");
+    expect(renewedBody.session_token).toBeUndefined();
+
+    // Ninguna de las dos peticiones crea entitlement ni ocupa slot.
+    expect(db.docs.get(`entitlements/${await sha256Base64Url(PURCHASE)}`)).toBeUndefined();
   });
 
-  it("accepts a dev token without header during grace only while its device keeps the slot", async () => {
-    const { session } = await subscribe();
-    env = makeEnv({
-      GOOGLE_SERVICE_ACCOUNT_JSON: keys.serviceAccountJson,
-      DEVICE_HEADER_GRACE_UNTIL: "2027-01-01T00:00:00Z",
-    });
-    deps = makeDeps(env, db, mock);
+  it("returns DISPOSITIVO_NO_VINCULADO to an evicted device even without the header", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    const first = await verify(body, { "x-device-instance-id": "device-0001" });
+    expect(first.status).toBe(200);
+    const evictedSession = String(
+      ((await first.json()) as Record<string, unknown>).session_token,
+    );
+    for (const device of ["device-0002", "device-0003", "device-0004"]) {
+      expect((await verify(body, { "x-device-instance-id": device })).status).toBe(200);
+    }
 
-    const accepted = await handleRequest(
-      request("/v2/subscriptions/status", { token: session }),
+    // El expulsado que omite la cabecera no obtiene 400 genérico ni sesión: recibe el 403
+    // propio para que la app ofrezca recuperar el slot.
+    const status = await handleRequest(
+      request("/v2/subscriptions/status", { token: evictedSession }),
       env,
       deps,
     );
-    expect(accepted.status).toBe(200);
+    expect(status.status).toBe(403);
+    expect(((await status.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
 
-    const path = `entitlements/${await sha256Base64Url(PURCHASE)}`;
-    const ent = db.docs.get(path)!;
-    db.docs.set(path, {
-      ...ent,
-      dispositivos: [
-        { id_hash: await sha256Hex("device-0002"), visto_en_ms: NOW },
-      ],
-    });
-
-    const evicted = await handleRequest(
-      request("/v2/subscriptions/status", { token: session }),
+    const chat = await handleRequest(
+      request("/v2/ai/chat", {
+        method: "POST",
+        token: evictedSession,
+        headers: {
+          "x-idempotency-key": uuid(),
+          "x-app-package": env.PLAY_PACKAGE_NAME,
+        },
+        ...jsonBody({
+          modo: "chat",
+          mensajes: [{ rol: "user", texto: "hola" }],
+          pais_fiscal: "ES",
+          moneda_defecto: "EUR",
+        }),
+      }),
       env,
       deps,
     );
-    expect(evicted.status).toBe(403);
-    expect(((await evicted.json()) as Record<string, unknown>).codigo).toBe(
+    expect(chat.status).toBe(403);
+    expect(((await chat.json()) as Record<string, unknown>).codigo).toBe(
       "DISPOSITIVO_NO_VINCULADO",
     );
   });

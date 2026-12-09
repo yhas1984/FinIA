@@ -71,7 +71,6 @@ interface AiContext {
 async function loadAiContext(
   request: Request,
   session: SessionPayload,
-  env: Env,
   deps: Deps,
 ): Promise<AiContext> {
   const ent = await readEntitlement(deps.firestore, session.th);
@@ -80,7 +79,7 @@ async function loadAiContext(
   }
   await assertActiveUser(deps.firestore, session.sub);
   const nowMs = deps.now();
-  await assertSessionDevice(request, session, ent, nowMs, env);
+  await assertSessionDevice(request, session, ent, nowMs);
   // La IA en uso mantiene el slot vivo frente a la LRU, con una escritura por hora.
   const touched = session.dev ? await touchDeviceUsage(deps, ent, session.dev, nowMs) : ent;
   if (!hasManagedAiAccess(touched, nowMs)) {
@@ -375,7 +374,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
   ensureAppMatchesSession(request, env, session.pkg);
   checkRateLimit(session.sub, env, deps.now());
 
-  const context = await loadAiContext(request, session, env, deps);
+  const context = await loadAiContext(request, session, deps);
   const form = await parseOcrForm(request);
 
   const reservation = await reserveUnits(deps.firestore, {
@@ -606,7 +605,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
 
   const raw = await readLimitedText(request, 20_000);
   const input = parseChatBody(raw);
-  const context = await loadAiContext(request, session, env, deps);
+  const context = await loadAiContext(request, session, deps);
   const requestHash = await sha256Hex(`chat:${raw}`);
 
   const reservation = await reserveUnits(deps.firestore, {

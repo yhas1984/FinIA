@@ -92,6 +92,15 @@ class AccountSubscriptionManager @Inject constructor(
     override suspend fun verifyAiSubscription(
         purchase: SubscriptionPurchase
     ): ApiResult<VerifiedSubscription> {
+        // Defensa extra: el móvil expulsado no se reañade desde un vínculo normal. La única
+        // vía es recoverDeviceSlot(), que llama a /session tras la confirmación del diálogo.
+        if (store.state.value.deviceUnlinked) {
+            return ApiResult.Failure(
+                httpStatus = 403,
+                code = "DISPOSITIVO_NO_VINCULADO",
+                message = DEVICE_UNLINKED_MESSAGE
+            )
+        }
         _linkState.value = SubscriptionLinkState(linking = true)
         val idToken = auth.currentIdToken(forceRefresh = false)
         if (idToken == null) {
@@ -282,6 +291,10 @@ class AccountSubscriptionManager @Inject constructor(
     }
 
     private suspend fun refreshLocked(): VerifiedSubscription? {
+        // Un móvil expulsado solo recupera el slot con la confirmación explícita de la tarjeta
+        // (/session desde recoverDeviceSlot). Ni /verify ni /session en segundo plano deben
+        // reañadirlo por su cuenta.
+        if (store.state.value.deviceUnlinked) return null
         val idToken = auth.currentIdToken(forceRefresh = false) ?: return null
         // El token de compra se consulta a Play; nunca se persiste en el almacén de sesión.
         val purchase = purchases.aiSubscriptionPurchase.value

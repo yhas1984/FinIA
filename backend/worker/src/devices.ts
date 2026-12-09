@@ -1,5 +1,5 @@
 import type { Deps } from "./deps";
-import type { EntitlementDoc, Env, SessionPayload } from "./env";
+import type { EntitlementDoc, SessionPayload } from "./env";
 import { normalizeEntitlement } from "./entitlements";
 import { ApiError } from "./errors";
 import { DEVICE_ID_RE, sha256Hex } from "./util";
@@ -43,17 +43,6 @@ export function mergeDevices(
   return devices.slice(-3);
 }
 
-/**
- * `/verify` y `/session` aceptan clientes antiguos sin cabecera solo hasta la fecha de gracia.
- * Así una 1.9.14 no se queda sin IA entre el despliegue del Worker y la actualización de la app.
- */
-export function deviceHeaderGraceActive(env: Env, nowMs: number): boolean {
-  const raw = env.DEVICE_HEADER_GRACE_UNTIL;
-  if (!raw) return false;
-  const untilMs = Date.parse(raw);
-  return Number.isFinite(untilMs) && nowMs < untilMs;
-}
-
 async function readDeviceHash(request: Request): Promise<string | null> {
   const raw = request.headers.get("x-device-instance-id");
   if (!raw) return null;
@@ -67,19 +56,6 @@ async function readDeviceHash(request: Request): Promise<string | null> {
 export async function requireDeviceHash(request: Request): Promise<string> {
   const hash = await readDeviceHash(request);
   if (!hash) {
-    throw new ApiError(400, "ENTRADA_INVALIDA", "Falta X-Device-Instance-Id.");
-  }
-  return hash;
-}
-
-/** Identificador opcional durante la ventana de gracia de apps antiguas. */
-export async function optionalDeviceHash(
-  request: Request,
-  env: Env,
-  nowMs: number,
-): Promise<string | null> {
-  const hash = await readDeviceHash(request);
-  if (!hash && !deviceHeaderGraceActive(env, nowMs)) {
     throw new ApiError(400, "ENTRADA_INVALIDA", "Falta X-Device-Instance-Id.");
   }
   return hash;
@@ -141,24 +117,16 @@ export async function assertSessionDevice(
   session: SessionPayload,
   ent: EntitlementDoc,
   nowMs: number,
-  env: Env,
 ): Promise<void> {
   if (!session.dev) return;
-  if (!request.headers.get("x-device-instance-id")) {
-    // Token nuevo usado por una app antigua que aún no envía la cabecera. Durante la
-    // ventana de gracia solo se acepta si el dispositivo del propio token sigue en los slots;
-    // así no se convierte en una vía para usar la sesión en cualquier móvil.
-    if (!deviceHeaderGraceActive(env, nowMs)) {
-      throw new ApiError(400, "ENTRADA_INVALIDA", "Falta X-Device-Instance-Id.");
-    }
-    if (!activeDevices(ent, nowMs).some((item) => item.id_hash === session.dev)) {
-      throw new ApiError(
-        403,
-        "DISPOSITIVO_NO_VINCULADO",
-        "Este dispositivo ya no está entre los 3 vinculados a la suscripción.",
-      );
-    }
-    return;
+  // Si el dispositivo del token ya no ocupa slot, el 403 propio se devuelve incluso sin
+  // cabecera: el móvil expulsado debe recibir el flujo de recuperación, no un 400 genérico.
+  if (!activeDevices(ent, nowMs).some((item) => item.id_hash === session.dev)) {
+    throw new ApiError(
+      403,
+      "DISPOSITIVO_NO_VINCULADO",
+      "Este dispositivo ya no está entre los 3 vinculados a la suscripción.",
+    );
   }
   const hash = await requireDeviceHash(request);
   if (hash !== session.dev) {
@@ -166,13 +134,6 @@ export async function assertSessionDevice(
       403,
       "DISPOSITIVO_NO_VINCULADO",
       "La sesión pertenece a otro dispositivo.",
-    );
-  }
-  if (!activeDevices(ent, nowMs).some((item) => item.id_hash === hash)) {
-    throw new ApiError(
-      403,
-      "DISPOSITIVO_NO_VINCULADO",
-      "Este dispositivo ya no está entre los 3 vinculados a la suscripción.",
     );
   }
 }

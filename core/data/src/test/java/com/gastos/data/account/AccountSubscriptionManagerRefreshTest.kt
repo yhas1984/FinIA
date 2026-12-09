@@ -630,4 +630,95 @@ class AccountSubscriptionManagerRefreshTest {
         coVerify(exactly = 0) { store.setNeedsRelink(true) }
         coVerify(exactly = 0) { store.setManagedEnabled(false) }
     }
+
+    @Test
+    fun `an unlinked device with a local purchase does not re-add itself`() = runBlocking {
+        val state = MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "old",
+                sessionExpiresAtMillis = System.currentTimeMillis() - 1_000L,
+                subscription = com.gastos.domain.account.SubscriptionInfo(
+                    productId = "finai_ai_150",
+                    basePlanId = "mensual",
+                    estado = "ACTIVA"
+                ),
+                managedAiEnabled = false,
+                deviceUnlinked = true,
+                lastStatusAtMs = System.currentTimeMillis()
+            )
+        )
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns state
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "id"
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(
+            SubscriptionPurchase("purchase", "finai_ai_150", "mensual")
+        )
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.verifySubscription(any(), any()) } returns ApiResult.Success(
+            VerifiedSubscription(
+                sessionToken = "new",
+                expiresAt = null,
+                subscription = null,
+                quota = QuotaSnapshot(),
+                aviso80 = false
+            )
+        )
+
+        val token = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = purchases
+        ).sessionToken(forceRefresh = true)
+
+        assertNull(token)
+        coVerify(exactly = 0) { api.verifySubscription(any(), any()) }
+        coVerify(exactly = 0) { api.renewSession(any()) }
+        assertTrue(state.value.deviceUnlinked)
+    }
+
+    @Test
+    fun `an unlinked device without local purchase does not renew silently`() = runBlocking {
+        val state = MutableStateFlow(
+            AccountSessionState(
+                sessionToken = "expired",
+                sessionExpiresAtMillis = System.currentTimeMillis() - 1_000L,
+                deviceUnlinked = true,
+                managedAiEnabled = false
+            )
+        )
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns state
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "id"
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(null)
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.renewSession(any()) } returns ApiResult.Success(
+            VerifiedSubscription(
+                sessionToken = "new",
+                expiresAt = null,
+                subscription = null,
+                quota = QuotaSnapshot(),
+                aviso80 = false
+            )
+        )
+
+        val token = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = purchases
+        ).sessionToken(forceRefresh = false)
+
+        assertNull(token)
+        coVerify(exactly = 0) { api.renewSession(any()) }
+        assertTrue(state.value.deviceUnlinked)
+    }
 }

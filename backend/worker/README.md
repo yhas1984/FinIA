@@ -54,10 +54,12 @@ no está entre los 3 slots. La app conserva la suscripción, explica el caso y o
    usarse; usar `status` o la IA también actualiza `visto_en_ms` (una escritura por hora).
    El móvil expulsado recibe `403 DISPOSITIVO_NO_VINCULADO` y puede recuperar el slot con
    `POST /session` tras confirmarlo en la app; no se le borra la suscripción.
-5. **Ventana de gracia:** una app anterior a esta versión no envía `X-Device-Instance-Id`.
-   `verify` y `session` la aceptan sin cabecera hasta `DEVICE_HEADER_GRACE_UNTIL`, emitiendo un
-   token legacy sin `dev` (sin slot). Pasada esa fecha, la cabecera es obligatoria (400). Esta
-   opción evita que una 1.9.14 pierda la IA entre el despliegue del Worker y la actualización.
+5. **Sin ventana de gracia (decisión definitiva):** `verify` y `session` exigen
+   `X-Device-Instance-Id` desde el primer día del despliegue. No existe una fecha de gracia:
+   aceptar peticiones sin cabecera permitía obtener un token sin `dev` y saltarse el límite de
+   3 dispositivos y la LRU. Una app 1.9.14 conserva su token legacy sin `dev` hasta que caduque
+   (máximo 24 h) y `status` y `/v2/ai/*` lo siguen aceptando; después debe actualizarse. El
+   despliegue del Worker debe ir antes que la publicación de la app 1.9.15.
 
 ## Cuota y modelos
 

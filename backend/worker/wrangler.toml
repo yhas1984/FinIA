@@ -22,9 +22,6 @@ PLAY_SUBSCRIPTION_IDS = "finai_ai_150"
 PLAY_LEGACY_INAPP_ID = "finai_premium"
 PLAY_BASE_PLAN_IDS = "mensual,anual"
 REQUIRE_PLAY_INTEGRITY = "false"
-# Ventana para que una app 1.9.14 sin X-Device-Instance-Id siga renovando sesión.
-# Pasada esta fecha, /verify y /session exigen la cabecera. Ajusta la fecha al rollout real.
-DEVICE_HEADER_GRACE_UNTIL = "2027-01-31T00:00:00Z"
 ALLOWED_CORS_ORIGINS = "https://finai.leadpilot.es"
 GEMINI_OCR_MODEL = "gemini-3.8-flash"
 GEMINI_OCR_FALLBACK_MODEL = "gemini-3.5-flash-lite"

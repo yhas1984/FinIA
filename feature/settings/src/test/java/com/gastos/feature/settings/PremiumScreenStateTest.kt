@@ -171,4 +171,20 @@ class PremiumScreenStateTest {
         assertFalse(purchase.annualEnabled)
     }
 
+    @Test
+    fun `see plans stays hidden while the device is unlinked`() {
+        assertTrue(aiIncludedSeePlansVisible(monthlyPrice = null, isPriceLoading = false, isDeviceUnlinked = false))
+        assertFalse(aiIncludedSeePlansVisible(monthlyPrice = null, isPriceLoading = false, isDeviceUnlinked = true))
+        assertFalse(aiIncludedSeePlansVisible(monthlyPrice = null, isPriceLoading = true, isDeviceUnlinked = false))
+        assertFalse(
+            aiIncludedSeePlansVisible(monthlyPrice = "5,99 €", isPriceLoading = false, isDeviceUnlinked = false)
+        )
+    }
+
+    @Test
+    fun `recovery dialog warns that the replaced phone loses access`() {
+        assertTrue(DEVICE_RECOVERY_DIALOG_TEXT.contains("perderá el acceso a la IA"))
+        assertTrue(DEVICE_RECOVERY_DIALOG_TEXT.contains("Los otros dos seguirán vinculados"))
+    }
+
 }

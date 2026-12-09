@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -701,12 +702,7 @@ fun PremiumScreen(
         AlertDialog(
             onDismissRequest = { showRecoverDevice = false },
             title = { Text("Recuperar este móvil") },
-            text = {
-                Text(
-                    "Este móvil sustituirá al que llevaba más tiempo sin usarse. " +
-                        "Los otros dos seguirán vinculados."
-                )
-            },
+            text = { Text(DEVICE_RECOVERY_DIALOG_TEXT) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -858,6 +854,21 @@ internal fun aiIncludedPurchaseState(
 }
 
 /**
+ * Texto único del diálogo de recuperación, compartido por Ajustes y Premium. Debe avisar de
+ * que el móvil sustituido pierde el acceso, no solo de que entra en el puesto del más antiguo.
+ */
+internal const val DEVICE_RECOVERY_DIALOG_TEXT: String =
+    "Este móvil sustituirá al que lleve más tiempo sin usarse, y ese móvil perderá el acceso " +
+        "a la IA. Los otros dos seguirán vinculados."
+
+/** «Ver planes» solo cuando falta el precio, no está cargando y el móvil no está expulsado. */
+internal fun aiIncludedSeePlansVisible(
+    monthlyPrice: String?,
+    isPriceLoading: Boolean,
+    isDeviceUnlinked: Boolean
+): Boolean = monthlyPrice == null && !isPriceLoading && !isDeviceUnlinked
+
+/**
  * Con `premium?focus=ai` la sección de IA Incluida va arriba, antes de la tarjeta Pro.
  * Sin foco se queda al final, como hasta ahora.
  */
@@ -970,7 +981,7 @@ internal fun AiIncludedSection(
                     Button(
                         onClick = onRecoverDevice,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("Recuperar este móvil") }
+                    ) { Text("Recuperar este móvil", textAlign = TextAlign.Center) }
                 }
                 isSessionStale -> {
                     Text(
@@ -1019,7 +1030,8 @@ internal fun AiIncludedSection(
                     text = "Suscripción: cargando precio…",
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                 )
-            } else {
+            } else if (aiIncludedSeePlansVisible(monthlyPrice, isPriceLoading, isDeviceUnlinked)) {
+                // Quien ya paga no ve una invitación a contratar entre el aviso y su plan.
                 TextButton(
                     onClick = onRetryPrices,
                     modifier = Modifier.heightIn(min = 48.dp)

@@ -216,6 +216,9 @@ class AccountCoordinator @Inject constructor(
     ) {
         for ((index, wait) in delays.withIndex()) {
             if (wait > 0) delay(wait)
+            // El expulsado no se reañade por backoff: solo la recuperación explícita de la
+            // tarjeta (/session tras confirmar) puede devolverle el slot.
+            if (subscriptionRepository.sessionState.value.deviceUnlinked) return
             val result = subscriptionLinkMutex.withLock {
                 subscriptionRepository.verifyAiSubscription(purchase)
             }
