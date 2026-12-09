@@ -14,6 +14,9 @@ interface AccountSubscriptionRepository {
 
     val linkState: StateFlow<SubscriptionLinkState>
 
+    /** Limpia el aviso de vínculo ya leído; no toca la sesión ni la compra. */
+    suspend fun clearLinkError()
+
     suspend fun verifyAiSubscription(purchase: SubscriptionPurchase): ApiResult<VerifiedSubscription>
 
     /** Reintento manual del vínculo con la compra que Play tiene en este dispositivo. */

@@ -150,6 +150,7 @@ class FinAiApiClientImplTest {
         assertTrue(request.getHeader("X-Idempotency-Key")!!.matches(UUID_V4))
         assertEquals("com.gastos.ingresos.dev", request.getHeader("X-App-Package"))
         assertEquals("Bearer session-1", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
     }
 
     @Test
@@ -201,6 +202,24 @@ class FinAiApiClientImplTest {
         assertTrue(body.contains("name=\"metadata\""))
         assertTrue(body.contains("pais_fiscal"))
         assertEquals("com.gastos.ingresos.dev", request.getHeader("X-App-Package"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+    }
+
+    @Test
+    fun `subscription status sends the device header`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"ok":true,"estado":"ACTIVA","suscripcion":{"product_id":"finai_ai_150","estado":"ACTIVA"}}"""
+            )
+        )
+
+        val result = client.subscriptionStatus("session-1", refresh = false, purchaseToken = null)
+
+        assertTrue(result is ApiResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/status", request.path)
+        assertEquals("Bearer session-1", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
     }
 
     @Test

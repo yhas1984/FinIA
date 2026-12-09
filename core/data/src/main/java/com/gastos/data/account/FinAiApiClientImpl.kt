@@ -163,7 +163,10 @@ class FinAiApiClientImpl internal constructor(
             .url(url(path))
             .get()
             .header("Authorization", "Bearer $sessionToken")
-            .apply { purchaseToken?.let { header("X-Purchase-Token", it) } }
+            .apply {
+                deviceInstanceId?.let { header("X-Device-Instance-Id", it) }
+                purchaseToken?.let { header("X-Purchase-Token", it) }
+            }
             .build()
         call(request).map { payload ->
             val body = payload.json
@@ -221,6 +224,7 @@ class FinAiApiClientImpl internal constructor(
             .header("Authorization", "Bearer $sessionToken")
             .header("X-Idempotency-Key", idempotencyKey ?: UUID.randomUUID().toString())
             .header("X-App-Package", packageName)
+            .apply { deviceInstanceId?.let { header("X-Device-Instance-Id", it) } }
             .build()
         call(request).map(::proxyResponse)
     }
@@ -237,6 +241,7 @@ class FinAiApiClientImpl internal constructor(
             .header("Authorization", "Bearer $sessionToken")
             .header("X-Idempotency-Key", idempotencyKey ?: UUID.randomUUID().toString())
             .header("X-App-Package", packageName)
+            .apply { deviceInstanceId?.let { header("X-Device-Instance-Id", it) } }
             .build()
         call(request).map(::proxyResponse)
     }

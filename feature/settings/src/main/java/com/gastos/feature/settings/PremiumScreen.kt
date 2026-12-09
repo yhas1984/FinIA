@@ -158,30 +158,25 @@ fun PremiumScreen(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
             }
-            accountState.linkError?.let { message ->
-                Text(
+            val linkError = accountState.linkError
+            (linkError ?: accountState.error)?.let { message ->
+                Notice(
                     text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-            accountState.error?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.fillMaxWidth()
+                    isError = true,
+                    onDismiss = {
+                        accountViewModel.clearMessage()
+                        accountViewModel.clearLinkError()
+                    },
+                    actionLabel = if (linkError != null) "Reintentar" else null,
+                    onAction = if (linkError != null) linkAiSubscription else null
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
             accountState.message?.let { message ->
-                Text(
+                Notice(
                     text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth()
+                    isError = false,
+                    onDismiss = accountViewModel::clearMessage
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -201,7 +196,8 @@ fun PremiumScreen(
                     isPlayActive = uiState.isAiSubscriptionActive,
                     isLinked = isAiSessionLinked,
                     isSessionStale = isAiSessionStale,
-                    warning = accountState.session.warning,
+                    warning = accountState.session.warning
+                        .takeIf { accountState.linkError == null },
                     isPriceLoading = pricesLoading,
                     // La recomendación vuelve también al entrar desde Ajustes o Inicio; no se
                     // recomienda lo que el usuario ya tiene activo.

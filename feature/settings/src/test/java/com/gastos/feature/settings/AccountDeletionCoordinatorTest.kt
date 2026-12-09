@@ -67,6 +67,7 @@ class AccountDeletionCoordinatorTest {
         override val sessionState = MutableStateFlow(AccountSessionState(sessionToken = "session"))
         override val linkState = MutableStateFlow(SubscriptionLinkState())
         var signedOut = 0
+        override suspend fun clearLinkError() = Unit
         override suspend fun verifyAiSubscription(purchase: SubscriptionPurchase): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun retryLink(): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun linkLegacyPremium(purchaseToken: String): ApiResult<Unit> = error("not used")

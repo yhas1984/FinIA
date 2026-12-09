@@ -69,7 +69,19 @@ fun AccountSettingsSection(
         )
 
         state.message?.let { Notice(it, isError = false, onDismiss = viewModel::clearMessage) }
-        state.error?.let { Notice(it, isError = true, onDismiss = viewModel::clearMessage) }
+        val linkError = state.linkError
+        (linkError ?: state.error)?.let { message ->
+            Notice(
+                text = message,
+                isError = true,
+                onDismiss = {
+                    viewModel.clearMessage()
+                    viewModel.clearLinkError()
+                },
+                actionLabel = if (linkError != null) "Reintentar" else null,
+                onAction = if (linkError != null) viewModel::linkSubscription else null
+            )
+        }
 
         if (state.accountDeleted) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -214,9 +226,6 @@ fun AccountSettingsSection(
                     state = state,
                     onLink = { viewModel.linkSubscription() }
                 )
-                state.linkError?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
                 TextButton(
                     onClick = { viewModel.signOut() },
                     enabled = !state.isBusy,
@@ -317,8 +326,10 @@ private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            state.session.warning?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (state.linkError == null) {
+                state.session.warning?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
             if (state.playSubscriptionActive &&
                 (state.session.sessionToken == null || state.session.needsRelink)
@@ -332,25 +343,50 @@ private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
                     onClick = onLink,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) { Text("Vincular suscripción") }
+            } else if (state.session.needsRelink) {
+                OutlinedButton(
+                    onClick = onLink,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Reintentar vinculación") }
             }
         }
     }
 }
 
 @Composable
-private fun Notice(text: String, isError: Boolean, onDismiss: () -> Unit) {
+internal fun Notice(
+    text: String,
+    isError: Boolean,
+    onDismiss: () -> Unit,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDismiss) { Text("Cerrar") }
+            Text(text, style = MaterialTheme.typography.bodySmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (actionLabel != null && onAction != null) {
+                    TextButton(
+                        onClick = onAction,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(actionLabel) }
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cerrar") }
+            }
         }
     }
 }

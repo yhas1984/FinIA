@@ -29,7 +29,7 @@ async function getHmacKey(secret: string): Promise<CryptoKey> {
 
 export async function createSessionToken(
   env: Env,
-  input: { uid: string; tokenHash: string; pkg: string },
+  input: { uid: string; tokenHash: string; pkg: string; dev?: string },
   nowMs = Date.now(),
 ): Promise<{ token: string; expMs: number }> {
   const ttlSec = Number(env.SESSION_TOKEN_TTL_SEC ?? DEFAULT_TTL_SEC) || DEFAULT_TTL_SEC;
@@ -41,6 +41,7 @@ export async function createSessionToken(
     th: input.tokenHash,
     pkg: input.pkg,
     ai: true,
+    ...(input.dev ? { dev: input.dev } : {}),
     iat,
     exp,
     iss: ISSUER,

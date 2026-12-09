@@ -28,6 +28,7 @@ import {
 
 let keys: TestKeys;
 const PURCHASE = "purchase_token_ai_abcdefghijklmnop";
+const DEVICE = "device-ai-0001";
 const UID = "uid-ai";
 
 beforeAll(async () => {
@@ -58,6 +59,7 @@ describe("managed AI proxy", () => {
       request("/v2/subscriptions/verify", {
         method: "POST",
         token: firebaseToken,
+        headers: { "x-device-instance-id": DEVICE },
         ...jsonBody({
           package_name: "com.gastos.ingresos",
           product_type: "subs",
@@ -112,6 +114,7 @@ describe("managed AI proxy", () => {
         headers: {
           "x-idempotency-key": key,
           "x-app-package": env.PLAY_PACKAGE_NAME,
+          "x-device-instance-id": DEVICE,
         },
         body: form,
       }),
@@ -128,6 +131,7 @@ describe("managed AI proxy", () => {
         headers: {
           "x-idempotency-key": key,
           "x-app-package": env.PLAY_PACKAGE_NAME,
+          "x-device-instance-id": DEVICE,
         },
         ...jsonBody(body),
       }),
@@ -372,7 +376,10 @@ describe("managed AI proxy", () => {
       request("/v2/ai/ocr", {
         method: "POST",
         token: session,
-        headers: { "x-app-package": env.PLAY_PACKAGE_NAME },
+        headers: {
+          "x-app-package": env.PLAY_PACKAGE_NAME,
+          "x-device-instance-id": DEVICE,
+        },
         body: (() => {
           const form = new FormData();
           form.append("archivo", new File([JPEG_BYTES.buffer as ArrayBuffer], "x", { type: "image/jpeg" }));
@@ -423,6 +430,7 @@ describe("managed AI proxy", () => {
         headers: {
           "x-idempotency-key": uuid(),
           "x-app-package": env.PLAY_PACKAGE_NAME,
+          "x-device-instance-id": DEVICE,
           "content-type": "multipart/form-data; boundary=----finai",
           "content-length": String(oversized.length),
         },
@@ -448,6 +456,7 @@ describe("managed AI proxy", () => {
         authorization: `Bearer ${session}`,
         "x-idempotency-key": uuid(),
         "x-app-package": env.PLAY_PACKAGE_NAME,
+        "x-device-instance-id": DEVICE,
         "content-type": "multipart/form-data; boundary=----finai",
       },
       body: stream,
@@ -1031,6 +1040,7 @@ describe("managed AI proxy", () => {
       request("/v2/subscriptions/verify", {
         method: "POST",
         token: otherFirebase,
+        headers: { "x-device-instance-id": DEVICE },
         ...jsonBody({
           package_name: "com.gastos.ingresos",
           product_type: "subs",
@@ -1051,7 +1061,11 @@ describe("managed AI proxy", () => {
       request("/v2/ai/ocr", {
         method: "POST",
         token: otherSession,
-        headers: { "x-idempotency-key": key, "x-app-package": env.PLAY_PACKAGE_NAME },
+        headers: {
+          "x-idempotency-key": key,
+          "x-app-package": env.PLAY_PACKAGE_NAME,
+          "x-device-instance-id": DEVICE,
+        },
         body: form,
       }),
       env,
@@ -1131,6 +1145,7 @@ describe("managed AI proxy", () => {
         headers: {
           "x-idempotency-key": uuid(),
           "x-app-package": "com.other.app",
+          "x-device-instance-id": DEVICE,
         },
         ...jsonBody({ modo: "chat", mensajes: [{ rol: "user", texto: "hola" }] }),
       }),

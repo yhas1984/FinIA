@@ -32,8 +32,8 @@ import {
   type PeriodInfo,
 } from "./quota";
 import { createSessionToken } from "./session";
+import { assertSessionDevice, mergeDevices, requireDeviceHash } from "./devices";
 import {
-  DEVICE_ID_RE,
   PURCHASE_TOKEN_RE,
   isPlainObject,
   isoSeconds,
@@ -41,7 +41,6 @@ import {
   parseJsonBody,
   readLimitedText,
   sha256Base64Url,
-  sha256Hex,
 } from "./util";
 
 function allowedPackages(env: Env): string[] {
@@ -162,38 +161,6 @@ function ensureEntitlementOwner(ent: EntitlementDoc | null, uid: string): void {
   }
 }
 
-function activeDevices(
-  existing: EntitlementDoc | null,
-  nowMs: number,
-): Array<{ id_hash: string; visto_en_ms: number }> {
-  const cutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
-  return Array.isArray(existing?.dispositivos)
-    ? existing.dispositivos.filter(
-        (item) => item && typeof item.id_hash === "string" && Number(item.visto_en_ms) >= cutoff,
-      )
-    : [];
-}
-
-/**
- * Límite de 3 dispositivos *simultáneos*, no 3 instalaciones históricas. El dispositivo
- * que renueva sustituye al que lleva más tiempo sin aparecer. Así una reinstalación o un
- * móvil nuevo se autocuran sin dejar al cliente legítimo bloqueado 30 días, y no hace
- * falta una pantalla de gestión de dispositivos ni cambiar el identificador (privacidad).
- */
-function mergeDevices(
-  existing: EntitlementDoc | null,
-  deviceHash: string | null,
-  nowMs: number,
-): Array<{ id_hash: string; visto_en_ms: number }> {
-  let devices = activeDevices(existing, nowMs);
-  if (deviceHash) {
-    devices = devices.filter((item) => item.id_hash !== deviceHash);
-    devices.push({ id_hash: deviceHash, visto_en_ms: nowMs });
-  }
-  devices.sort((a, b) => a.visto_en_ms - b.visto_en_ms);
-  return devices.slice(-3);
-}
-
 function subscriptionPayload(ent: EntitlementDoc, quota: Awaited<ReturnType<typeof ensureQuota>>) {
   const view = quotaView(quota.escaneos_usados, quota.consultas_usadas);
   return {
@@ -223,6 +190,8 @@ export async function verifySubscription(
   checkRateLimit(user.uid, env, deps.now());
   const body = parseVerifyBody(await readLimitedText(request, 8 * 1024));
   await ensureUserProfile(deps.firestore, user, deps.now());
+  // /verify ocupa un slot desde esta versión: sin identificación no hay límite que aplicar.
+  const deviceHash = await requireDeviceHash(request);
 
   if ((body.product_type ?? "subs") === "inapp") {
     return verifyInApp(env, deps, user, body);
@@ -235,15 +204,6 @@ export async function verifySubscription(
   const productId = body.product_id;
   if (!productId || !configuredSubscriptionIds(env).includes(productId)) {
     throw new ApiError(400, "ENTRADA_INVALIDA", "product_id de suscripción no permitido.");
-  }
-
-  let deviceHash: string | null = null;
-  const rawDeviceId = request.headers.get("x-device-instance-id");
-  if (rawDeviceId) {
-    if (!DEVICE_ID_RE.test(rawDeviceId)) {
-      throw new ApiError(400, "ENTRADA_INVALIDA", "X-Device-Instance-Id inválido.");
-    }
-    deviceHash = await sha256Hex(rawDeviceId);
   }
 
   await checkPlayIntegrity(env, deps, packageName, body.play_integrity_token);
@@ -374,7 +334,11 @@ export async function verifySubscription(
     return freshQuota;
   });
 
-  const session = await createSessionToken(env, { uid: user.uid, tokenHash, pkg: packageName }, nowMs);
+  const session = await createSessionToken(
+    env,
+    { uid: user.uid, tokenHash, pkg: packageName, dev: deviceHash },
+    nowMs,
+  );
   return jsonResponse(
     {
       ok: true,
@@ -524,14 +488,7 @@ export async function renewSession(
 
   // La ruta de recuperación ocupa un slot igual que /verify: sin identificador no se
   // puede aplicar el límite de 3 dispositivos y se convertiría en una vía de bypass.
-  const rawDeviceId = request.headers.get("x-device-instance-id");
-  if (!rawDeviceId) {
-    throw new ApiError(400, "ENTRADA_INVALIDA", "Falta X-Device-Instance-Id.");
-  }
-  if (!DEVICE_ID_RE.test(rawDeviceId)) {
-    throw new ApiError(400, "ENTRADA_INVALIDA", "X-Device-Instance-Id inválido.");
-  }
-  const deviceHash = await sha256Hex(rawDeviceId);
+  const deviceHash = await requireDeviceHash(request);
 
   const nowMs = deps.now();
   const active = (await entitlementsForUid(deps.firestore, user.uid))
@@ -566,7 +523,7 @@ export async function renewSession(
 
   const session = await createSessionToken(
     env,
-    { uid: user.uid, tokenHash: active.token_hash, pkg: packageName },
+    { uid: user.uid, tokenHash: active.token_hash, pkg: packageName, dev: deviceHash },
     nowMs,
   );
   const period = periodForEntitlement(active, nowMs);
@@ -594,9 +551,18 @@ export async function subscriptionStatus(
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
   }
   await assertActiveUser(deps.firestore, session.sub);
+  await assertSessionDevice(request, session, ent, deps.now());
 
   const url = new URL(request.url);
   const wantsRefresh = url.searchParams.get("refrescar") === "true";
+  if (wantsRefresh && !session.dev) {
+    // Un token legacy no se renueva: la app debe revincular para ligar la sesión al móvil.
+    throw new ApiError(
+      403,
+      "SIN_SUSCRIPCION",
+      "Vuelve a vincular la suscripción en este dispositivo.",
+    );
+  }
   const purchaseToken = request.headers.get("x-purchase-token");
   if (wantsRefresh && purchaseToken) {
     if (!PURCHASE_TOKEN_RE.test(purchaseToken)) {

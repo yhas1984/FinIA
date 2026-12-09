@@ -4,6 +4,7 @@ import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
 import { resetRateLimiter } from "../src/rate-limit";
+import { createSessionToken } from "../src/session";
 import { sha256Base64Url, sha256Hex } from "../src/util";
 import type { Deps } from "../src/deps";
 import type { Env } from "../src/env";
@@ -20,6 +21,7 @@ import {
   request,
   signFirebaseToken,
   subscriptionPlay,
+  uuid,
   type TestKeys,
 } from "./helpers";
 
@@ -50,7 +52,10 @@ describe("subscription verification and status", () => {
     firebaseToken = await signFirebaseToken(env, keys, { uid: UID });
   });
 
-  function verify(body: Record<string, unknown>, headers: Record<string, string> = {}) {
+  function verify(
+    body: Record<string, unknown>,
+    headers: Record<string, string> = { "x-device-instance-id": "device-0001" },
+  ) {
     return handleRequest(
       request("/v2/subscriptions/verify", {
         method: "POST",
@@ -332,6 +337,7 @@ describe("subscription verification and status", () => {
       request("/v2/subscriptions/verify", {
         method: "POST",
         token: secondUserToken,
+        headers: { "x-device-instance-id": "device-0001" },
         ...jsonBody({
           product_type: "subs",
           product_id: "finai_ai_150",
@@ -455,9 +461,125 @@ describe("subscription verification and status", () => {
     expect(sameDevice.status).toBe(200);
   });
 
+  it("revokes the evicted device session on status and AI", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    const first = await verify(body, { "x-device-instance-id": "device-0001" });
+    expect(first.status).toBe(200);
+    const firstSession = String(
+      ((await first.json()) as Record<string, unknown>).session_token,
+    );
+    for (const device of ["device-0002", "device-0003", "device-0004"]) {
+      const response = await verify(body, { "x-device-instance-id": device });
+      expect(response.status).toBe(200);
+      if (device === "device-0004") {
+        const fourthSession = String(
+          ((await response.json()) as Record<string, unknown>).session_token,
+        );
+        const alive = await handleRequest(
+          request("/v2/subscriptions/status", {
+            token: fourthSession,
+            headers: { "x-device-instance-id": device },
+          }),
+          env,
+          deps,
+        );
+        expect(alive.status).toBe(200);
+      }
+    }
+
+    const evicted = await handleRequest(
+      request("/v2/subscriptions/status", {
+        token: firstSession,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
+      env,
+      deps,
+    );
+    expect(evicted.status).toBe(403);
+    expect(((await evicted.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+
+    const chat = await handleRequest(
+      request("/v2/ai/chat", {
+        method: "POST",
+        token: firstSession,
+        headers: {
+          "x-idempotency-key": uuid(),
+          "x-app-package": env.PLAY_PACKAGE_NAME,
+          "x-device-instance-id": "device-0001",
+        },
+        ...jsonBody({
+          modo: "chat",
+          mensajes: [{ rol: "user", texto: "hola" }],
+          pais_fiscal: "ES",
+          moneda_defecto: "EUR",
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(chat.status).toBe(403);
+    expect(((await chat.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+  });
+
+  it("rejects a session used from another device or without the header", async () => {
+    const { session } = await subscribe();
+
+    const missing = await handleRequest(
+      request("/v2/subscriptions/status", { token: session }),
+      env,
+      deps,
+    );
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+
+    const other = await handleRequest(
+      request("/v2/subscriptions/status", {
+        token: session,
+        headers: { "x-device-instance-id": "device-0002" },
+      }),
+      env,
+      deps,
+    );
+    expect(other.status).toBe(403);
+    expect(((await other.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+  });
+
+  it("keeps accepting a legacy session without device until it expires", async () => {
+    await subscribe();
+    const tokenHash = await sha256Base64Url(PURCHASE);
+    const legacy = await createSessionToken(
+      env,
+      { uid: UID, tokenHash, pkg: "com.gastos.ingresos" },
+      NOW,
+    );
+    const status = await handleRequest(
+      request("/v2/subscriptions/status", { token: legacy.token }),
+      env,
+      deps,
+    );
+    expect(status.status).toBe(200);
+
+    const refresh = await handleRequest(
+      request("/v2/subscriptions/status?refrescar=true", {
+        token: legacy.token,
+        headers: { "x-purchase-token": PURCHASE },
+      }),
+      env,
+      deps,
+    );
+    expect(refresh.status).toBe(403);
+    expect(((await refresh.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+  });
+
   it("rejects renewing a session without the device header", async () => {
     await subscribe();
-    for (const headers of [{}, { "x-device-instance-id": "" }]) {
+    const cases: Array<Record<string, string>> = [{}, { "x-device-instance-id": "" }];
+    for (const headers of cases) {
       const response = await handleRequest(
         request("/v2/subscriptions/session", {
           method: "POST",
@@ -466,6 +588,23 @@ describe("subscription verification and status", () => {
         }),
         env,
         deps,
+      );
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+    }
+  });
+
+  it("rejects verifying a subscription without the device header", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const cases: Array<Record<string, string>> = [{}, { "x-device-instance-id": "" }];
+    for (const headers of cases) {
+      const response = await verify(
+        {
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: PURCHASE,
+        },
+        headers,
       );
       expect(response.status).toBe(400);
       expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
@@ -558,7 +697,10 @@ describe("subscription verification and status", () => {
   it("returns subscription status and quota headers for a valid session", async () => {
     const { session } = await subscribe();
     const response = await handleRequest(
-      request("/v2/subscriptions/status", { token: session }),
+      request("/v2/subscriptions/status", {
+        token: session,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
       env,
       deps,
     );
@@ -637,7 +779,10 @@ describe("subscription verification and status", () => {
     const refreshed = await handleRequest(
       request("/v2/subscriptions/status?refrescar=true", {
         token: session,
-        headers: { "x-purchase-token": PURCHASE },
+        headers: {
+          "x-purchase-token": PURCHASE,
+          "x-device-instance-id": "device-0001",
+        },
       }),
       env,
       deps,
@@ -647,7 +792,10 @@ describe("subscription verification and status", () => {
     const wrong = await handleRequest(
       request("/v2/subscriptions/status?refrescar=true", {
         token: session,
-        headers: { "x-purchase-token": "purchase_token_other_abcdefghijklmnop" },
+        headers: {
+          "x-purchase-token": "purchase_token_other_abcdefghijklmnop",
+          "x-device-instance-id": "device-0001",
+        },
       }),
       env,
       deps,
@@ -678,7 +826,10 @@ describe("subscription verification and status", () => {
     const ent = db.docs.get(`entitlements/${hash}`);
     db.docs.set(`entitlements/${hash}`, { ...ent, estado: "ACTIVA", fin_periodo_ms: NOW - 1000 });
     const expired = await handleRequest(
-      request("/v2/subscriptions/status", { token: session }),
+      request("/v2/subscriptions/status", {
+        token: session,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
       env,
       deps,
     );
