@@ -1,0 +1,61 @@
+package com.gastos.feature.settings
+
+import com.gastos.domain.account.AccountSessionState
+import com.gastos.domain.account.QuotaSnapshot
+import com.gastos.domain.account.SubscriptionInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AiIncludedSettingsStateTest {
+
+    private fun activeSession() = AccountSessionState(
+        sessionToken = "session-1",
+        subscription = SubscriptionInfo(
+            productId = "finai_ai_150",
+            basePlanId = "mensual",
+            estado = "ACTIVA"
+        ),
+        quota = QuotaSnapshot(escaneosRestantes = 120, consultasRestantes = 118),
+        managedAiEnabled = true
+    )
+
+    @Test
+    fun `focused premium puts the included AI section before the pro card`() {
+        assertTrue(premiumAiSectionAtTop(focusAiIncluded = true, isAiIncludedEnabled = true))
+        assertFalse(premiumAiSectionAtTop(focusAiIncluded = false, isAiIncludedEnabled = true))
+        assertFalse(premiumAiSectionAtTop(focusAiIncluded = true, isAiIncludedEnabled = false))
+    }
+
+    @Test
+    fun `active linked session is shown as active`() {
+        assertEquals(
+            AiIncludedLinkStatus.ACTIVE,
+            aiIncludedLinkStatus(activeSession(), playSubscriptionActive = true)
+        )
+    }
+
+    @Test
+    fun `needs relink or a play purchase without session is shown as pending`() {
+        assertEquals(
+            AiIncludedLinkStatus.PENDING_LINK,
+            aiIncludedLinkStatus(
+                activeSession().copy(needsRelink = true),
+                playSubscriptionActive = true
+            )
+        )
+        assertEquals(
+            AiIncludedLinkStatus.PENDING_LINK,
+            aiIncludedLinkStatus(AccountSessionState(), playSubscriptionActive = true)
+        )
+    }
+
+    @Test
+    fun `without session or play subscription the service is inactive`() {
+        assertEquals(
+            AiIncludedLinkStatus.INACTIVE,
+            aiIncludedLinkStatus(AccountSessionState(), playSubscriptionActive = false)
+        )
+    }
+}

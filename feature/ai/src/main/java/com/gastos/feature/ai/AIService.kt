@@ -230,9 +230,6 @@ class AIService @Inject constructor(
 
     suspend fun processCommand(command: String): AIResult {
         return chatMutex.withLock {
-            if (!GeminiConsentGate.allows(aiConsentProvider)) {
-                return@withLock AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
-            }
             if (managedAvailable()) {
                 val managed = managedChat("chat", command)
                 if (managed is ApiResult.Success) {
@@ -243,6 +240,10 @@ class AIService @Inject constructor(
                 if (!(byokConfigured() && canFallbackToByok(failure))) {
                     return@withLock AIResult(success = false, message = managedFailureMessage(failure))
                 }
+            }
+            // El consentimiento BYOK solo hace falta si esta llamada acaba en `geminiRestClient`.
+            if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                return@withLock AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
             }
             if (!byokConfigured()) return@withLock notConfiguredResult()
             try {
@@ -264,9 +265,6 @@ class AIService @Inject constructor(
         val userMsg = command
         return flow {
             chatMutex.withLock {
-                if (!GeminiConsentGate.allows(aiConsentProvider)) {
-                    throw IllegalStateException(GeminiConsentGate.BLOCK_MESSAGE)
-                }
                 if (managedAvailable()) {
                     val managed = managedChat("chat", userMsg)
                     if (managed is ApiResult.Success) {
@@ -278,6 +276,9 @@ class AIService @Inject constructor(
                     if (!(byokConfigured() && canFallbackToByok(failure))) {
                         throw IllegalStateException(managedFailureMessage(failure))
                     }
+                }
+                if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                    throw IllegalStateException(GeminiConsentGate.BLOCK_MESSAGE)
                 }
                 if (!byokConfigured()) throw IllegalStateException(context.getString(R.string.ai_no_api_key))
                 val collected = StringBuilder()
@@ -313,11 +314,12 @@ class AIService @Inject constructor(
         parseCommandResponse(responseText, originalCommand)
 
     suspend fun readDocument(imageUri: Uri, profile: OcrProfile = OcrProfile.FAST): DocumentReadResult {
-        if (!GeminiConsentGate.allows(aiConsentProvider)) {
-            return DocumentReadResult.Failure(GeminiConsentGate.BLOCK_MESSAGE)
-        }
         if (managedAvailable()) {
             readDocumentManaged(imageUri, profile)?.let { return it }
+        }
+        // Solo el camino BYOK exige el consentimiento específico de Gemini.
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return DocumentReadResult.Failure(GeminiConsentGate.BLOCK_MESSAGE)
         }
         if (!byokConfigured()) return DocumentReadResult.Failure(context.getString(R.string.ai_no_api_key))
         return try {
@@ -397,13 +399,13 @@ class AIService @Inject constructor(
     }
 
     suspend fun queryData(query: String): AIResult {
-        if (!GeminiConsentGate.allows(aiConsentProvider)) {
-            return AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
-        }
         if (!byokConfigured() && !managedAvailable()) return notConfiguredResult()
         val hoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
         if (managedAvailable()) {
             queryManaged(query, hoy)?.let { return it }
+        }
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
         }
         return try {
             var responseText = pedirConsulta(query, hoy)

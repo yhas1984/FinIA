@@ -57,9 +57,11 @@ fun SettingsScreen(
     onReformActivated: () -> Unit = {},
     showBack: Boolean = true,
     embeddedInShell: Boolean = false,
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
+    accountViewModel: AccountViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -168,6 +170,82 @@ fun SettingsScreen(
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
+
+                if (uiState.isAiIncludedEnabled) {
+                    val managedStatus = aiIncludedLinkStatus(
+                        session = accountState.session,
+                        playSubscriptionActive = accountState.playSubscriptionActive
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_ai_managed_title),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (managedStatus == AiIncludedLinkStatus.ACTIVE)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                            else
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when (managedStatus) {
+                                        AiIncludedLinkStatus.ACTIVE -> R.string.settings_ai_managed_active
+                                        AiIncludedLinkStatus.PENDING_LINK -> R.string.settings_ai_managed_pending
+                                        AiIncludedLinkStatus.INACTIVE -> R.string.settings_ai_managed_inactive
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = if (managedStatus == AiIncludedLinkStatus.ACTIVE)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val quota = accountState.session.quota
+                            if (managedStatus == AiIncludedLinkStatus.ACTIVE &&
+                                quota.escaneosRestantes != null && quota.consultasRestantes != null
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_ai_managed_quota,
+                                        quota.escaneosRestantes ?: 0,
+                                        quota.consultasRestantes ?: 0
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onNavigateToPremium,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(stringResource(R.string.settings_ai_managed_cta))
+                            }
+                        }
+                    }
+
+                    if (managedStatus == AiIncludedLinkStatus.ACTIVE && uiState.settings.geminiApiKey.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_ai_both_active),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_ai_owned_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Estado de la API key
                 Card(
@@ -1256,4 +1334,16 @@ private fun FiscalSetupCard(
             Text("Guardar situación fiscal")
         }
     }
+}
+
+/** Estado que Ajustes muestra para la suscripción gestionada de IA. */
+internal enum class AiIncludedLinkStatus { ACTIVE, PENDING_LINK, INACTIVE }
+
+internal fun aiIncludedLinkStatus(
+    session: com.gastos.domain.account.AccountSessionState,
+    playSubscriptionActive: Boolean
+): AiIncludedLinkStatus = when {
+    session.hasActiveSubscription && !session.needsRelink -> AiIncludedLinkStatus.ACTIVE
+    session.needsRelink || playSubscriptionActive -> AiIncludedLinkStatus.PENDING_LINK
+    else -> AiIncludedLinkStatus.INACTIVE
 }

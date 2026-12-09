@@ -3,7 +3,15 @@
     <string name="settings_title">Configuración</string>
     <string name="back">Volver</string>
     <string name="settings_ai_section">Asistente IA · Gemini</string>
-    <string name="settings_ai_description">El asistente IA usa tu propia clave de la API de Gemini. Es opcional: sin clave, FinAI funciona en modo manual y offline.</string>
+    <string name="settings_ai_description">La IA es opcional. Puedes usar el servicio gestionado de FinAI (IA Incluida, sin configurar claves), conectar tu propia cuenta de Google AI con una clave de Gemini, o seguir en modo manual y offline sin ninguna de las dos.</string>
+    <string name="settings_ai_managed_title">Servicio FinAI (IA Incluida)</string>
+    <string name="settings_ai_managed_active">Activa y vinculada</string>
+    <string name="settings_ai_managed_pending">Pendiente de vincular</string>
+    <string name="settings_ai_managed_inactive">No activa</string>
+    <string name="settings_ai_managed_quota">%1$d escaneos · %2$d consultas restantes</string>
+    <string name="settings_ai_managed_cta">Activar o gestionar IA Incluida</string>
+    <string name="settings_ai_owned_title">Tu propia cuenta de Google AI (clave Gemini)</string>
+    <string name="settings_ai_both_active">Se usa primero IA Incluida. Tu clave de Gemini queda como respaldo si se agota la cuota mensual.</string>
     <string name="settings_api_key_validating">Validando API key…</string>
     <string name="settings_api_key_not_configured">API key no configurada</string>
     <string name="settings_api_key_configured">API key configurada (Gemini 3.8 Flash)</string>

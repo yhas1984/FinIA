@@ -26,10 +26,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun PremiumScreen(
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
-    accountViewModel: AccountViewModel = hiltViewModel()
+    accountViewModel: AccountViewModel = hiltViewModel(),
+    focusAiIncluded: Boolean = false
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
+    val showTopAiSection = premiumAiSectionAtTop(focusAiIncluded, uiState.isAiIncludedEnabled)
     val context = LocalContext.current
     val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
     var showAccountFor by remember { mutableStateOf<ProFlowAction?>(null) }
@@ -118,6 +120,34 @@ fun PremiumScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
+
+            if (showTopAiSection) {
+                AiIncludedSection(
+                    monthlyPrice = uiState.aiPlanOffers
+                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_MONTHLY }?.priceSummary,
+                    annualPrice = uiState.aiPlanOffers
+                        .firstOrNull { it.basePlanId == BillingCatalog.AI_BASE_PLAN_ANNUAL }?.priceSummary,
+                    isLaunchOffer = uiState.aiPlanOffers.any { it.isLaunchOffer },
+                    isPlayActive = uiState.isAiSubscriptionActive,
+                    isLinked = aiSubscriptionLinked(accountState.session),
+                    warning = accountState.session.warning,
+                    onLink = { accountViewModel.linkSubscription() },
+                    onActivate = { basePlanId ->
+                        val activity = context as? android.app.Activity
+                        if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.SUBSCRIBE) != null) {
+                            pendingAiPlan = basePlanId
+                            forcedAccountMode = ProAccountMode.REGISTER
+                            showAccountFor = ProFlowAction.SUBSCRIBE
+                        } else if (activity != null) {
+                            viewModel.purchaseAiSubscription(activity, basePlanId)
+                        }
+                    }
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(20.dp))
+            }
+
             // Icono principal
             Icon(
                 Icons.Filled.Star,
@@ -374,8 +404,8 @@ fun PremiumScreen(
                 }
             }
 
-            // Bloque IA Incluida (solo visible cuando el feature flag está activo)
-            if (uiState.isAiIncludedEnabled) {
+            // Bloque IA Incluida (solo visible cuando el feature flag está activo y no está ya arriba)
+            if (uiState.isAiIncludedEnabled && !showTopAiSection) {
                 Spacer(modifier = Modifier.height(24.dp))
                 AiIncludedSection(
                     monthlyPrice = uiState.aiPlanOffers
@@ -590,6 +620,13 @@ internal fun aiIncludedPurchaseState(
         annualEnabled = annualPrice != null && canBuy
     )
 }
+
+/**
+ * Con `premium?focus=ai` la sección de IA Incluida va arriba, antes de la tarjeta Pro.
+ * Sin foco se queda al final, como hasta ahora.
+ */
+internal fun premiumAiSectionAtTop(focusAiIncluded: Boolean, isAiIncludedEnabled: Boolean): Boolean =
+    focusAiIncluded && isAiIncludedEnabled
 
 @Composable
 internal fun AiIncludedSection(

@@ -21,7 +21,7 @@ enum class AiJitTrigger {
 
 /**
  * S10.2 · Just-in-time sheet cuando el usuario pide IA sin clave ni plan activo.
- * Título genérico "Usar IA" + subtítulo contextual por entrada.
+ * Explica las dos vías (servicio FinAI o cuenta propia) y deja siempre la salida manual.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,7 +36,7 @@ fun AiJitSheet(
     onOpenPrivacyInfo: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val subtitle = when (trigger) {
+    val contextLine = when (trigger) {
         AiJitTrigger.SCAN -> "La IA lee el ticket y te propone base, IVA y total. Tú revisas antes de guardar."
         AiJitTrigger.VOICE -> "Dicta un gasto o ingreso por voz y revísalo antes de guardar."
         AiJitTrigger.CHAT -> "Pregunta o registra por chat. Tú revisas antes de guardar."
@@ -57,41 +57,42 @@ fun AiJitSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Usar IA",
+                text = "¿Cómo quieres usar la IA?",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = subtitle,
+                text = "Tienes ambas opciones: el servicio de FinAI o tu propia cuenta de Google AI. $contextLine",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Opción A: BYOK
-            JitOptionCard(
-                title = "Usar mi clave de Gemini",
-                badge = "Tu clave",
-                description = "Se guarda cifrada en este móvil. En el EEE necesitas una clave con facturación activa.",
-                enabled = !isOffline,
-                onClick = {
-                    onDismiss()
-                    onUseOwnGeminiKey()
-                }
-            )
-
-            // Opción B: IA Incluida (solo si feature flag activo)
+            // Opción A: IA Incluida primero, destacada cuando el flag está activo.
             if (isAiIncludedEnabled) {
-                val priceLabel = aiMonthlyPrice?.let { "$it/mes" } ?: "Opcional"
+                val priceLine = aiMonthlyPrice?.let { "$it/mes · " }.orEmpty()
                 JitOptionCard(
-                    title = "IA Incluida · $priceLabel",
+                    title = "Usar el servicio de FinAI · IA Incluida",
                     badge = "Sin configurar clave",
-                    description = "150 escaneos y 150 consultas/mes. Sin permanencia.",
+                    description = priceLine + "150 escaneos y 150 consultas/mes. Sin permanencia.",
                     enabled = !isOffline,
+                    highlighted = true,
                     onClick = {
                         onDismiss()
                         onActivateAiIncluded()
                     }
                 )
             }
+
+            // Opción B: BYOK
+            JitOptionCard(
+                title = "Usar mi propia cuenta de Google AI",
+                badge = "Tu propia clave",
+                description = "Se guarda cifrada en este móvil. Sin cuota mensual de FinAI; en el EEE requiere facturación activa en Google.",
+                enabled = !isOffline,
+                onClick = {
+                    onDismiss()
+                    onUseOwnGeminiKey()
+                }
+            )
 
             // Opción C: Manual (siempre disponible y >= 48 dp)
             Button(
@@ -137,6 +138,7 @@ private fun JitOptionCard(
     badge: String,
     description: String,
     enabled: Boolean,
+    highlighted: Boolean = false,
     onClick: () -> Unit
 ) {
     Surface(
@@ -145,8 +147,15 @@ private fun JitOptionCard(
             .heightIn(min = 64.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+            if (highlighted) 2.dp else 1.dp,
+            if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),

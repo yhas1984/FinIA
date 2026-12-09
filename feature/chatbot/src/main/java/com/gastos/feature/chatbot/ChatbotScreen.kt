@@ -61,6 +61,9 @@ fun ChatbotScreen(
     onOpenReceipt: (String, String?) -> Unit = { _, _ -> },
     onManualEntry: (Boolean) -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    isAiIncludedEnabled: Boolean = true,
+    onNavigateToAiIncluded: () -> Unit = {},
+    onNavigateToGeminiSettings: () -> Unit = onNavigateToSettings,
     captureModel: DocumentCaptureViewModel = hiltViewModel(),
     viewModel: ChatbotViewModel = hiltViewModel()
 ) {
@@ -346,8 +349,20 @@ fun ChatbotScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Button(onClick = onNavigateToSettings) {
-                            Text(stringResource(R.string.chatbot_api_key_card_action))
+                        if (isAiIncludedEnabled) {
+                            Button(
+                                onClick = onNavigateToAiIncluded,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(stringResource(R.string.chatbot_api_key_card_action))
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateToGeminiSettings,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(stringResource(R.string.chatbot_api_key_card_own_action))
                         }
                     }
                 }

@@ -1,6 +1,8 @@
 package com.gastos.feature.ai
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.AccountProfileType
 import com.gastos.domain.account.QuotaSnapshot
@@ -18,6 +20,7 @@ import com.gastos.repository.SubscriptionStatus
 import com.gastos.repository.VerifiedSubscription
 import com.gastos.repository.VerifySubscriptionRequest
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +60,7 @@ class AIServiceManagedTest {
 
     private class FakeApi(var responses: MutableList<ApiResult<AiProxyResponse>>) : FinAiApiClient {
         var calls = 0
+        var ocrCalls = 0
         val requests = mutableListOf<AiChatRequest>()
         override suspend fun chat(sessionToken: String, request: AiChatRequest): ApiResult<AiProxyResponse> {
             calls++
@@ -68,15 +72,23 @@ class AIServiceManagedTest {
         override suspend fun deleteAccount(idToken: String): ApiResult<Unit> = error("not used")
         override suspend fun verifySubscription(idToken: String, request: VerifySubscriptionRequest): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun subscriptionStatus(sessionToken: String, refresh: Boolean, purchaseToken: String?): ApiResult<SubscriptionStatus> = error("not used")
-        override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String, idempotencyKey: String?): ApiResult<AiProxyResponse> = error("not used")
+        override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String, idempotencyKey: String?): ApiResult<AiProxyResponse> {
+            ocrCalls++
+            return responses.removeAt(0)
+        }
     }
 
-    private class FakeConsent : AiConsentProvider {
-        override suspend fun hasConsent(): Boolean = true
+    private class FakeConsent(private val accepted: Boolean = true) : AiConsentProvider {
+        override suspend fun hasConsent(): Boolean = accepted
         override suspend fun setConsent(accepted: Boolean) = Unit
     }
 
-    private fun service(api: FakeApi, session: FakeSession): Pair<AIService, GeminiRestClient> {
+    private fun service(
+        api: FakeApi,
+        session: FakeSession,
+        consent: Boolean = true,
+        context: Context = mockk(relaxed = true)
+    ): Pair<AIService, GeminiRestClient> {
         val gemini = mockk<GeminiRestClient>(relaxed = true)
         coEvery { gemini.generateContent(any()) } returns """{"action":"chat","response":"byok"}"""
         val fiscal = mockk<CountryFiscalConfigRepository>(relaxed = true)
@@ -84,11 +96,11 @@ class AIServiceManagedTest {
         val currency = mockk<CurrencyPreference>()
         every { currency.defaultCurrency } returns MutableStateFlow("EUR")
         val ai = AIService(
-            context = mockk<Context>(relaxed = true),
+            context = context,
             fiscalConfigRepository = fiscal,
             geminiRestClient = gemini,
             currencyPreference = currency,
-            aiConsentProvider = FakeConsent(),
+            aiConsentProvider = FakeConsent(consent),
             finAiApiClient = api,
             aiSessionProvider = session
         )
@@ -250,6 +262,88 @@ class AIServiceManagedTest {
         ai.processCommand("hola")
 
         assertEquals(false, session.lastNeedsRelink)
+    }
+
+    @Test
+    fun `managed chat works without byok consent and never calls gemini directly`() = runBlocking {
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Success(AiProxyResponse("""{"action":"chat","response":"ok"}""", null, QuotaSnapshot()))
+            )
+        )
+        val (ai, gemini) = service(api, FakeSession(), consent = false)
+
+        val result = ai.processCommand("hola")
+
+        assertTrue(result.success)
+        assertEquals(1, api.calls)
+        coVerify(exactly = 0) { gemini.generateContent(any()) }
+    }
+
+    @Test
+    fun `managed query works without byok consent`() = runBlocking {
+        val queryJson = """{"action":"query","query_type":"gastos","periodo":"2026-08","desde":null,"hasta":null}"""
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Success(AiProxyResponse(queryJson, null, QuotaSnapshot()))
+            )
+        )
+        val (ai, gemini) = service(api, FakeSession(), consent = false)
+
+        val result = ai.queryData("cuánto he gastado este mes")
+
+        assertTrue(result.success)
+        assertEquals(queryJson, result.queryResult)
+        coVerify(exactly = 0) { gemini.generateContent(any()) }
+    }
+
+    @Test
+    fun `managed document reading works without byok consent`() = runBlocking {
+        val uri = mockk<Uri>()
+        val resolver = mockk<ContentResolver>()
+        val context = mockk<Context>(relaxed = true)
+        every { context.contentResolver } returns resolver
+        every { resolver.getType(uri) } returns "application/pdf"
+        every { resolver.openAssetFileDescriptor(uri, "r") } returns null
+        every { resolver.openInputStream(uri) } returns
+            java.io.ByteArrayInputStream("%PDF-1.4 synthetic".toByteArray())
+        val invoiceJson = """{
+            "document_count":1,
+            "tipo_documento":"factura_recibida","pais":"ES","moneda":"EUR","fecha":"2026-09-19",
+            "numero_factura":"F-0001","proveedor":"Synthetic Store","nif_emisor":"B123","nif_receptor":"P456",
+            "base_imponible":100,"cuota_iva":21,"tipo_iva":21,"retencion_irpf":0,"total":121,
+            "precios_impuestos":"tax_included","productos_completos":true,
+            "productos":[{"descripcion":"Coffee","cantidad":1,"precio_unitario":121,"subtotal":121,"iva_percent":21}]
+        }"""
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Success(AiProxyResponse(invoiceJson, null, QuotaSnapshot()))
+            )
+        )
+        val (ai, gemini) = service(api, FakeSession(), consent = false, context = context)
+
+        val result = ai.readDocument(uri)
+
+        assertTrue("result=$result ocrCalls=${api.ocrCalls}", result is DocumentReadResult.Ready)
+        assertEquals(1, api.ocrCalls)
+        coVerify(exactly = 0) { gemini.generateContent(any()) }
+    }
+
+    @Test
+    fun `quota exhausted without byok consent does not fall back to gemini`() = runBlocking {
+        val api = FakeApi(
+            mutableListOf(
+                ApiResult.Failure(429, "CUOTA_AGOTADA", "Cuota agotada", QuotaSnapshot(escaneosRestantes = 0))
+            )
+        )
+        val (ai, gemini) = service(api, FakeSession(), consent = false)
+        ai.configureGemini("byok-key", "")
+
+        val result = ai.processCommand("hola")
+
+        assertFalse(result.success)
+        assertEquals(1, api.calls)
+        coVerify(exactly = 0) { gemini.generateContent(any()) }
     }
 
 }

@@ -25,7 +25,7 @@
     <string name="essential_reports">Reports</string>
     <string name="essential_organization">Organization</string>
     <string name="essential_organization_hint">Categories, rules, limits and Wallet</string>
-    <string name="essential_gemini_hint">Your API key and assistant</string>
+    <string name="essential_gemini_hint">Your Google AI key or FinAI service</string>
     <string name="essential_data_hint">Sheets, Drive, backups and reports</string>
     <string name="essential_personalize_hint">Widget order and visibility</string>
     <string name="essential_preferences_hint">Currency, country and appearance</string>
