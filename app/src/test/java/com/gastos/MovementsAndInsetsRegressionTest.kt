@@ -16,7 +16,8 @@ class MovementsAndInsetsRegressionTest {
         listOf(invoices, incomes).forEach { screen ->
             assertTrue(screen.contains("if (!showHeader)"))
             assertTrue(screen.contains("onExportForAdvisor(uiState.periodStart)"))
-            assertTrue(screen.contains("showSearch = !showSearch"))
+            assertTrue(screen.contains("val open = !showSearch"))
+            assertTrue(screen.contains("requestSearchFocus = open"))
         }
     }
 

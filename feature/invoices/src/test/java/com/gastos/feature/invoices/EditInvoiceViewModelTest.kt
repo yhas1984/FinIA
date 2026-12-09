@@ -595,6 +595,35 @@ class EditInvoiceViewModelTest {
     }
 
     @Test
+    fun `cambiar IRPF en factura exenta conserva la base informativa y la cuota cero`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val original = Invoice(
+            id = 61L, fecha = 1L, proveedor = "Proveedor Exento", tipo = InvoiceType.GASTO,
+            total = 100.0, baseImponible = 100.0, cuotaIva = 0.0, ivaPercent = null,
+            irpfPercent = 0.0, vatTreatment = TaxTreatment.EXEMPT, vatDeductible = VatDeductible.NO
+        )
+        coEvery { repo.getInvoiceById(61L) } returns original
+        val captured = slot<Invoice>()
+        coEvery { repo.updateInvoice(capture(captured)) } returns Unit
+        every { products.getProductsByInvoiceId(61L) } returns flowOf(emptyList())
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.loadInvoice(61L, locale)
+        advanceUntilIdle()
+        assertEquals("100", vm.form.value.baseImponible)
+        vm.updateIrpfPercent("15", locale)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        assertEquals(com.gastos.common.SaveState.Success, vm.uiState.value.saveState)
+        assertEquals(100.0, captured.captured.baseImponible ?: 0.0, 0.001)
+        assertEquals(0.0, captured.captured.cuotaIva ?: 0.0, 0.001)
+    }
+
+    @Test
     fun `simplified and unknown entry kinds save documentKind and blank receptor NIF forces vatDeductible NO`() = runTest(dispatcher) {
         val locale = java.util.Locale.forLanguageTag("es-ES")
         val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)

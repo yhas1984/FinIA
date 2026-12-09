@@ -47,6 +47,7 @@
     <string name="notes_optional">Notas (opcional)</string>
     <string name="save">Guardar</string>
     <string name="edit_invoice">Editar Factura</string>
+    <string name="edit_ticket">Editar ticket</string>
     <string name="new_invoice">Nueva Factura</string>
     <string name="open_drive_photo">Abrir foto en Drive</string>
     <string name="drive_uploading">Subiendo...</string>
