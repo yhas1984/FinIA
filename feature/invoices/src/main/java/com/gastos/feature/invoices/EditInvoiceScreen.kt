@@ -162,10 +162,15 @@ fun EditInvoiceScreen(
     val totalValue = LocalizedNumbers.parse(form.total, locale)
     val canSave = uiState.defaultsReady && !uiState.isLoading && !uiState.isSaving && (totalValue != null && totalValue > 0.0)
     val saveDescription = stringResource(R.string.save)
+    val headerTitle = when {
+        invoiceId <= 0 -> "Nuevo gasto"
+        form.entryKind == ExpenseEntryKind.TICKET -> stringResource(R.string.edit_ticket)
+        else -> stringResource(R.string.edit_invoice)
+    }
     CompositionLocalProvider(LocalManualInputEnabled provides !uiState.isSaving) {
     Scaffold(
         topBar = {
-            EssentialHeader(if (invoiceId > 0) stringResource(R.string.edit_invoice) else "Nuevo gasto", { requestBack() }) {
+            EssentialHeader(headerTitle, { requestBack() }) {
                 IconButton(onClick = onScanWithAi, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.PhotoCamera, contentDescription = "Escanear con IA")
                 }
@@ -266,7 +271,7 @@ fun EditInvoiceScreen(
 
             // 2. Total + EUR · Cambiar
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                ManualTextField(form.total, viewModel::updateTotal, stringResource(R.string.total),
+                ManualTextField(form.total, { viewModel.updateTotal(it, locale) }, stringResource(R.string.total),
                     ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true, modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = { showCurrencySheet = true },
@@ -432,19 +437,20 @@ fun EditInvoiceScreen(
                     )
                 }
                 form.recalcFiscal(locale)?.let { fiscal ->
-                    val baseStr = com.gastos.domain.model.formatMoney(fiscal.baseImponible ?: 0.0, form.moneda, locale)
-                    val vatStr = com.gastos.domain.model.formatMoney(fiscal.ivaAmount ?: 0.0, form.moneda, locale)
-                    val previewText = if (fiscal.irpfAmount > 0.0) {
-                        val irpfStr = com.gastos.domain.model.formatMoney(fiscal.irpfAmount, form.moneda, locale)
-                        "Base $baseStr · IVA $vatStr · Retención −$irpfStr"
-                    } else {
-                        "Base $baseStr · IVA $vatStr"
+                    val parts = buildList {
+                        fiscal.baseImponible?.let { add("Base ${com.gastos.domain.model.formatMoney(it, form.moneda, locale)}") }
+                        fiscal.ivaAmount?.let { add("IVA ${com.gastos.domain.model.formatMoney(it, form.moneda, locale)}") }
+                        if (fiscal.irpfAmount > 0.0) {
+                            add("Retención −${com.gastos.domain.model.formatMoney(fiscal.irpfAmount, form.moneda, locale)}")
+                        }
                     }
-                    Text(
-                        text = previewText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (parts.isNotEmpty()) {
+                        Text(
+                            text = parts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             }
@@ -616,9 +622,9 @@ fun EditInvoiceScreen(
             if (uiState.isAutonomo) {
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_taxes), ManualSection.TAXES, uiState.fieldErrors, uiState.validationAttempt,
                 summary = manualTaxSummary(form.taxes, form.ivaPercent, locale)) {
-                if (form.taxes.isEmpty()) ManualTextField(form.ivaPercent, viewModel::updateIvaPercent, stringResource(R.string.vat_percent),
+                if (form.taxes.isEmpty()) ManualTextField(form.ivaPercent, { viewModel.updateIvaPercent(it, locale) }, stringResource(R.string.vat_percent),
                     ManualField.VAT, uiState.fieldErrors, uiState.validationAttempt, true)
-                if (form.taxes.none { it.effect == com.gastos.domain.model.TaxEffect.WITHHOLDING }) ManualTextField(form.irpfPercent, viewModel::updateIrpfPercent, stringResource(R.string.irpf_percent),
+                if (form.taxes.none { it.effect == com.gastos.domain.model.TaxEffect.WITHHOLDING }) ManualTextField(form.irpfPercent, { viewModel.updateIrpfPercent(it, locale) }, stringResource(R.string.irpf_percent),
                     ManualField.WITHHOLDING, uiState.fieldErrors, uiState.validationAttempt, true)
                 ManualTextField(form.baseImponible, viewModel::updateBaseImponible, stringResource(R.string.tax_base), ManualField.BASE, uiState.fieldErrors, uiState.validationAttempt, true)
                 ManualTextField(form.cuotaIva, viewModel::updateCuotaIva, stringResource(if (form.taxes.isEmpty()) R.string.vat_amount else com.gastos.common.R.string.taxes_total_label), ManualField.TAX_AMOUNT, uiState.fieldErrors, uiState.validationAttempt, true)

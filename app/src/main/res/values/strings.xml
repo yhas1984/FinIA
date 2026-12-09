@@ -10,8 +10,11 @@
     <string name="assistant_fab_onboarding_copy">Toca para abrir · mantén para mover</string>
     <string name="assistant_fab_onboarding_dismiss">Entendido</string>
     <string name="movements_title">Movimientos</string>
+    <string name="movements_title_short">Movim.</string>
     <string name="statistics_title">Estadísticas</string>
+    <string name="statistics_title_short">Estad.</string>
     <string name="quarter_title">Trimestre</string>
+    <string name="quarter_title_short">Trim.</string>
     <string name="add_movement_title">Añadir movimiento</string>
     <string name="settings_title">Ajustes</string>
     <string name="open_ai_assistant">Abrir asistente FinAI</string>

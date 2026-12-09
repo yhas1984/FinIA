@@ -14,6 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +46,16 @@ fun IncomesScreen(
     val listState = rememberLazyListState()
     var showSearch by rememberSaveable { mutableStateOf(uiState.query.isNotBlank()) }
     var showFiltersSheet by rememberSaveable { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var requestSearchFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(requestSearchFocus) {
+        if (requestSearchFocus) {
+            searchFocus.requestFocus()
+            keyboard?.show()
+            requestSearchFocus = false
+        }
+    }
 
     val periodTitle = remember(uiState.periodStart, moneyLocale) {
         if (uiState.periodStart == null) {
@@ -63,7 +76,11 @@ fun IncomesScreen(
         contentWindowInsets = if (showHeader) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
         topBar = {
             if (showHeader) EssentialHeader(stringResource(R.string.incomes_title)) {
-                IconButton(onClick = { showSearch = !showSearch }, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = {
+                    val open = !showSearch
+                    showSearch = open
+                    requestSearchFocus = open
+                }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Search, contentDescription = "Buscar")
                 }
                 if (isAutonomo && uiState.isAutonomo) {
@@ -89,7 +106,11 @@ fun IncomesScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
-                                onClick = { showSearch = !showSearch },
+                                onClick = {
+                                    val open = !showSearch
+                                    showSearch = open
+                                    requestSearchFocus = open
+                                },
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(Icons.Default.Search, contentDescription = "Buscar")
@@ -163,6 +184,7 @@ fun IncomesScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(searchFocus)
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                     }

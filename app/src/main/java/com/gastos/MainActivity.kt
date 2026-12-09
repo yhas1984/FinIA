@@ -638,12 +638,21 @@ fun FinAIApp(
                         currentRoute = currentDestination?.route,
                         isAutonomo = isAutonomo,
                         onNavigate = { route ->
-                            navController.navigate(route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                            if (route == Screen.Dashboard.route) {
+                                // Inicio siempre abre el dashboard. Sin saveState/restoreState:
+                                // una pila de Ajustes guardada no puede volver a colarse encima.
+                                navController.navigate(route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                                    launchSingleTop = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
+                            } else {
+                                navController.navigate(route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
                         },
                         onAdd = { showAddMovement = true }
@@ -940,13 +949,14 @@ fun FinAIApp(
                                 if (isAutonomo) {
                                     val res = snackbarHostState.showSnackbar(
                                         message = "Gasto guardado",
-                                        actionLabel = "Exportar para gestoría"
+                                        actionLabel = "Exportar para gestoría",
+                                        duration = SnackbarDuration.Short
                                     )
                                     if (res == SnackbarResult.ActionPerformed) {
                                         openExportForDate(date)
                                     }
                                 } else {
-                                    snackbarHostState.showSnackbar(message = "Gasto guardado")
+                                    snackbarHostState.showSnackbar(message = "Gasto guardado", duration = SnackbarDuration.Short)
                                 }
                             }
                         }
@@ -988,7 +998,7 @@ fun FinAIApp(
                             )
                         } else {
                             scope.launch {
-                                snackbarHostState.showSnackbar(message = "Ingreso guardado")
+                                snackbarHostState.showSnackbar(message = "Ingreso guardado", duration = SnackbarDuration.Short)
                             }
                         }
                     }
@@ -1234,13 +1244,15 @@ private fun ReformBottomBar(
     onNavigate: (String) -> Unit,
     onAdd: () -> Unit
 ) {
-    val alwaysShowLabel = LocalDensity.current.fontScale <= 1.3f
+    val fontScale = LocalDensity.current.fontScale
+    val alwaysShowLabel = fontScale <= 1.3f
+    val compactLabels = fontScale > 1.15f
     NavigationBar {
         NavigationBarItem(
             selected = currentRoute == Screen.Dashboard.route,
             onClick = { onNavigate(Screen.Dashboard.route) },
             icon = { Icon(Icons.Filled.Dashboard, contentDescription = stringResource(R.string.dashboard_title)) },
-            label = { Text(stringResource(R.string.dashboard_title)) },
+            label = { Text(stringResource(R.string.dashboard_title), maxLines = 1, softWrap = false) },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )
@@ -1253,7 +1265,13 @@ private fun ReformBottomBar(
                     contentDescription = stringResource(R.string.movements_title)
                 )
             },
-            label = { Text(stringResource(R.string.movements_title)) },
+            label = {
+                Text(
+                    stringResource(if (compactLabels) R.string.movements_title_short else R.string.movements_title),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )
@@ -1287,11 +1305,13 @@ private fun ReformBottomBar(
                 )
             },
             label = {
-                Text(
-                    stringResource(
-                        if (isAutonomo) R.string.quarter_title else R.string.statistics_title
-                    )
-                )
+                val labelRes = when {
+                    isAutonomo && compactLabels -> R.string.quarter_title_short
+                    isAutonomo -> R.string.quarter_title
+                    compactLabels -> R.string.statistics_title_short
+                    else -> R.string.statistics_title
+                }
+                Text(stringResource(labelRes), maxLines = 1, softWrap = false)
             },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
@@ -1300,7 +1320,7 @@ private fun ReformBottomBar(
             selected = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_PAGE,
             onClick = { onNavigate(Routes.SETTINGS) },
             icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title)) },
-            label = { Text(stringResource(R.string.settings_title)) },
+            label = { Text(stringResource(R.string.settings_title), maxLines = 1, softWrap = false) },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )
