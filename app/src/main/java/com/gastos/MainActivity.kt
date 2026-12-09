@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.annotation.StringRes
@@ -475,12 +473,16 @@ fun FinAIApp(
         // FAB del asistente en Inicio · Cristal tonal B+ (primaryContainer + aro primary).
         Screen.Dashboard.route -> {
             val style = dashboardFabStyle(MaterialTheme.colorScheme)
+            val markColors = resolveFinAiAssistantMarkColors(
+                containerColor = style.containerColor,
+                contentColor = style.contentColor
+            )
             FloatingButtonSpec(
                 id = FloatingButtonIds.DASHBOARD_AI,
                 icon = {
-                    Image(
-                        painter = painterResource(R.drawable.ic_finai_assistant),
-                        contentDescription = null,
+                    FinAiAssistantMark(
+                        inkColor = markColors.ink,
+                        accentColor = markColors.accent,
                         modifier = Modifier.size(24.dp)
                     )
                 },
