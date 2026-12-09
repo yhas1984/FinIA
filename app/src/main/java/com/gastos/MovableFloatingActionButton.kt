@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -48,7 +47,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.vector.ImageVector
+
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.Key
@@ -145,7 +144,7 @@ internal fun MovableFloatingActionButton(
     id: String,
     position: FloatingButtonPosition,
     bottomContentPadding: Dp,
-    icon: ImageVector,
+    icon: @Composable () -> Unit,
     contentDescription: String,
     onClick: () -> Unit,
     onPositionChanged: (FloatingButtonPosition) -> Unit,
@@ -478,7 +477,7 @@ internal fun MovableFloatingActionButton(
                             .background(pressedOverlayColor)
                     )
                 }
-                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { icon() }
             }
         }
     }
