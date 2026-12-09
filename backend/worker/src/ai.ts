@@ -387,8 +387,8 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       });
     }
 
-    const lite = resolveModel(env.GEMINI_OCR_MODEL, "gemini-3.5-flash-lite");
-    const flash = resolveModel(env.GEMINI_OCR_FALLBACK_MODEL, "gemini-3.6-flash");
+    const primary = resolveModel(env.GEMINI_OCR_MODEL, "gemini-3.8-flash");
+    const fallback = resolveModel(env.GEMINI_OCR_FALLBACK_MODEL, "gemini-3.5-flash-lite");
     const base = {
       system: OCR_SYSTEM_PROMPT_ES,
       parts: prepared.parts,
@@ -396,13 +396,13 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       responseSchema: ocrResponseSchema(form.isPdf),
     };
 
-    const first = await callGemini(env, deps, { ...base, model: lite });
+    const first = await callGemini(env, deps, { ...base, model: primary });
     if (first.ok) {
       const valid = validateOcr(first.text, form.isPdf);
       if (valid.ok) {
         return succeedOcr(deps, {
           key,
-          model: lite,
+          model: primary,
           escalated: false,
           unidades: form.unidades,
           pages: form.pages,
@@ -410,7 +410,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
           quota,
         });
       }
-      const escalated = await callGemini(env, deps, { ...base, model: flash });
+      const escalated = await callGemini(env, deps, { ...base, model: fallback });
       if (!escalated.ok) {
         return providerFailure(deps, {
           key,
@@ -426,7 +426,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       if (!secondValid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
       return succeedOcr(deps, {
         key,
-        model: flash,
+        model: fallback,
         escalated: true,
         unidades: form.unidades,
         pages: form.pages,
@@ -436,7 +436,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
     }
 
     if (first.kind === "invalid") {
-      const escalated = await callGemini(env, deps, { ...base, model: flash });
+      const escalated = await callGemini(env, deps, { ...base, model: fallback });
       if (!escalated.ok) {
         return providerFailure(deps, {
           key,
@@ -452,7 +452,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       if (!secondValid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
       return succeedOcr(deps, {
         key,
-        model: flash,
+        model: fallback,
         escalated: true,
         unidades: form.unidades,
         pages: form.pages,
@@ -461,7 +461,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       });
     }
 
-    const retryModel = first.status === 404 ? flash : lite;
+    const retryModel = first.status === 404 ? fallback : primary;
     const retry = await callGemini(env, deps, { ...base, model: retryModel });
     if (retry.ok) {
       const valid = validateOcr(retry.text, form.isPdf);
@@ -469,7 +469,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       return succeedOcr(deps, {
         key,
         model: retryModel,
-        escalated: retryModel === flash,
+        escalated: retryModel === fallback,
         unidades: form.unidades,
         pages: form.pages,
         value: valid.value,

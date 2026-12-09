@@ -51,8 +51,7 @@ no clasificables; el cliente debe tratarlo como error temporal.
 - Imagen: 1 escaneo. PDF: `ceil(páginas / 5)`, máximo 20 páginas.
 - Aviso al 80 % (`>= 120`) en cabecera y `aviso_80_por_ciento`.
 - Al 100 %: `429 CUOTA_AGOTADA` con `fecha_reinicio` y `fallback` a modo manual/BYOK.
-- OCR: `gemini-3.5-flash-lite` y escalado a `gemini-3.6-flash` **solo** si la respuesta no valida.
-  `gemini-3.8-flash` está prohibido en el servidor, incluso si se configura por error.
+- OCR: `gemini-3.8-flash` y respaldo a `gemini-3.5-flash-lite` **solo** si la respuesta no valida.
 - Chat: `gemini-3.5-flash-lite`, máximo 6 turnos / 12 mensajes, 2.000 caracteres por mensaje y
   16.000 totales. Acepta el formato canónico `{ rol, texto }` y, defensivamente, strings
   (`["hola"]` → `{ rol: "user", texto: "hola" }`).

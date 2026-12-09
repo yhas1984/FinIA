@@ -142,7 +142,7 @@ describe("managed AI proxy", () => {
     expect(response.headers.get("x-finai-escaneos-restantes")).toBe("149");
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.ok).toBe(true);
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.escalado_a_flash).toBe(false);
     expect(body.unidades_consumidas).toBe(1);
     expect(body.paginas_detectadas).toBe(1);
@@ -488,7 +488,7 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls).toHaveLength(1);
   });
 
-  it("escalates to 3.6 Flash when the lite model returns invalid JSON", async () => {
+  it("falls back to 3.5 Lite when 3.8 Flash returns invalid JSON", async () => {
     mock.geminiHandler = ({ index }) =>
       index === 0
         ? { text: "esto no es json" }
@@ -496,11 +496,11 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.6-flash");
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
     expect(body.escalado_a_flash).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
       "gemini-3.5-flash-lite",
-      "gemini-3.6-flash",
     ]);
   });
 
@@ -530,13 +530,12 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls).toHaveLength(2);
   });
 
-  it("never routes to the forbidden 3.8 Flash model, even if configured", async () => {
+  it("uses 3.8 Flash as the configured OCR primary", async () => {
     env = { ...env, GEMINI_OCR_MODEL: "gemini-3.8-flash" };
     deps = makeDeps(env, db, mock);
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
-    expect(mock.geminiCalls.some((call) => call.model.includes("3.8"))).toBe(false);
-    expect(mock.geminiCalls[0].model).toBe("gemini-3.5-flash-lite");
+    expect(mock.geminiCalls[0].model).toBe("gemini-3.8-flash");
   });
 
   it("uploads large documents to the Gemini Files API", async () => {

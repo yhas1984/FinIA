@@ -17,16 +17,10 @@ export interface GeminiFile {
   mimeType: string;
 }
 
-const FORBIDDEN_FRAGMENT = "3.8-flash";
 const DEFAULT_TIMEOUT_MS = 25_000;
 
-export function isForbiddenModel(model: string): boolean {
-  return model.includes(FORBIDDEN_FRAGMENT) || model.includes("3.8");
-}
-
 export function resolveModel(configured: string | undefined, fallback: string): string {
-  if (!configured || isForbiddenModel(configured)) return fallback;
-  return configured;
+  return configured?.trim() || fallback;
 }
 
 function apiBase(env: Env): string {
@@ -63,9 +57,6 @@ export async function callGemini(
     timeoutMs?: number;
   },
 ): Promise<GeminiResult> {
-  if (isForbiddenModel(input.model)) {
-    throw new Error("gemini-3.8-flash is forbidden in the managed proxy");
-  }
   const generationConfig: Record<string, unknown> = {
     temperature: input.temperature ?? 0.1,
   };
