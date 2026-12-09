@@ -388,6 +388,7 @@
       letter-spacing: -0.02em;
     }
     .stat .label { color: var(--muted); font-size: 0.88rem; }
+    .stat .num--triple { white-space: nowrap; }
     .stat.violet .num { color: var(--accent); }
     .stat.green .num { color: var(--accent-2); }
 
@@ -700,6 +701,9 @@
       .pill, .button { width: 100%; }
       .hero-actions { flex-direction: column; }
     }
+    @media (max-width: 360px) {
+      .stat .num--triple { font-size: 1.65rem; }
+    }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       *, *::before, *::after {
@@ -719,7 +723,7 @@
       "name": "¿FinAI es gratis?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Las funciones Pro (más turnos de memoria del asistente, sincronización con Google Sheets, fotos de facturas en Drive, backup automático cifrado y exportación del resumen de IVA) se desbloquean con FinAI Premium, un pago único de 5,99 € de por vida, o con la Suscripción IA opcional, que las incluye mientras está activa."
+        "text": "Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Las funciones Pro (más turnos de memoria del asistente, sincronización con Google Sheets, fotos y PDFs de facturas en Drive, backup automático cifrado y exportación del resumen de IVA) se desbloquean con FinAI Premium, un pago único de 5,99 € de por vida, o con la Suscripción IA opcional, que las incluye mientras está activa."
       }
     },
     {
@@ -735,7 +739,7 @@
       "name": "¿FinAI tiene una suscripción?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Sí, pero es opcional. La Suscripción IA (finai_ai_150) incluye 150 escaneos y 150 consultas al mes y, mientras está activa, todas las funciones Pro: sincronización con Google Sheets, fotos de facturas en Drive, backup cifrado de hasta 5 versiones, CSV del resumen de IVA, libro de facturas con NIF y 10 turnos de memoria en el chat. Cuesta 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año, se renueva automáticamente y se cancela en Google Play → Suscripciones. FinAI Premium es la alternativa de pago único de por vida (5,99 €) que desbloquea esas funciones Pro sin cuota mensual, pero no incluye cuota de IA."
+        "text": "Sí, pero es opcional. La Suscripción IA (finai_ai_150) incluye 150 escaneos y 150 consultas al mes y, mientras está activa, todas las funciones Pro: sincronización con Google Sheets, fotos y PDFs de facturas en Drive, backup cifrado de hasta 5 versiones, CSV del resumen de IVA, libro de facturas con NIF en Google Sheets y 6 turnos de memoria en la IA incluida (12 mensajes; hasta 10 turnos con tu propia clave y Pro). Cuesta 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año, se renueva automáticamente y se cancela en Google Play → Suscripciones. FinAI Premium es la alternativa de pago único de por vida (5,99 €) que desbloquea esas funciones Pro sin cuota mensual, pero no incluye cuota de IA."
       }
     },
     {
@@ -839,8 +843,8 @@
 
     <section class="stats" aria-label="Resumen de capacidades">
       <div class="stat violet">
-        <span class="num">3 → 10</span>
-        <span class="label">Turnos de memoria IA (Gratis / Pro)</span>
+        <span class="num num--triple">3 / 6 / 10</span>
+        <span class="label">Turnos de memoria IA (Gratis / IA incluida / BYOK Pro)</span>
       </div>
       <div class="stat green">
         <span class="num">5</span>
@@ -983,7 +987,7 @@
               <article class="feature">
                 <div class="icon" aria-hidden="true">☁️</div>
                 <h3>Google Drive</h3>
-                <p>Fotos mediante <code>drive.file</code>. Backups Pro cifrados en el espacio privado <code>drive.appdata</code>, sin explorar tu Drive.</p>
+                <p>Fotos y PDFs mediante <code>drive.file</code>. Backups Pro cifrados en el espacio privado <code>drive.appdata</code>, sin explorar tu Drive.</p>
               </article>
               <article class="feature">
                 <div class="icon" aria-hidden="true">🔒</div>
@@ -1048,7 +1052,7 @@
         <div class="cards">
             <article class="feature">
               <h3>¿FinAI es gratis?</h3>
-              <p>Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Las funciones Pro (más turnos de memoria del asistente, sincronización con Google Sheets, fotos de facturas en Drive, backup automático cifrado y exportación del resumen de IVA) se desbloquean con FinAI Premium, un pago único de 5,99 € de por vida, o con la Suscripción IA opcional, que las incluye mientras está activa.</p>
+              <p>Sí. La app se descarga gratis desde Google Play y puedes usarla sin pagar. Las funciones Pro (más turnos de memoria del asistente, sincronización con Google Sheets, fotos y PDFs de facturas en Drive, backup automático cifrado y exportación del resumen de IVA) se desbloquean con FinAI Premium, un pago único de 5,99 € de por vida, o con la Suscripción IA opcional, que las incluye mientras está activa.</p>
             </article>
             <article class="feature">
               <h3>¿Necesito una cuenta?</h3>
@@ -1056,7 +1060,7 @@
             </article>
             <article class="feature">
               <h3>¿FinAI tiene una suscripción?</h3>
-              <p>Sí, pero es opcional. La Suscripción IA (finai_ai_150) incluye 150 escaneos y 150 consultas al mes y, mientras está activa, todas las funciones Pro: sincronización con Google Sheets, fotos de facturas en Drive, backup cifrado de hasta 5 versiones, CSV del resumen de IVA, libro de facturas con NIF y 10 turnos de memoria en el chat. Cuesta 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año, se renueva automáticamente y se cancela en Google Play → Suscripciones. FinAI Premium es la alternativa de pago único de por vida (5,99 €) que desbloquea esas funciones Pro sin cuota mensual, pero no incluye cuota de IA.</p>
+              <p>Sí, pero es opcional. La Suscripción IA (finai_ai_150) incluye 150 escaneos y 150 consultas al mes y, mientras está activa, todas las funciones Pro: sincronización con Google Sheets, fotos y PDFs de facturas en Drive, backup cifrado de hasta 5 versiones, CSV del resumen de IVA, libro de facturas con NIF en Google Sheets y 6 turnos de memoria en la IA incluida (12 mensajes; hasta 10 turnos con tu propia clave y Pro). Cuesta 5,99 €/mes de lanzamiento (después 7,99 €/mes) o 79,99 €/año, se renueva automáticamente y se cancela en Google Play → Suscripciones. FinAI Premium es la alternativa de pago único de por vida (5,99 €) que desbloquea esas funciones Pro sin cuota mensual, pero no incluye cuota de IA.</p>
             </article>
             <article class="feature">
               <h3>¿Dónde se guardan mis datos?</h3>

@@ -84,7 +84,7 @@
 <ul>
   <li><strong>Qué se procesa:</strong> la imagen del ticket o factura (JPEG, PNG o WebP de hasta 6 MiB, o PDF de hasta 10 MiB y 20 páginas), el texto de tus consultas y los metadatos fiscales necesarios (país fiscal, moneda y tipo de documento).</li>
   <li><strong>Qué no se conserva de forma persistente:</strong> tickets, facturas, PDFs, imágenes, NIF/CIF, importes, conversaciones ni sus resultados. No se escriben en Firestore ni en discos propios; los logs técnicos no incluyen ese contenido.</li>
-  <li><strong>Límites técnicos:</strong> 150 escaneos y 150 consultas por ciclo mensual, 5 páginas por escaneo, 20 páginas por PDF y 6 turnos por conversación.</li>
+  <li><strong>Límites técnicos:</strong> 150 escaneos y 150 consultas por ciclo mensual, 5 páginas por escaneo, 20 páginas por PDF y 6 turnos (12 mensajes) por conversación.</li>
 </ul>
 <p>Para que la cuota funcione, en la nube se guardan registros mínimos sin contenido financiero:</p>
 <ul>
@@ -95,7 +95,7 @@
 <p>El proxy se aloja en Cloudflare, Inc. como encargado del tratamiento y no conserva de forma persistente el contenido que reenvía; puede registrar metadatos técnicos de acceso (IP, ruta y estado). El acceso a <code>/v2/ai/*</code> exige un token de sesión de 24 horas, la cabecera de idempotencia y el paquete de la app; la API rechaza peticiones sin esos elementos.</p>
 
 <h2>6. IA con tu propia clave (BYOK)</h2>
-<p>También puedes usar el asistente con una clave de Gemini propia y sin suscripción. En ese caso los mensajes e imágenes que elijas se envían directamente desde la app a la <strong>API de Gemini</strong> de Google. El contexto se limita a los últimos 3 turnos (10 si tienes FinAI Premium o la Suscripción IA activa); las respuestas calculadas localmente se excluyen. El historial visible se conserva en la base local y puedes borrarlo desde la app.</p>
+<p>También puedes usar el asistente con una clave de Gemini propia y sin suscripción. En ese caso los mensajes e imágenes que elijas se envían directamente desde la app a la <strong>API de Gemini</strong> de Google. En modo BYOK, el contexto se limita a los últimos 3 turnos (10 si tienes FinAI Premium o la Suscripción IA activa); las respuestas calculadas localmente se excluyen. El historial visible se conserva en la base local y puedes borrarlo desde la app.</p>
 <p><strong>Clave propia y facturación.</strong> La app no envía nada a Gemini hasta que confirmes en Ajustes que tu clave tiene facturación activa. En el Espacio Económico Europeo, Suiza y Reino Unido, las condiciones de Google exigen una clave con facturación activa. Si usas una clave gratuita, Google puede utilizar el contenido para mejorar sus servicios y revisores humanos pueden consultarlo, por lo que no debes enviar facturas, nóminas ni datos fiscales. El modo manual no envía ningún dato a Google. Puedes consultar la política de Google en <a href="https://policies.google.com/privacy">policies.google.com/privacy</a>.</p>
 
 <h2>7. Datos que NO recopilamos</h2>
@@ -117,7 +117,7 @@
 <p>Si decides exportar tus datos a Google Sheets, estos se transfieren a tu propia cuenta de Google. FinAI solo accede al spreadsheet que crea durante la exportación y únicamente con tu autorización OAuth. No almacenamos ni tenemos acceso a tus datos fuera de ese spreadsheet.</p>
 
 <h2>10. Google Drive (opcional)</h2>
-<p>Si tienes las funciones Pro activas (FinAI Premium o la Suscripción IA activa) y has conectado Google, la foto o el PDF de una factura escaneada puede subirse a tu Drive mediante el alcance <code>drive.file</code>. También puedes activar copias automáticas cifradas mediante el alcance <code>drive.appdata</code>; FinAI conserva hasta cinco versiones en el espacio privado de datos de la aplicación. Estas copias contienen datos financieros, historial, ajustes no sensibles e imágenes, pero no incluyen la API key de Gemini, credenciales OAuth ni el estado Pro. FinAI no guarda tu contraseña de recuperación en Drive y no puede descifrar las copias sin ella.</p>
+<p>Si tienes las funciones Pro activas (FinAI Premium o la Suscripción IA activa) y has conectado Google, la foto o el PDF de una factura escaneada puede subirse a tu Drive mediante el alcance <code>drive.file</code>. También puedes activar copias automáticas cifradas mediante el alcance <code>drive.appdata</code>; FinAI conserva hasta cinco versiones en el espacio privado de datos de la aplicación. Estas copias automáticas contienen datos financieros, historial del asistente y ajustes no sensibles; no incluyen las fotos ni los PDFs, que se sincronizan aparte mediante <code>drive.file</code> (solo la exportación manual <code>.finai</code> en modo completo puede empaquetar fotos y PDFs). Tampoco incluyen la API key de Gemini, credenciales OAuth ni el estado Pro. FinAI no guarda tu contraseña de recuperación en Drive y no puede descifrar las copias sin ella.</p>
 
 <h2>11. Cámara y micrófono</h2>
 <ul>
