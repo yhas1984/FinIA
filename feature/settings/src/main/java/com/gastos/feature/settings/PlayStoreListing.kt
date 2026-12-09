@@ -1,6 +1,6 @@
 package com.gastos.feature.settings
 
-import android.content.ActivityNotFoundException
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,7 +9,8 @@ import android.net.Uri
  * Abre la ficha de FinAI en Google Play.
  *
  * Intenta primero la app oficial de Play Store (`market://`) y, si no está instalada o no puede
- * abrirla, cae a la web. Nunca lanza excepciones al usuario: si tampoco hay navegador, no hace nada.
+ * abrirla, cae a la web. Nunca lanza excepciones al usuario: `ActivityNotFoundException`,
+ * `SecurityException` o cualquier `RuntimeException` se tragan y se prueba el fallback.
  */
 object PlayStoreListing {
 
@@ -20,17 +21,41 @@ object PlayStoreListing {
     private const val WEB_URL = "https://play.google.com/store/apps/details?id="
 
     fun open(context: Context, packageName: String = PRODUCTION_PACKAGE) {
-        if (openUrl(context, MARKET_URL + packageName)) return
-        openUrl(context, WEB_URL + packageName)
+        val addNewTask = needsNewTask(context)
+        openWith(packageName = packageName, addNewTask = addNewTask) { url, newTask ->
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            if (newTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
     }
 
-    private fun openUrl(context: Context, rawUrl: String): Boolean = try {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+    /**
+     * `FLAG_ACTIVITY_NEW_TASK` solo hace falta cuando el contexto no es una Activity; añadirlo
+     * desde Ajustes abriría Play en otra tarea y dejaría un back stack confuso.
+     */
+    internal fun needsNewTask(context: Context): Boolean = context !is Activity
+
+    /**
+     * Devuelve `true` si alguna de las dos URLs llegó a abrirse. El starter se inyecta para probar
+     * los fallos de seguridad sin depender del runtime de Android.
+     */
+    internal fun openWith(
+        packageName: String,
+        addNewTask: Boolean,
+        start: (url: String, addNewTask: Boolean) -> Unit
+    ): Boolean {
+        if (tryStart(start, MARKET_URL + packageName, addNewTask)) return true
+        return tryStart(start, WEB_URL + packageName, addNewTask)
+    }
+
+    private fun tryStart(
+        start: (url: String, addNewTask: Boolean) -> Unit,
+        url: String,
+        addNewTask: Boolean
+    ): Boolean = try {
+        start(url, addNewTask)
         true
-    } catch (_: ActivityNotFoundException) {
+    } catch (_: RuntimeException) {
         false
     }
 }

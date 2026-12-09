@@ -119,6 +119,20 @@ class InAppReviewPolicyTest {
     }
 
     @Test
+    fun `clock rollback never triggers immediately`() {
+        assertFalse(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    lastReviewAskedAtMs = askedAt + day,
+                    nowMs = askedAt,
+                    hasCompletedCycleExport = true,
+                    cycleDistinctEntryDaysCount = 10
+                )
+            )
+        )
+    }
+
+    @Test
     fun `legacy first-cycle counters cannot retrigger after a request`() {
         assertFalse(
             InAppReviewPolicy.isEligible(

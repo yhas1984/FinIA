@@ -56,7 +56,10 @@ class DataStoreInAppReviewTracker internal constructor(
     }
 
     override val isEligibleForReview: Flow<Boolean> = dataStore.data
-        .onStart { migrateLegacyAskedIfNeeded() }
+        .onStart {
+            migrateLegacyAskedIfNeeded()
+            healClockRollbackIfNeeded()
+        }
         .map { prefs ->
             InAppReviewPolicy.isEligible(prefs.toState(nowProvider()))
         }
@@ -90,6 +93,7 @@ class DataStoreInAppReviewTracker internal constructor(
 
     override suspend fun isEligibleNow(): Boolean {
         migrateLegacyAskedIfNeeded()
+        healClockRollbackIfNeeded()
         return InAppReviewPolicy.isEligible(dataStore.data.first().toState(nowProvider()))
     }
 
@@ -97,6 +101,10 @@ class DataStoreInAppReviewTracker internal constructor(
      * Instalaciones que ya recibieron la reseña antes de existir el timestamp (flag nuevo o legacy
      * de SharedPreferences) arrancan su espera de 60 días **ahora**, sin contar la actividad previa
      * como «nueva»: así una actualización no dispara la reseña de golpe.
+     *
+     * Decisión de producto confirmada: se prefiere este comportamiento conservador a estimar una
+     * fecha de reseña que no se puede demostrar. Quien ya había cumplido el ciclo espera 60 días
+     * desde la actualización, no recibe una petición sorpresa.
      */
     private suspend fun migrateLegacyAskedIfNeeded() {
         if (migrationDone.get()) return
@@ -116,6 +124,21 @@ class DataStoreInAppReviewTracker internal constructor(
             }
         }
         migrationDone.set(true)
+    }
+
+    /**
+     * Si el reloj del móvil se corrigió hacia atrás, `last_review_asked_at_ms` puede quedar en el
+     * futuro y aplazar la reseña años. Se reescribe a `now` para que la espera segura de 60 días
+     * arranque desde el reloj corregido; nunca dispara de inmediato.
+     */
+    private suspend fun healClockRollbackIfNeeded() {
+        val nowMs = nowProvider()
+        val lastAskedAt = dataStore.data.first()[Keys.LAST_ASKED_AT_MS] ?: return
+        if (lastAskedAt <= nowMs) return
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.LAST_ASKED_AT_MS] ?: return@edit
+            if (current > nowMs) prefs[Keys.LAST_ASKED_AT_MS] = nowMs
+        }
     }
 
     override suspend fun markReviewAsked() {

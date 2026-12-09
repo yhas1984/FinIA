@@ -187,6 +187,46 @@ class DataStoreInAppReviewTrackerTest {
     }
 
     @Test
+    fun `clock rollback heals the stored timestamp to now and waits a full period`() = runTest {
+        var now = baseNow
+        val tracker = DataStoreInAppReviewTracker(store("clock_rollback"), nowProvider = { now })
+
+        repeat(5) { offset -> tracker.recordEntryCreated(epochDay = 30_000L + offset) }
+        tracker.markReviewAsked()
+
+        // El reloj se corrige 30 días hacia atrás: no debe quedar bloqueado hasta la fecha futura.
+        now = baseNow - 30 * day
+        assertFalse(tracker.isEligibleNow())
+
+        tracker.recordEntryCreated(epochDay = 31_000L)
+        tracker.recordEntryCreated(epochDay = 31_001L)
+        tracker.recordEntryCreated(epochDay = 31_002L)
+
+        now = baseNow - 30 * day + 59 * day
+        assertFalse(tracker.isEligibleNow())
+        now = baseNow - 30 * day + 60 * day
+        assertTrue(tracker.isEligibleNow())
+    }
+
+    @Test
+    fun `flow recomputes eligibility after 60 days on a fresh collection`() = runTest {
+        var now = baseNow
+        val tracker = DataStoreInAppReviewTracker(store("flow_recheck"), nowProvider = { now })
+
+        tracker.recordExportCompleted()
+        tracker.markReviewAsked()
+        tracker.recordEntryCreated(epochDay = 32_000L)
+        tracker.recordEntryCreated(epochDay = 32_001L)
+        tracker.recordEntryCreated(epochDay = 32_002L)
+
+        assertFalse(tracker.isEligibleForReview.first())
+
+        // Sin tocar DataStore: una nueva recolección usa el reloj actualizado.
+        now = baseNow + 60 * day
+        assertTrue(tracker.isEligibleForReview.first())
+    }
+
+    @Test
     fun `keeps eligibility when legacy flag is not set`() = runTest {
         val tracker = DataStoreInAppReviewTracker(
             store("no_legacy"),

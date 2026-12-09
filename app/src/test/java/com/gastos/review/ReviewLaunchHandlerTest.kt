@@ -67,7 +67,7 @@ class ReviewLaunchHandlerTest {
     }
 
     @Test
-    fun `persistence failure still releases the guard for a future period`() {
+    fun `persistence failure releases the guard but suppresses a relaunch in the same window`() {
         val coordinator = ReviewLaunchCoordinator()
         val handler = ReviewLaunchHandler(coordinator, scope())
 
@@ -78,6 +78,12 @@ class ReviewLaunchHandlerTest {
         )
 
         assertFalse(coordinator.isInFlight())
+        assertTrue(coordinator.isSuppressed())
+        // Aunque el guard esté libre, una rotación no puede relanzar la reseña todavía.
+        assertFalse(coordinator.tryAcquire())
+
+        // Solo cuando la elegibilidad emite false (o un mark posterior funciona) se rearma.
+        coordinator.clearSuppression()
         assertTrue(coordinator.tryAcquire())
     }
 

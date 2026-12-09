@@ -93,8 +93,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Cablea el `Task` de `launchReviewFlow` al guard: solo marca la reseña como pedida si el
-     * `Task` termina con éxito (el fallo puede ser asíncrono) y libera el guard después de
-     * persistir el ciclo nuevo.
+     * `Task` termina con éxito (el fallo puede ser asíncrono), libera el guard después de
+     * persistir el ciclo nuevo y suprime relanzamientos si la persistencia falla.
      */
     private val reviewLaunchHandler = ReviewLaunchHandler(reviewLaunchCoordinator)
     private fun receiveDocument(intent: android.content.Intent?) {
@@ -184,9 +184,25 @@ class MainActivity : ComponentActivity() {
             val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
             val isReviewEligible by inAppReviewTracker.isEligibleForReview.collectAsStateWithLifecycle(initialValue = false)
             val lifecycleOwner = LocalLifecycleOwner.current
+            var reviewEligibleNow by remember { mutableStateOf(false) }
 
             LaunchedEffect(isReviewEligible) {
-                if (isReviewEligible) {
+                reviewEligibleNow = isReviewEligible
+                if (!isReviewEligible) reviewLaunchCoordinator.clearSuppression()
+            }
+            // Nunca durante el onboarding ni con ajustes aún cargando. Si la elegibilidad llega
+            // antes de terminar el onboarding, se lanza en cuanto el usuario ya tiene perfil.
+            LaunchedEffect(
+                reviewEligibleNow,
+                uiState.isLoading,
+                uiState.settings.onboardingSeen,
+                uiState.settings.userProfileMode
+            ) {
+                if (reviewEligibleNow &&
+                    !uiState.isLoading &&
+                    uiState.settings.onboardingSeen &&
+                    uiState.settings.userProfileMode != null
+                ) {
                     launchInAppReviewIfEligible()
                 }
             }
@@ -196,6 +212,12 @@ class MainActivity : ComponentActivity() {
                     if (event == Lifecycle.Event.ON_RESUME) {
                         settingsViewModel.onAppResumed()
                         this@MainActivity.reviveWalletCapture()
+                        // La espera de 60 días puede vencer con la app en primer plano: el Flow
+                        // no emite sin cambios de DataStore, así que se reevalúa al reanudar.
+                        lifecycleScope.launch {
+                            reviewEligibleNow = runCatching { inAppReviewTracker.isEligibleNow() }
+                                .getOrDefault(false)
+                        }
                     } else if (event == Lifecycle.Event.ON_PAUSE) {
                         settingsViewModel.onAppPaused()
                     }

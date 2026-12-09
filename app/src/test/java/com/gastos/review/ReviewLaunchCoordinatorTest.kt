@@ -46,6 +46,19 @@ class ReviewLaunchCoordinatorTest {
     }
 
     @Test
+    fun `suppression blocks re-entry until eligibility clears`() {
+        val coordinator = ReviewLaunchCoordinator()
+
+        coordinator.suppressUntilEligibilityClears()
+        assertFalse(coordinator.tryAcquire())
+        assertTrue(coordinator.isSuppressed())
+
+        coordinator.clearSuppression()
+        assertFalse(coordinator.isSuppressed())
+        assertTrue(coordinator.tryAcquire())
+    }
+
+    @Test
     fun `separate coordinators do not share state`() {
         val first = ReviewLaunchCoordinator()
         val second = ReviewLaunchCoordinator()

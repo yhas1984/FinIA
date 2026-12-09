@@ -10,20 +10,34 @@ import java.util.concurrent.atomic.AtomicBoolean
  * antes de que se persistiera el nuevo ciclo. Al ser un singleton de proceso, la recreación
  * comparte el mismo flag.
  *
- * - [tryAcquire] devuelve `true` solo la primera vez; el resto se descarta.
+ * - [tryAcquire] devuelve `true` solo la primera vez y nunca mientras [isSuppressed].
  * - [release] se llama **siempre** al terminar la petición (haya mostrado el flujo, fallado o
- *   persistido el ciclo nuevo). Nunca se queda tomado para siempre: una instalación con un proceso
- *   de larga vida debe poder pedir la reseña otra vez tras la espera de 60 días.
+ *   persistido el ciclo nuevo). Nunca se queda tomado para siempre.
+ * - [suppressUntilEligibilityClears] cubre el fallo al persistir el ciclo: libera el guard pero
+ *   impide relanzar en la misma ventana de elegibilidad, incluso tras rotar. Se limpia cuando la
+ *   elegibilidad emite `false` o un `markReviewAsked()` posterior tiene éxito.
  */
 class ReviewLaunchCoordinator {
 
     private val inFlight = AtomicBoolean(false)
+    private val suppressed = AtomicBoolean(false)
 
-    fun tryAcquire(): Boolean = inFlight.compareAndSet(false, true)
+    fun tryAcquire(): Boolean =
+        !suppressed.get() && inFlight.compareAndSet(false, true)
 
     fun release() {
         inFlight.set(false)
     }
+
+    fun suppressUntilEligibilityClears() {
+        suppressed.set(true)
+    }
+
+    fun clearSuppression() {
+        suppressed.set(false)
+    }
+
+    fun isSuppressed(): Boolean = suppressed.get()
 
     fun isInFlight(): Boolean = inFlight.get()
 

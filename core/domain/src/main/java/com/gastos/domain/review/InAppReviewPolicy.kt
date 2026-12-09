@@ -45,6 +45,8 @@ object InAppReviewPolicy {
             ?: return state.hasCompletedFirstExport ||
                 state.distinctEntryDaysCount >= MIN_DISTINCT_ENTRY_DAYS
 
+        // Reloj hacia atrás: un timestamp futuro no debe bloquear años ni disparar de inmediato.
+        if (lastAskedAt > state.nowMs) return false
         val cooldownElapsed =
             state.nowMs - lastAskedAt >= REVIEW_COOLDOWN_DAYS * MILLIS_PER_DAY
         if (!cooldownElapsed) return false

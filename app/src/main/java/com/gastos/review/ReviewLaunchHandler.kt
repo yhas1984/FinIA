@@ -47,7 +47,13 @@ class ReviewLaunchHandler(
             scope.launch {
                 try {
                     if (completed.isSuccessful) {
-                        runCatching { markAsked() }
+                        val persisted = runCatching { markAsked() }.isSuccess
+                        if (persisted) {
+                            coordinator.clearSuppression()
+                        } else {
+                            // El timestamp no se guardó: no relanzar en esta misma elegibilidad.
+                            coordinator.suppressUntilEligibilityClears()
+                        }
                     }
                 } finally {
                     coordinator.release()
