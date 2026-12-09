@@ -8,6 +8,7 @@ import { detectMime, inspectPdf, MAX_IMAGE_BYTES, MAX_PDF_BYTES } from "./docume
 import {
   callGemini,
   deleteGeminiFile,
+  resolveChatModel,
   resolveModel,
   uploadGeminiFile,
   type GeminiFile,
@@ -260,12 +261,15 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+const OCR_PRIMARY_TIMEOUT_MS = 30_000;
+const OCR_FALLBACK_TIMEOUT_MS = 25_000;
+
 async function succeedOcr(
   deps: Deps,
   input: {
     key: string;
     model: string;
-    escalated: boolean;
+    usedFallback: boolean;
     unidades: number;
     pages: number;
     value: Record<string, unknown>;
@@ -278,7 +282,8 @@ async function succeedOcr(
     ok: true,
     idempotency_key: input.key,
     modelo_usado: input.model,
-    escalado_a_flash: input.escalated,
+    uso_modelo_respaldo: input.usedFallback,
+    escalado_a_flash: input.usedFallback && !input.model.toLowerCase().includes("lite"),
     unidades_consumidas: input.unidades,
     paginas_detectadas: input.pages,
     resultado_json: input.value,
@@ -389,102 +394,93 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
 
     const primary = resolveModel(env.GEMINI_OCR_MODEL, "gemini-3.8-flash");
     const fallback = resolveModel(env.GEMINI_OCR_FALLBACK_MODEL, "gemini-3.5-flash-lite");
+    const thinkingLevel: "low" | "medium" =
+      form.metadata.perfil_ocr === "thorough" ? "medium" : "low";
     const base = {
       system: OCR_SYSTEM_PROMPT_ES,
       parts: prepared.parts,
       responseMimeType: "application/json",
       responseSchema: ocrResponseSchema(form.isPdf),
+      thinkingLevel,
+      mediaResolution: "MEDIA_RESOLUTION_HIGH" as const,
     };
 
-    const first = await callGemini(env, deps, { ...base, model: primary });
+    const failProvider = (status: number) =>
+      providerFailure(deps, {
+        key,
+        tokenHash: session.th,
+        period: context.period,
+        kind: "escaneos",
+        unidades: form.unidades,
+        quota,
+        status,
+      });
+
+    const runFallback = async (): Promise<Response> => {
+      const retry = await callGemini(env, deps, {
+        ...base,
+        model: fallback,
+        timeoutMs: OCR_FALLBACK_TIMEOUT_MS,
+      });
+      if (!retry.ok) {
+        return failProvider(retry.kind === "timeout" ? 504 : 502);
+      }
+      const valid = validateOcr(retry.text, form.isPdf);
+      if (!valid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
+      return succeedOcr(deps, {
+        key,
+        model: fallback,
+        usedFallback: fallback !== primary,
+        unidades: form.unidades,
+        pages: form.pages,
+        value: valid.value,
+        quota,
+      });
+    };
+
+    const first = await callGemini(env, deps, {
+      ...base,
+      model: primary,
+      timeoutMs: OCR_PRIMARY_TIMEOUT_MS,
+    });
     if (first.ok) {
       const valid = validateOcr(first.text, form.isPdf);
       if (valid.ok) {
         return succeedOcr(deps, {
           key,
           model: primary,
-          escalated: false,
+          usedFallback: false,
           unidades: form.unidades,
           pages: form.pages,
           value: valid.value,
           quota,
         });
       }
-      const escalated = await callGemini(env, deps, { ...base, model: fallback });
-      if (!escalated.ok) {
-        return providerFailure(deps, {
-          key,
-          tokenHash: session.th,
-          period: context.period,
-          kind: "escaneos",
-          unidades: form.unidades,
-          quota,
-          status: escalated.kind === "timeout" ? 504 : 502,
-        });
-      }
-      const secondValid = validateOcr(escalated.text, form.isPdf);
-      if (!secondValid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
-      return succeedOcr(deps, {
-        key,
-        model: fallback,
-        escalated: true,
-        unidades: form.unidades,
-        pages: form.pages,
-        value: secondValid.value,
-        quota,
-      });
+      return runFallback();
     }
 
     if (first.kind === "invalid") {
-      const escalated = await callGemini(env, deps, { ...base, model: fallback });
-      if (!escalated.ok) {
-        return providerFailure(deps, {
-          key,
-          tokenHash: session.th,
-          period: context.period,
-          kind: "escaneos",
-          unidades: form.unidades,
-          quota,
-          status: escalated.kind === "timeout" ? 504 : 502,
-        });
-      }
-      const secondValid = validateOcr(escalated.text, form.isPdf);
-      if (!secondValid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
-      return succeedOcr(deps, {
-        key,
-        model: fallback,
-        escalated: true,
-        unidades: form.unidades,
-        pages: form.pages,
-        value: secondValid.value,
-        quota,
-      });
+      return runFallback();
     }
 
-    const retryModel = first.status === 404 ? fallback : primary;
-    const retry = await callGemini(env, deps, { ...base, model: retryModel });
-    if (retry.ok) {
-      const valid = validateOcr(retry.text, form.isPdf);
-      if (!valid.ok) return unreadableOcr(deps, { key, period: context.period, quota });
-      return succeedOcr(deps, {
-        key,
-        model: retryModel,
-        escalated: retryModel === fallback,
-        unidades: form.unidades,
-        pages: form.pages,
-        value: valid.value,
-        quota,
-      });
+    if (
+      first.kind === "provider" &&
+      (first.category === "auth" ||
+        first.category === "bad_request" ||
+        first.category === "global_quota")
+    ) {
+      return failProvider(502);
     }
-    return providerFailure(deps, {
-      key,
-      tokenHash: session.th,
-      period: context.period,
-      kind: "escaneos",
-      unidades: form.unidades,
-      quota,
-      status: retry.kind === "timeout" ? 504 : 502,
-    });
+
+    if (
+      fallback === primary &&
+      first.kind === "provider" &&
+      (first.category === "model_unavailable" || first.category === "rate_limit")
+    ) {
+      return failProvider(502);
+    }
+
+    return runFallback();
   } catch (error) {
     if (error instanceof ApiError) throw error;
     return providerFailure(deps, {
@@ -615,7 +611,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
       "\nDevuelve SOLO un objeto JSON válido con el esquema de consulta financiera. " +
       "No añadas markdown ni explicaciones.";
   }
-  const model = resolveModel(env.GEMINI_CHAT_MODEL, "gemini-3.5-flash-lite");
+  const model = resolveChatModel(env.GEMINI_CHAT_MODEL);
 
   let result: GeminiResult;
   try {

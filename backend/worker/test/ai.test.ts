@@ -143,6 +143,7 @@ describe("managed AI proxy", () => {
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.ok).toBe(true);
     expect(body.modelo_usado).toBe("gemini-3.8-flash");
+    expect(body.uso_modelo_respaldo).toBe(false);
     expect(body.escalado_a_flash).toBe(false);
     expect(body.unidades_consumidas).toBe(1);
     expect(body.paginas_detectadas).toBe(1);
@@ -497,7 +498,8 @@ describe("managed AI proxy", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
-    expect(body.escalado_a_flash).toBe(true);
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(body.escalado_a_flash).toBe(false);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
       "gemini-3.8-flash",
       "gemini-3.5-flash-lite",
@@ -511,7 +513,10 @@ describe("managed AI proxy", () => {
     expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ERROR_PROVEEDOR_IA");
     expect(response.headers.get("x-finai-escaneos-restantes")).toBe("150");
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
-    expect(mock.geminiCalls).toHaveLength(2);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
   });
 
   it("refunds the scan after a provider timeout", async () => {
@@ -519,6 +524,10 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(504);
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
   });
 
   it("does not refund an unreadable document", async () => {
@@ -530,12 +539,201 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls).toHaveLength(2);
   });
 
-  it("uses 3.8 Flash as the configured OCR primary", async () => {
-    env = { ...env, GEMINI_OCR_MODEL: "gemini-3.8-flash" };
+  it("honors a custom configured GEMINI_OCR_MODEL", async () => {
+    env = { ...env, GEMINI_OCR_MODEL: "gemini-custom-ocr-primary" };
     deps = makeDeps(env, db, mock);
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
-    expect(mock.geminiCalls[0].model).toBe("gemini-3.8-flash");
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-custom-ocr-primary");
+    expect(body.uso_modelo_respaldo).toBe(false);
+    expect(mock.geminiCalls[0].model).toBe("gemini-custom-ocr-primary");
+  });
+
+  it("falls back to 3.5 Lite when 3.8 Flash returns 429 rate limit", async () => {
+    mock.geminiHandler = ({ index }) =>
+      index === 0
+        ? {
+            status: 429,
+            body: {
+              error: {
+                message: "Quota exceeded for model",
+                details: [
+                  {
+                    violations: [
+                      {
+                        quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                        quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier",
+                        quotaDimensions: { model: "gemini-3.8-flash" },
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          }
+        : { text: '{"tipo_documento":"ticket","total":15.4,"moneda":"EUR"}' };
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(body.escalado_a_flash).toBe(false);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
+  });
+
+  it("does not fall back and refunds when Gemini returns a global quota 429", async () => {
+    mock.geminiHandler = () => ({
+      status: 429,
+      body: {
+        error: {
+          message: "Project spend limit reached",
+          details: [
+            {
+              violations: [
+                {
+                  quotaMetric: "generativelanguage.googleapis.com/generate_requests_per_day",
+                  quotaId: "GenerateRequestsPerDayPerProject",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const response = await ocr(uuid());
+    expect(response.status).toBe(502);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ERROR_PROVEEDOR_IA");
+    expect(mock.geminiCalls).toHaveLength(1);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
+  });
+
+  it("does not fall back and refunds on 403 or API_KEY_INVALID errors", async () => {
+    mock.geminiHandler = () => ({
+      status: 403,
+      body: {
+        error: {
+          message: "API key expired",
+          details: [{ reason: "API_KEY_EXPIRED" }],
+        },
+      },
+    });
+    const forbidden = await ocr(uuid());
+    expect(forbidden.status).toBe(502);
+    expect(mock.geminiCalls).toHaveLength(1);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
+
+    mock.geminiCalls.length = 0;
+    mock.geminiHandler = () => ({
+      status: 400,
+      body: {
+        error: {
+          message: "API key not valid",
+          details: [{ reason: "API_KEY_INVALID" }],
+        },
+      },
+    });
+    const badKey = await ocr(uuid());
+    expect(badKey.status).toBe(502);
+    expect(mock.geminiCalls).toHaveLength(1);
+    expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
+  });
+
+  it("falls back to 3.5 Lite when 3.8 Flash returns 404", async () => {
+    mock.geminiHandler = ({ index }) =>
+      index === 0
+        ? { status: 404 }
+        : { text: '{"tipo_documento":"ticket","total":8.5,"moneda":"EUR"}' };
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+  });
+
+  it("falls back to 3.5 Lite when 3.8 Flash times out", async () => {
+    mock.geminiHandler = ({ index }) =>
+      index === 0
+        ? { throwAbort: true }
+        : { text: '{"tipo_documento":"ticket","total":19.0,"moneda":"EUR"}' };
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+  });
+
+  it("falls back to 3.5 Lite when 3.8 Flash returns 503", async () => {
+    mock.geminiHandler = ({ index }) =>
+      index === 0
+        ? { status: 503 }
+        : { text: '{"tipo_documento":"ticket","total":21.25,"moneda":"EUR"}' };
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.uso_modelo_respaldo).toBe(true);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+  });
+
+  it("sends thinkingConfig and high mediaResolution in OCR generationConfig", async () => {
+    const fast = await ocr(uuid(), JPEG_BYTES, "image/jpeg", { pais_fiscal: "ES" });
+    expect(fast.status).toBe(200);
+    const fastConfig = (
+      mock.geminiCalls[0].body as {
+        generationConfig: {
+          thinkingConfig?: { thinkingLevel?: string };
+          mediaResolution?: string;
+        };
+      }
+    ).generationConfig;
+    expect(fastConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(fastConfig.mediaResolution).toBe("MEDIA_RESOLUTION_HIGH");
+
+    mock.geminiCalls.length = 0;
+    const thorough = await ocr(uuid(), JPEG_BYTES, "image/jpeg", {
+      pais_fiscal: "ES",
+      perfil_ocr: "thorough",
+    });
+    expect(thorough.status).toBe(200);
+    const thoroughConfig = (
+      mock.geminiCalls[0].body as {
+        generationConfig: {
+          thinkingConfig?: { thinkingLevel?: string };
+          mediaResolution?: string;
+        };
+      }
+    ).generationConfig;
+    expect(thoroughConfig.thinkingConfig).toEqual({ thinkingLevel: "medium" });
+    expect(thoroughConfig.mediaResolution).toBe("MEDIA_RESOLUTION_HIGH");
+  });
+
+  it("keeps chat on 3.5 Lite even if GEMINI_CHAT_MODEL is overridden to 3.8 Flash", async () => {
+    env = { ...env, GEMINI_CHAT_MODEL: "gemini-3.8-flash" };
+    deps = makeDeps(env, db, mock);
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: [{ rol: "user", texto: "hola" }],
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(mock.geminiCalls[0].model).toBe("gemini-3.5-flash-lite");
   });
 
   it("uploads large documents to the Gemini Files API", async () => {
