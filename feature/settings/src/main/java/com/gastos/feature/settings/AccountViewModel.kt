@@ -201,6 +201,8 @@ class AccountViewModel @Inject constructor(
     private suspend fun completeAuth(result: AccountAuthResult) {
         when (result) {
             is AccountAuthResult.Success -> {
+                // Un inicio de sesión nuevo rearma Billing si la cuenta anterior se borró.
+                billingManager.onAccountSignedIn()
                 // El perfil se sincroniza en segundo plano (AccountCoordinator); no bloquear
                 // la compra ni afirmar que se guardó si el PUT aún no ha terminado.
                 _uiState.update {

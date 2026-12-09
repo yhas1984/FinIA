@@ -158,36 +158,44 @@ class AccountSubscriptionManager @Inject constructor(
         )
         return when (val result = api.subscriptionStatus(token, refresh = false)) {
             is ApiResult.Success -> {
-                val value = result.value
-                store.updateQuota(value.quota.copy(aviso80 = value.aviso80))
-                if (value.estado in ACTIVE_STATES) {
-                    store.setSubscription(value.subscription ?: store.state.value.subscription)
-                    store.setNeedsRelink(false)
-                    store.setManagedEnabled(true)
-                } else {
-                    // No conservar una suscripción antigua ACTIVA: Premium mostraría
-                    // «activa y vinculada» con un warning de que no lo está.
-                    store.setSubscription(null)
-                    store.setNeedsRelink(true)
-                    store.setManagedEnabled(false)
-                    store.setWarning("Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave.")
-                }
+                applyStatus(result.value)
                 result
             }
             is ApiResult.Failure -> {
                 if (result.code == "TOKEN_INVALIDO") {
                     val refreshed = refreshMutex.withLock { refreshLocked() }?.sessionToken
                     if (refreshed != null && refreshed != token) {
-                        val retried = api.subscriptionStatus(refreshed, refresh = false)
-                        if (retried is ApiResult.Success) {
-                            store.setSubscription(retried.value.subscription ?: store.state.value.subscription)
-                            store.updateQuota(retried.value.quota.copy(aviso80 = retried.value.aviso80))
+                        when (val retried = api.subscriptionStatus(refreshed, refresh = false)) {
+                            is ApiResult.Success -> applyStatus(retried.value)
+                            is ApiResult.Failure -> markSubscriptionInactive()
                         }
+                    } else {
+                        markSubscriptionInactive()
                     }
                 }
                 result
             }
         }
+    }
+
+    private suspend fun applyStatus(value: SubscriptionStatus) {
+        store.updateQuota(value.quota.copy(aviso80 = value.aviso80))
+        if (value.estado in ACTIVE_STATES) {
+            store.setSubscription(value.subscription ?: store.state.value.subscription)
+            store.setNeedsRelink(false)
+            store.setManagedEnabled(true)
+        } else {
+            markSubscriptionInactive()
+        }
+    }
+
+    private suspend fun markSubscriptionInactive() {
+        // No conservar una suscripción antigua ACTIVA: Premium mostraría
+        // «activa y vinculada» con un warning de que no lo está.
+        store.setSubscription(null)
+        store.setNeedsRelink(true)
+        store.setManagedEnabled(false)
+        store.setWarning("Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave.")
     }
 
     override suspend fun signOutLocal() {

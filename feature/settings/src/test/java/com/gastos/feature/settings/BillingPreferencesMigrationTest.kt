@@ -72,6 +72,25 @@ class BillingPreferencesMigrationTest {
     }
 
     @Test
+    fun `the deletion seal survives migration and a later keystore failure`() {
+        val legacy = InMemoryBillingPreferences(mapOf(ACCOUNT_DELETED_PREF to true))
+        val encrypted = InMemoryBillingPreferences()
+
+        assertTrue(migrateLegacyBillingPreferences(legacy, encrypted))
+        assertTrue("el cifrado recibe el sello", encrypted.getBoolean(ACCOUNT_DELETED_PREF, false))
+        assertTrue("el heredado conserva el sello tras el clear", legacy.getBoolean(ACCOUNT_DELETED_PREF, false))
+
+        // El Keystore cae después: el fallback se siembra del heredado y sigue sellado.
+        val fallback = openBillingPreferences(
+            openEncrypted = { throw IllegalStateException("Keystore invalidado") },
+            legacy = legacy,
+            fallback = ::InMemoryBillingPreferences
+        )
+
+        assertTrue(fallback.getBoolean(ACCOUNT_DELETED_PREF, false))
+    }
+
+    @Test
     fun `open uses encrypted storage and clears plaintext when the keystore works`() {
         val legacy = legacyState()
         val encrypted = InMemoryBillingPreferences()

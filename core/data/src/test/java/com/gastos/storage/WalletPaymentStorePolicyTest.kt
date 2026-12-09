@@ -1,5 +1,6 @@
 package com.gastos.storage
 
+import androidx.work.Operation
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,5 +24,12 @@ class WalletPaymentStorePolicyTest {
         assertTrue(WalletPaymentStore.shouldStartWalletSession(enabled = true, wasEnabled = false, hasSession = true))
         assertTrue(WalletPaymentStore.shouldStartWalletSession(enabled = true, wasEnabled = true, hasSession = false))
         assertFalse(WalletPaymentStore.shouldStartWalletSession(enabled = true, wasEnabled = true, hasSession = true))
+    }
+
+    @Test
+    fun `work cancellation only reports success for operation success`() {
+        assertTrue(WalletPaymentStore.isWorkCancellationSuccessful(Operation.SUCCESS))
+        assertFalse(WalletPaymentStore.isWorkCancellationSuccessful(Operation.State.FAILURE(RuntimeException("cancel failed"))))
+        assertFalse(WalletPaymentStore.isWorkCancellationSuccessful(Operation.IN_PROGRESS))
     }
 }

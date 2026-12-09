@@ -2,6 +2,7 @@ package com.gastos.storage
 
 import android.content.Context
 import androidx.room.withTransaction
+import androidx.work.Operation
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,8 +29,9 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
     suspend fun clearForAccountDeletion(): Boolean = withContext(Dispatchers.IO) {
         val prefsCleared = settings.edit().clear().commit()
         val workCancelled = runCatching {
-            WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG).result.get()
-            true
+            isWorkCancellationSuccessful(
+                WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG).result.get()
+            )
         }.getOrDefault(false)
         runCatching { WorkManager.getInstance(context).pruneWork().result.get() }
         prefsCleared && workCancelled
@@ -182,5 +184,8 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
 
         internal fun mayCapture(session: String, storedSession: String): Boolean =
             session.isNotBlank() && session == storedSession
+
+        internal fun isWorkCancellationSuccessful(state: Operation.State): Boolean =
+            state is Operation.State.SUCCESS
     }
 }

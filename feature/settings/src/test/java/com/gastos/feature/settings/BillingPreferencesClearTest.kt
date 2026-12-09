@@ -30,4 +30,17 @@ class BillingPreferencesClearTest {
         assertFalse(clearBillingState(encrypted, legacy))
         assertTrue(encrypted.snapshot().isEmpty())
     }
+
+    @Test
+    fun `a throwing store does not skip clearing the other one`() {
+        val encrypted = object : BillingPreferences by InMemoryBillingPreferences(
+            mapOf("ack_token" to "ack")
+        ) {
+            override fun clear(): Boolean = throw IllegalStateException("keystore")
+        }
+        val legacy = InMemoryBillingPreferences(mapOf("play_premium" to true))
+
+        assertFalse(clearBillingState(encrypted, legacy))
+        assertTrue(legacy.snapshot().isEmpty())
+    }
 }

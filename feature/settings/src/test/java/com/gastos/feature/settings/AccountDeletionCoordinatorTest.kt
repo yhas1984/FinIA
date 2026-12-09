@@ -242,7 +242,37 @@ class AccountDeletionCoordinatorTest {
 
         coordinator.delete(deleteLocalData = true)
         assertEquals(2, local.walletCleared)
-        assertEquals(1, local.billingCleared)
+        // Sello temprano antes del wipe y sello final después.
+        assertEquals(2, local.billingCleared)
+    }
+
+    @Test
+    fun `the final billing seal runs after the local wipe even if the wipe fails`() = runBlocking {
+        val order = mutableListOf<String>()
+        val coordinator = AccountDeletionCoordinator(
+            FakeAuth(),
+            FakeApi(ApiResult.Success(Unit)),
+            FakeSubscriptions(),
+            object : LocalDataCleaner {
+                override suspend fun clearLocalData() {
+                    order += "local"
+                    throw IllegalStateException("Room bloqueada")
+                }
+            },
+            FakeGoogleSignOut(),
+            object : AccountLocalStateCleaner {
+                override suspend fun clearWalletCapture(): Boolean = true
+                override suspend fun clearBillingState(): Boolean {
+                    order += "billing"
+                    return true
+                }
+            }
+        )
+
+        val result = coordinator.delete(deleteLocalData = true)
+
+        assertEquals(DeleteAccountResult.Deleted(localCleanupFailed = true), result)
+        assertEquals(listOf("billing", "local", "billing"), order)
     }
 
     @Test
