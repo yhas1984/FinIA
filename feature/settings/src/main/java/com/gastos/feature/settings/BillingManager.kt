@@ -77,6 +77,13 @@ class BillingManager internal constructor(
         private const val KEY_LAST_VERIFIED_AT = "last_verified_at"
         private const val KEY_LAST_SYNC_AT = "last_sync_at"
         private const val KEY_HAS_PENDING_PURCHASE = "has_pending_purchase"
+        /** Pendiente de la suscripción IA, separada del pago único para que uno no borre el otro. */
+        private const val KEY_AI_HAS_PENDING_PURCHASE = "ai_has_pending_purchase"
+        /**
+         * Marca de la concesión optimista de Pro cuando Play ya cobró pero el servidor
+         * aún no ha verificado. Caduca sola: nunca sustituye a `last_verified_at`.
+         */
+        private const val KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL = "unverified_play_premium_until"
         /**
          * Marca local sin datos personales que impide reconectar con Play y volver a
          * guardar tokens después de borrar la cuenta, aunque el proceso se reinicie.
@@ -96,6 +103,19 @@ class BillingManager internal constructor(
         private const val QUERY_PURCHASES_TIMEOUT_MS = 10_000L
         /** Una caché fría de Play puede devolver vacío una vez; la segunda consulta confirma. */
         private const val EMPTY_PURCHASE_RETRY_MS = 3_000L
+        /**
+         * Gracia del Pro optimista tras un cobro confirmado por Play mientras el servidor
+         * no responde. Es corta y nunca renueva `last_verified_at`.
+         */
+        private const val OPTIMISTIC_PLAY_GRACE_MS = 24L * 60L * 60L * 1000L
+        /** Si el servidor no verifica, se reintenta sin retirar el acceso dentro de la gracia. */
+        private const val VERIFICATION_RETRY_MS = 30_000L
+        private const val MAX_VERIFICATION_RETRIES = 3
+        /**
+         * Un checkout abierto no debe sufrir la reconexión de la consulta vacía.
+         * Pasado este margen se considera abandonado y la reconexión vuelve a permitirse.
+         */
+        private const val PURCHASE_FLOW_TIMEOUT_MS = 5L * 60L * 1000L
         internal const val AI_CACHE_TTL_MS = AiSessionAccess.CACHE_TTL_MS
         const val PREMIUM_SKU = BillingCatalog.PREMIUM_PRODUCT_ID
         const val AI_SUBSCRIPTION_SKU = BillingCatalog.AI_SUBSCRIPTION_PRODUCT_ID
@@ -267,9 +287,15 @@ class BillingManager internal constructor(
     val purchaseError: StateFlow<String?> = _purchaseError.asStateFlow()
     private val _hasPendingPurchase = MutableStateFlow(prefs.getBoolean(KEY_HAS_PENDING_PURCHASE, false))
     val hasPendingPurchase: StateFlow<Boolean> = _hasPendingPurchase.asStateFlow()
+    /** Pendiente de la suscripción IA: ni el pago único ni su revocación lo tocan. */
+    private val _hasAiPendingPurchase = MutableStateFlow(prefs.getBoolean(KEY_AI_HAS_PENDING_PURCHASE, false))
+    val hasAiPendingPurchase: StateFlow<Boolean> = _hasAiPendingPurchase.asStateFlow()
     private val _billingNotice = MutableStateFlow<String?>(null)
     val billingNotice: StateFlow<String?> = _billingNotice.asStateFlow()
     private var billingClient: BillingClient? = null
+    /** Checkout abierto: la reconexión de la consulta vacía debe esperar a que Play responda. */
+    private var purchaseFlowActive = false
+    private var purchaseFlowStartedAt = 0L
     private var entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var verificationGeneration = 0L
     private var verificationToken: String? = null
@@ -297,6 +323,7 @@ class BillingManager internal constructor(
             _isPremium.value = false
             _isAiSubscriptionActive.value = false
             _hasPendingPurchase.value = false
+            _hasAiPendingPurchase.value = false
             setAiSubscriptionPurchase(null)
             setPremiumPurchaseToken(null)
         }
@@ -459,6 +486,13 @@ class BillingManager internal constructor(
             }
 
     fun launchSubscriptionFlow(activity: Activity, basePlanId: String) {
+        // Una suscripción IA pendiente no debe abrir un segundo checkout: Play podría
+        // tratarlo como cambio de plan o duplicar la compra diferida.
+        if (_hasAiPendingPurchase.value || _hasPendingPurchase.value) {
+            _billingNotice.value =
+                "Hay una compra pendiente en Google Play. Espera a que se confirme antes de intentar otra vez."
+            return
+        }
         // Si Play ya tiene la suscripción, se restaura en vez de abrir otro checkout.
         if (_isAiSubscriptionActive.value || _aiSubscriptionPurchase.value != null) {
             restoreAiSubscription()
@@ -491,7 +525,10 @@ class BillingManager internal constructor(
             .build()
         val result = client.launchBillingFlow(activity, flowParams)
         when (result.responseCode) {
-            BillingClient.BillingResponseCode.OK -> _purchaseError.value = null
+            BillingClient.BillingResponseCode.OK -> {
+                _purchaseError.value = null
+                markPurchaseFlowStarted()
+            }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> restoreAiSubscription()
             else -> _purchaseError.value =
                 "No se pudo iniciar la suscripción (código ${result.responseCode})."
@@ -541,11 +578,29 @@ class BillingManager internal constructor(
             .build()
         val result = client.launchBillingFlow(activity, flowParams)
         when (result.responseCode) {
-            BillingClient.BillingResponseCode.OK -> _purchaseError.value = null
+            BillingClient.BillingResponseCode.OK -> {
+                _purchaseError.value = null
+                markPurchaseFlowStarted()
+            }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> restoreLifetimePurchase()
             else -> _purchaseError.value = "No se pudo iniciar la compra (código ${result.responseCode})."
         }
     }
+
+    private fun markPurchaseFlowStarted() {
+        purchaseFlowActive = true
+        purchaseFlowStartedAt = System.currentTimeMillis()
+    }
+
+    private fun clearPurchaseFlow() {
+        purchaseFlowActive = false
+        purchaseFlowStartedAt = 0L
+    }
+
+    /** Un checkout de Play sigue abierto y no conviene cortar su conexión. */
+    private fun purchaseFlowInProgress(): Boolean =
+        purchaseFlowActive &&
+            System.currentTimeMillis() - purchaseFlowStartedAt in 0..PURCHASE_FLOW_TIMEOUT_MS
 
     /**
      * Play ya tiene el pago único. Se consulta la compra y se restaura sin enseñar
@@ -565,6 +620,8 @@ class BillingManager internal constructor(
     }
 
     override fun onPurchasesUpdated(billingResult: BillingResult, purchases: MutableList<Purchase>?) {
+        // Play ya respondió al checkout (compra, cancelación o error): la ventana termina.
+        clearPurchaseFlow()
         if (accountDeleted) {
             // Solo una compra confirmada por Play puede levantar el sello; abrir el
             // flujo de compra no es prueba de nada.
@@ -607,8 +664,19 @@ class BillingManager internal constructor(
             if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 SafeLog.w(TAG, "No se pudieron consultar compras: ${result.responseCode}")
-                _purchaseError.value = null
                 updateLastSyncAt()
+                // Sin respuesta no se puede afirmar que no hay compra, pero la UI no debe
+                // quedarse girando en «Comprobando»: estado guardado o error con reintento.
+                if (!_isPurchaseStateKnown.value) {
+                    if (_hasStoredLifetimePro.value) {
+                        // Hay una compra guardada que impide ofrecer «Comprar»: la UI puede
+                        // mostrar el estado guardado y dejar de girar sin afirmar ausencia.
+                        _isPurchaseStateKnown.value = true
+                    } else {
+                        _purchaseError.value =
+                            "No se pudo comprobar tu compra en Google Play. Revisa tu conexión e inténtalo de nuevo."
+                    }
+                }
                 refreshBillingNotice(hasFailure = true)
                 querySubscriptionPurchases()
                 return@queryPurchasesAsync
@@ -626,6 +694,8 @@ class BillingManager internal constructor(
                 }
                 pending != null -> {
                     premiumEmptyQueryStreak = 0
+                    // El pendiente ya está confirmado: no hace falta reconectar por la ventana vacía.
+                    premiumConfirmationPending = false
                     _isPurchaseStateKnown.value = true
                     setPendingPurchase(true)
                 }
@@ -656,6 +726,8 @@ class BillingManager internal constructor(
             delay(EMPTY_PURCHASE_RETRY_MS)
             premiumConfirmationPending = false
             if (!isCallbackAllowed(generation)) return@launch
+            // Un checkout abierto no debe perder su conexión: Play responderá por su callback.
+            if (purchaseFlowInProgress()) return@launch
             // Reconectar fuerza una consulta nueva; dos vacíos de la misma caché no confirman nada.
             val client = billingClient
             if (client == null) {
@@ -741,11 +813,12 @@ class BillingManager internal constructor(
             purchased != null -> handleAiSubscription(purchased)
             pending != null -> {
                 // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
-                setPendingPurchase(true)
+                setAiPendingPurchase(true)
                 setAiSubscriptionPurchase(null)
                 setAiSubscriptionActive(false)
             }
             else -> {
+                setAiPendingPurchase(false)
                 setAiSubscriptionPurchase(null)
                 setAiSubscriptionActive(false)
                 clearAiAckRetryState()
@@ -756,9 +829,9 @@ class BillingManager internal constructor(
     private fun handleAiSubscription(purchase: Purchase) {
         if (accountDeleted) return
         when (purchase.purchaseState) {
-            Purchase.PurchaseState.PENDING -> setPendingPurchase(true)
+            Purchase.PurchaseState.PENDING -> setAiPendingPurchase(true)
             Purchase.PurchaseState.PURCHASED -> {
-                setPendingPurchase(false)
+                setAiPendingPurchase(false)
                 val basePlanId = prefs.getString(KEY_AI_BASE_PLAN, null)
                     ?.takeIf(BillingCatalog::isValidBasePlan)
                 setAiSubscriptionActive(true)
@@ -826,36 +899,24 @@ class BillingManager internal constructor(
                 // Play ya confirmó la compra: aunque el servidor tarde, no se vuelve a ofrecer comprar.
                 _hasStoredLifetimePro.value = true
                 setPremiumPurchaseToken(purchase.purchaseToken)
+                // Play confirmó el cobro: Pro optimista acotado mientras el servidor verifica.
+                // Si el servidor está caído, el usuario que ya pagó no se queda sin acceso ni Sheets.
+                val hadAccess = playEntitled
+                setPlayEntitled(true, verified = false, optimisticGrace = !hadAccess)
+                if (!hadAccess) {
+                    _purchaseError.value = null
+                    _billingNotice.value = "Pago recibido. Verificando la compra con FinAI…"
+                }
                 val generation = ++verificationGeneration
                 verificationToken = purchase.purchaseToken
                 if (entitlementClient.isEnabled) {
-                    expireCachedAccess()
-                    entitlementScope.launch {
-                        val result = entitlementClient.verifyPurchase(PREMIUM_SKU, purchase.purchaseToken)
-                        if (!isCurrentVerification(generation, purchase.purchaseToken)) return@launch
-                        when (result) {
-                            is EntitlementVerification.Valid -> {
-                                prefs.putAll(
-                                    mapOf(
-                                        KEY_SIGNED_GRANT to result.token,
-                                        KEY_GRANT_SUBJECT to result.purchaseHash
-                                    )
-                                )
-                                setPlayEntitled(true, verified = true)
-                            }
-                            EntitlementVerification.Revoked -> revokePremium()
-                            EntitlementVerification.Unavailable, EntitlementVerification.Invalid -> {
-                                expireCachedAccess()
-                                _purchaseError.value = context.getString(R.string.premium_verification_unavailable)
-                                refreshBillingNotice(hasFailure = true)
-                            }
-                        }
-                    }
+                    verifyLifetimePurchase(purchase.purchaseToken, generation, attempt = 0)
                 } else if (entitlementClient.isRequired) {
                     setPlayEntitled(false, verified = false)
                     _purchaseError.value = "Premium no está disponible hasta configurar el servidor de verificación."
                 } else {
                     setPlayEntitled(true, verified = true)
+                    _billingNotice.value = null
                 }
                 if (purchase.isAcknowledged) {
                     clearAckRetryState()
@@ -863,6 +924,52 @@ class BillingManager internal constructor(
                 } else {
                     scheduleAckRetry(purchase.purchaseToken, attempt = 0, nextAt = System.currentTimeMillis())
                     retryPendingAcknowledgeIfDue(force = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Verificación de servidor de la compra de por vida. Solo un `Revoked` retira el Pro
+     * optimista; un fallo transitorio conserva el acceso acotado y reintenta sin renovar
+     * la fecha verificada.
+     */
+    private fun verifyLifetimePurchase(token: String, generation: Long, attempt: Int) {
+        entitlementScope.launch {
+            val result = entitlementClient.verifyPurchase(PREMIUM_SKU, token)
+            if (!isCurrentVerification(generation, token)) return@launch
+            when (result) {
+                is EntitlementVerification.Valid -> {
+                    prefs.putAll(
+                        mapOf(
+                            KEY_SIGNED_GRANT to result.token,
+                            KEY_GRANT_SUBJECT to result.purchaseHash
+                        )
+                    )
+                    setPlayEntitled(true, verified = true)
+                    _billingNotice.value = null
+                    refreshBillingNotice(hasFailure = false)
+                }
+                EntitlementVerification.Revoked -> {
+                    _billingNotice.value = null
+                    revokePremium()
+                }
+                EntitlementVerification.Unavailable,
+                EntitlementVerification.Invalid -> {
+                    if (attempt < MAX_VERIFICATION_RETRIES) {
+                        // Solo se anuncia el cobro pendiente de verificar si no había una
+                        // verificación previa: un refresco fallido no debe parecer una compra nueva.
+                        if (prefs.getLong(KEY_LAST_VERIFIED_AT, 0L) <= 0L) {
+                            _billingNotice.value =
+                                "Pago recibido. No se pudo verificar aún con FinAI; se reintentará automáticamente."
+                        }
+                        delay(VERIFICATION_RETRY_MS * (attempt + 1))
+                        if (!isCurrentVerification(generation, token)) return@launch
+                        verifyLifetimePurchase(token, generation, attempt + 1)
+                    } else {
+                        // La gracia optimista sigue vigente hasta su caducidad; la UI lo explica.
+                        refreshBillingNotice(hasFailure = true)
+                    }
                 }
             }
         }
@@ -992,9 +1099,17 @@ class BillingManager internal constructor(
     private fun revokePremium() {
         if (accountDeleted) return
         setPremiumPurchaseToken(null)
-        prefs.removeAll(setOf(KEY_SIGNED_GRANT, KEY_GRANT_SUBJECT, KEY_LAST_VERIFIED_AT))
+        prefs.removeAll(
+            setOf(
+                KEY_SIGNED_GRANT,
+                KEY_GRANT_SUBJECT,
+                KEY_LAST_VERIFIED_AT,
+                KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL
+            )
+        )
         invalidateVerification()
         clearAckRetryState()
+        // Solo el pendiente del pago único: el de la suscripción IA se gestiona aparte.
         setPendingPurchase(false)
         premiumEmptyQueryStreak = 0
         premiumConfirmationPending = false
@@ -1016,6 +1131,11 @@ class BillingManager internal constructor(
         !accountDeleted && verificationGeneration == generation
 
     private fun cachedAccessValid(): Boolean {
+        val nowMs = System.currentTimeMillis()
+        // Pro optimista: Play confirmó el cobro y el servidor aún no ha verificado.
+        // La marca caduca sola y no sustituye a `last_verified_at`.
+        val optimisticUntil = prefs.getLong(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL, 0L)
+        if (optimisticUntil > nowMs && optimisticUntil - nowMs <= OPTIMISTIC_PLAY_GRACE_MS) return true
         val verifiedAt = prefs.getLong(KEY_LAST_VERIFIED_AT, 0L)
         val token = prefs.getString(KEY_SIGNED_GRANT, null)
         val expiresAt = if (token != null) {
@@ -1036,7 +1156,7 @@ class BillingManager internal constructor(
         }
     }
 
-    private fun setPlayEntitled(value: Boolean, verified: Boolean) {
+    private fun setPlayEntitled(value: Boolean, verified: Boolean, optimisticGrace: Boolean = false) {
         if (accountDeleted) return
         playEntitled = value
         if (value) {
@@ -1049,8 +1169,13 @@ class BillingManager internal constructor(
         )
         if (verified && value) {
             values[KEY_LAST_VERIFIED_AT] = System.currentTimeMillis()
+        } else if (value && optimisticGrace) {
+            values[KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL] =
+                System.currentTimeMillis() + OPTIMISTIC_PLAY_GRACE_MS
         }
         prefs.putAll(values)
+        // La gracia optimista termina al verificar, al revocar o al caducar.
+        if (!value || verified) prefs.removeAll(setOf(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL))
         refreshPremiumState()
     }
 
@@ -1058,6 +1183,14 @@ class BillingManager internal constructor(
         if (accountDeleted) return
         prefs.putAll(mapOf(KEY_HAS_PENDING_PURCHASE to value))
         _hasPendingPurchase.value = value
+        refreshBillingNotice(hasFailure = false)
+    }
+
+    private fun setAiPendingPurchase(value: Boolean) {
+        if (accountDeleted) return
+        if (_hasAiPendingPurchase.value == value) return
+        prefs.putAll(mapOf(KEY_AI_HAS_PENDING_PURCHASE to value))
+        _hasAiPendingPurchase.value = value
         refreshBillingNotice(hasFailure = false)
     }
 
@@ -1138,7 +1271,8 @@ class BillingManager internal constructor(
     private fun refreshBillingNotice(hasFailure: Boolean) {
         if (accountDeleted) return
         _billingNotice.value = when {
-            _hasPendingPurchase.value -> "Compra pendiente en Google Play. FinAI activará Premium cuando Google la confirme."
+            _hasPendingPurchase.value || _hasAiPendingPurchase.value ->
+                "Compra pendiente en Google Play. FinAI activará Premium cuando Google la confirme."
             prefs.contains(KEY_ACK_TOKEN) -> "La compra está activa, pero Google Play aún no la ha confirmado. FinAI lo reintentará automáticamente."
             else -> buildVerificationNotice(playEntitled = playEntitled, lastVerifiedAt = lastVerifiedAt(), hasFailure = hasFailure)
         }
@@ -1235,6 +1369,7 @@ class BillingManager internal constructor(
         setAiSubscriptionPurchase(null)
         setPremiumPurchaseToken(null)
         _hasPendingPurchase.value = false
+        _hasAiPendingPurchase.value = false
         _billingNotice.value = null
         return cleared && secureFileDeleted && connectionEnded && legacyMarked && prefsMarked
     }

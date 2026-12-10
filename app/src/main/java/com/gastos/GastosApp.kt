@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import com.gastos.feature.backup.BackupArchiveService
 import com.gastos.feature.backup.CloudBackupScheduler
 import com.gastos.feature.backup.RemoteSyncQueue
+import com.gastos.feature.backup.launchPremiumRemoteSyncTrigger
 import com.gastos.repository.CountryFiscalConfigRepository
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -74,13 +75,9 @@ class AppStartup @Inject constructor() {
         applicationScope.launch { syncRelay.observe() }
         applicationScope.launch { limitNotifier.observe() }
         // Si Pro se restaura con la app abierta, el outbox de Sheets no espera al backoff de WorkManager.
-        applicationScope.launch {
-            var wasPremium = premiumStatus.isPremium.value
-            premiumStatus.isPremium.collect { premium ->
-                // REPLACE inmediato: no espera a que termine el reintento diferido anterior.
-                if (premium && !wasPremium) remoteSyncQueue.scheduleAfter(0L)
-                wasPremium = premium
-            }
+        applicationScope.launchPremiumRemoteSyncTrigger(premiumStatus.isPremium) { delayMillis ->
+            // REPLACE inmediato: no espera a que termine el reintento diferido anterior.
+            remoteSyncQueue.scheduleAfter(delayMillis)
         }
         cloudBackupScheduler.reconcile()
         remoteSyncQueue.schedule()

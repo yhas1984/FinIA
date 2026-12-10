@@ -47,6 +47,7 @@ class SettingsFiscalSetupViewModelTest {
                 every { isPriceLoading } returns MutableStateFlow(false)
                 every { purchaseError } returns MutableStateFlow(null)
                 every { hasPendingPurchase } returns MutableStateFlow(false)
+                every { hasAiPendingPurchase } returns MutableStateFlow(false)
                 every { billingNotice } returns MutableStateFlow(null)
                 every { aiPlanOffers } returns MutableStateFlow(emptyList())
                 every { isAiSubscriptionActive } returns MutableStateFlow(false)

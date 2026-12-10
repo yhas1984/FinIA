@@ -205,6 +205,7 @@ fun PremiumScreen(
                     isLinked = isAiSessionLinked,
                     isSessionStale = isAiSessionStale,
                     isDeviceUnlinked = accountState.session.deviceUnlinked,
+                    hasPendingPurchase = uiState.hasAiPendingPurchase,
                     warning = accountState.session.warning
                         .takeIf { accountState.linkError == null },
                     isPriceLoading = pricesLoading,
@@ -594,7 +595,9 @@ fun PremiumScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                    } else if (!uiState.isPurchaseStateKnown || uiState.isBillingConnecting) {
+                    } else if ((!uiState.isPurchaseStateKnown || uiState.isBillingConnecting) &&
+                        uiState.purchaseError == null
+                    ) {
                         Text(
                             text = if (uiState.isBillingConnecting) {
                                 "Conectando con Google Play…"
@@ -605,7 +608,7 @@ fun PremiumScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
-                    } else if (uiState.hasStoredLifetimePro) {
+                    } else if (uiState.hasStoredLifetimePro && !uiState.hasLifetimePro) {
                         Text(
                             text = "Tu compra de Pro está guardada en este móvil, pero Google Play no la ha confirmado. Pulsa «Restaurar compra».",
                             style = MaterialTheme.typography.bodySmall,
@@ -613,23 +616,25 @@ fun PremiumScreen(
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }
-                    TextButton(
-                        onClick = {
-                            if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
-                                previewState = ProPurchaseState.RESTORE_NOT_FOUND
-                            } else if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.RESTORE) != null) {
-                                showAccountFor = ProFlowAction.RESTORE
-                            } else {
-                                viewModel.refreshBilling()
-                            }
-                        },
-                        enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Text("Restaurar compra")
+                    if (!uiState.hasLifetimePro) {
+                        TextButton(
+                            onClick = {
+                                if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
+                                    previewState = ProPurchaseState.RESTORE_NOT_FOUND
+                                } else if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.RESTORE) != null) {
+                                    showAccountFor = ProFlowAction.RESTORE
+                                } else {
+                                    viewModel.refreshBilling()
+                                }
+                            },
+                            enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Text("Restaurar compra")
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
@@ -876,10 +881,12 @@ internal fun aiIncludedPurchaseState(
     isPlayActive: Boolean,
     isLinked: Boolean,
     isSessionStale: Boolean = false,
-    isDeviceUnlinked: Boolean = false
+    isDeviceUnlinked: Boolean = false,
+    hasPendingPurchase: Boolean = false
 ): AiIncludedPurchaseState {
     val playUnlinked = isPlayActive && !isLinked
-    val canBuy = !isLinked && !isPlayActive && !isSessionStale && !isDeviceUnlinked
+    val canBuy = !isLinked && !isPlayActive && !isSessionStale && !isDeviceUnlinked &&
+        !hasPendingPurchase
     return AiIncludedPurchaseState(
         // Un móvil expulsado no debe comprar otra vez ni reintentar /status: la tarjeta
         // muestra «Recuperar este móvil» y llama a /session tras la confirmación.
@@ -970,6 +977,7 @@ internal fun AiIncludedSection(
     isLinked: Boolean = false,
     isSessionStale: Boolean = false,
     isDeviceUnlinked: Boolean = false,
+    hasPendingPurchase: Boolean = false,
     warning: String? = null,
     isPriceLoading: Boolean = false,
     highlightFocus: Boolean = false,
@@ -985,7 +993,8 @@ internal fun AiIncludedSection(
         isPlayActive = isPlayActive,
         isLinked = isLinked,
         isSessionStale = isSessionStale,
-        isDeviceUnlinked = isDeviceUnlinked
+        isDeviceUnlinked = isDeviceUnlinked,
+        hasPendingPurchase = hasPendingPurchase
     )
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1112,6 +1121,14 @@ internal fun AiIncludedSection(
                 warning?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+            }
+            if (hasPendingPurchase && purchaseState.showPurchaseButtons) {
+                Text(
+                    text = "Compra pendiente en Google Play. Los planes se activarán cuando Google la confirme; " +
+                        "no se abrirá otro pago mientras tanto.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (purchaseState.showPurchaseButtons) {
                 PriceLoadNotice(

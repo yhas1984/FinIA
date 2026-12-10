@@ -91,6 +91,21 @@ class PremiumScreenStateTest {
     }
 
     @Test
+    fun `a pending AI purchase keeps the plans visible but disabled`() {
+        val state = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = false,
+            isLinked = false,
+            hasPendingPurchase = true
+        )
+
+        assertTrue(state.showPurchaseButtons)
+        assertFalse(state.monthlyEnabled)
+        assertFalse(state.annualEnabled)
+    }
+
+    @Test
     fun `missing prices keep the plan disabled while play loads`() {
         val state = aiIncludedPurchaseState(
             monthlyPrice = null,

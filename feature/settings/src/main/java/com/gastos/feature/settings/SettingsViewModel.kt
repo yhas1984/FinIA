@@ -43,6 +43,8 @@ data class SettingsUiState(
     val isPriceLoading: Boolean = true,
     val purchaseError: String? = null,
     val hasPendingPurchase: Boolean = false,
+    /** Pendiente de la suscripción IA, independiente del pago único. */
+    val hasAiPendingPurchase: Boolean = false,
     val billingNotice: String? = null,
     val isDebug: Boolean = false,
     val ratesAsOf: Long? = null,
@@ -220,6 +222,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             billingManager.hasPendingPurchase.collect { hasPending ->
                 _uiState.update { it.copy(hasPendingPurchase = hasPending) }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.hasAiPendingPurchase.collect { hasPending ->
+                _uiState.update { it.copy(hasAiPendingPurchase = hasPending) }
             }
         }
         viewModelScope.launch {

@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -192,6 +193,15 @@ class BillingRestoreRegressionTest {
         BillingManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
     }
 
+    private fun getField(manager: BillingManager, name: String): Any? =
+        BillingManager::class.java.getDeclaredField(name).apply { isAccessible = true }.get(manager)
+
+    private fun aiPending() = mockk<Purchase> {
+        every { purchaseState } returns Purchase.PurchaseState.PENDING
+        every { purchaseToken } returns "ai-pending"
+        every { products } returns listOf(BillingManager.AI_SUBSCRIPTION_SKU)
+    }
+
     @Test
     fun `ITEM_ALREADY_OWNED in the lifetime flow restores instead of showing a raw error`() = billingTest {
         val manager = manager()
@@ -302,5 +312,112 @@ class BillingRestoreRegressionTest {
         verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
         val notice = manager.billingNotice.value.orEmpty()
         assertTrue(notice.contains("Restaur", ignoreCase = true) || notice.contains("Comprobando", ignoreCase = true))
+    }
+
+    @Test
+    fun `a pending AI subscription never opens a second checkout`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+        assertTrue(manager.hasAiPendingPurchase.value)
+
+        manager.launchSubscriptionFlow(
+            mockk<Activity>(relaxed = true),
+            BillingCatalog.AI_BASE_PLAN_MONTHLY
+        )
+        runCurrent()
+
+        verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
+        assertTrue(
+            manager.billingNotice.value.orEmpty().contains("pendiente", ignoreCase = true)
+        )
+    }
+
+    @Test
+    fun `revoking the lifetime purchase keeps the AI pending flag`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+
+        val revoke = BillingManager::class.java
+            .getDeclaredMethod("revokePremium")
+            .apply { isAccessible = true }
+        revoke.invoke(manager)
+        runCurrent()
+
+        assertTrue("el pendiente de IA no comparte flag con el pago único", manager.hasAiPendingPurchase.value)
+        assertFalse(manager.hasPendingPurchase.value)
+    }
+
+    @Test
+    fun `a purchase charged by Play keeps pro while the server is unavailable`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Unavailable
+        val manager = manager()
+
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("fresh")))
+        runCurrent()
+
+        assertTrue("Play confirmó el cobro: Pro optimista", manager.hasLifetimePro.value)
+        assertTrue(manager.hasStoredLifetimePro.value)
+        assertNull("la gracia optimista no renueva la verificación", values["last_verified_at"])
+        val notice = manager.billingNotice.value.orEmpty()
+        assertTrue(notice.contains("Verific", ignoreCase = true))
+        assertFalse(notice.contains("Restaurar", ignoreCase = true))
+
+        // Sin respuesta del servidor, la gracia caduca y el vigilante retira el Pro optimista.
+        values["unverified_play_premium_until"] = System.currentTimeMillis() - 1L
+        advanceTimeBy(30_001L)
+        runCurrent()
+
+        assertFalse(manager.hasLifetimePro.value)
+    }
+
+    @Test
+    fun `a pending lifetime purchase clears the confirmation retry flag`() = billingTest {
+        val manager = manager()
+        setField(manager, "premiumConfirmationPending", true)
+        val pending = mockk<Purchase> {
+            every { purchaseState } returns Purchase.PurchaseState.PENDING
+            every { products } returns listOf(BillingManager.PREMIUM_SKU)
+        }
+        queryResponses.addLast(ok to listOf(pending))
+        queryResponses.addLast(ok to emptyList())
+
+        manager.queryPurchases()
+        runCurrent()
+
+        assertEquals(false, getField(manager, "premiumConfirmationPending"))
+        assertTrue(manager.hasPendingPurchase.value)
+    }
+
+    @Test
+    fun `a failed query shows an error instead of endless checking`() = billingTest {
+        val manager = manager()
+        val unavailable = mockk<BillingResult> {
+            every { responseCode } returns BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE
+        }
+        queryResponses.addLast(unavailable to emptyList())
+        queryResponses.addLast(unavailable to emptyList())
+
+        manager.queryPurchases()
+        runCurrent()
+
+        assertFalse(manager.isPurchaseStateKnown.value)
+        assertNotNull(manager.purchaseError.value)
+    }
+
+    @Test
+    fun `the empty-query reconnect waits while a checkout is open`() = billingTest {
+        val manager = manager()
+        setField(manager, "purchaseFlowActive", true)
+        setField(manager, "purchaseFlowStartedAt", System.currentTimeMillis())
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+
+        manager.queryPurchases()
+        runCurrent()
+        advanceTimeBy(4_000L)
+        runCurrent()
+
+        verify(exactly = 0) { billing.endConnection() }
     }
 }
