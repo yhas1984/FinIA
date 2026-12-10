@@ -543,7 +543,30 @@ class BillingRestoreRegressionTest {
         verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
 
         manager.handleSubscriptionPurchases(emptyList())
-        assertFalse("dos vacíos consecutivos sí lo sueltan", manager.hasAiPendingPurchase.value)
+        assertTrue(
+            "un segundo vacío en la misma conexión tampoco confirma la ausencia",
+            manager.hasAiPendingPurchase.value
+        )
+
+        // Una conexión nueva sí convierte el siguiente vacío en confirmación.
+        manager.onBillingSetupFinished(ok)
+        runCurrent()
+
+        assertFalse("el vacío tras reconectar sí lo suelta", manager.hasAiPendingPurchase.value)
+    }
+
+    @Test
+    fun `two subscription empties on the same connection do not release the AI pending`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+
+        manager.handleSubscriptionPurchases(emptyList())
+        manager.handleSubscriptionPurchases(emptyList())
+
+        assertTrue(
+            "dos vacíos de la misma caché no confirman que la suscripción desapareció",
+            manager.hasAiPendingPurchase.value
+        )
     }
 
     @Test
@@ -563,13 +586,23 @@ class BillingRestoreRegressionTest {
         verify(exactly = 0) { billing.endConnection() }
         assertFalse(manager.isPurchaseStateKnown.value)
 
-        // Al cancelar, la consulta relanzada confirma la ausencia y recupera el botón.
+        // Al cancelar, la consulta relanzada empieza una racha nueva y aún no confirma nada.
         queryResponses.addLast(ok to emptyList())
         queryResponses.addLast(ok to emptyList())
         val canceled = mockk<BillingResult> {
             every { responseCode } returns BillingClient.BillingResponseCode.USER_CANCELED
         }
         manager.onPurchasesUpdated(canceled, null)
+        runCurrent()
+        assertFalse(
+            "la consulta de recuperación no puede reutilizar el vacío anterior",
+            manager.isPurchaseStateKnown.value
+        )
+
+        // La reconexión programada trae una consulta nueva y entonces sí recupera el botón.
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        advanceTimeBy(4_000L)
         runCurrent()
 
         assertTrue(manager.isPurchaseStateKnown.value)
@@ -583,6 +616,42 @@ class BillingRestoreRegressionTest {
                 staticFlow = false
             )
         )
+    }
+
+    @Test
+    fun `a skipped retry plus a cancel does not revoke a verified purchase`() = billingTest {
+        seedVerified()
+        val manager = manager()
+        assertTrue(manager.hasLifetimePro.value)
+        setField(manager, "purchaseFlowActive", true)
+        setField(manager, "purchaseFlowStartedAt", System.currentTimeMillis())
+
+        // Primer vacío INAPP: la compra verificada sigue y el reintento se salta por el checkout.
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+        advanceTimeBy(4_000L)
+        runCurrent()
+        verify(exactly = 0) { billing.endConnection() }
+        assertFalse(manager.isPurchaseStateKnown.value)
+
+        // Cancelar relanza la consulta; el vacío de la misma caché no puede revocar la compra.
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        val canceled = mockk<BillingResult> {
+            every { responseCode } returns BillingClient.BillingResponseCode.USER_CANCELED
+        }
+        manager.onPurchasesUpdated(canceled, null)
+        runCurrent()
+
+        assertTrue(
+            "un vacío de recuperación no revoca una compra ya verificada",
+            manager.hasLifetimePro.value
+        )
+        assertEquals(true, values["play_premium"])
+        assertNotNull(values["signed_grant"])
+        assertNull(values["unverified_play_premium_until"])
     }
 
     @Test

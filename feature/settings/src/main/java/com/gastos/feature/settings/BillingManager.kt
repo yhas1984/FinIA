@@ -263,6 +263,8 @@ class BillingManager internal constructor(
     val isPurchaseStateKnown: StateFlow<Boolean> = _isPurchaseStateKnown.asStateFlow()
     private var premiumEmptyQueryStreak = 0
     private var premiumConfirmationPending = false
+    /** Anula el reintento INAPP ya programado cuando otra vía resuelve la confirmación. */
+    private var premiumConfirmationToken = 0L
     // La IA se inicializa antes que Premium para que el primer valor ya incluya el acceso efectivo.
     private val _isAiSubscriptionActive = MutableStateFlow(initialAiActive)
     val isAiSubscriptionActive: StateFlow<Boolean> = _isAiSubscriptionActive.asStateFlow()
@@ -304,6 +306,12 @@ class BillingManager internal constructor(
     private var purchaseFlowStartedAt = 0L
     /** Vacíos consecutivos de la consulta de suscripciones antes de soltar el pendiente de IA. */
     private var aiEmptyQueryStreak = 0
+    /** Conexión donde se vio el primer vacío: el segundo debe llegar tras reconectar. */
+    private var aiEmptyQueryConnectionGeneration = 0L
+    /** Identificador de la conexión de Billing; cambia con cada setup correcto. */
+    private var billingConnectionGeneration = 0L
+    private var aiEmptyQueryReconnectScheduled = false
+    private var aiEmptyQueryReconnectToken = 0L
     private var entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var verificationGeneration = 0L
     private var verificationToken: String? = null
@@ -368,8 +376,10 @@ class BillingManager internal constructor(
         if (accountDeleted) return
         if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
             SafeLog.d(TAG, "BillingClient conectado")
-            // Conexión nueva: la racha de vacíos de suscripciones vuelve a empezar.
-            aiEmptyQueryStreak = 0
+            // Una conexión nueva es la consulta distinta que confirma el vacío anterior:
+            // la racha se conserva para que el siguiente vacío sí cuente.
+            billingConnectionGeneration += 1
+            cancelAiEmptyQueryReconnect()
             refreshNow(force = true)
         } else {
             _isPriceLoading.value = false
@@ -622,6 +632,7 @@ class BillingManager internal constructor(
         _billingNotice.value = "Google Play ya tiene tu compra Pro. Restaurando…"
         premiumEmptyQueryStreak = 0
         premiumConfirmationPending = false
+        premiumConfirmationToken += 1
         _isPurchaseStateKnown.value = false
         if (billingClient?.isReady == true) {
             queryPurchases()
@@ -678,7 +689,11 @@ class BillingManager internal constructor(
      */
     private fun recoverPurchaseStateIfUnknown() {
         if (!_isPurchaseStateKnown.value) {
+            // La consulta de recuperación puede leer la misma caché fría que dejó el
+            // primer vacío: empieza una racha nueva y anula el reintento anterior.
+            premiumEmptyQueryStreak = 0
             premiumConfirmationPending = false
+            premiumConfirmationToken += 1
             queryPurchases()
         }
     }
@@ -751,12 +766,17 @@ class BillingManager internal constructor(
         premiumConfirmationPending = true
         _isPurchaseStateKnown.value = false
         _billingNotice.value = "Comprobando tu compra en Google Play…"
+        val confirmationToken = ++premiumConfirmationToken
         entitlementScope.launch {
             delay(EMPTY_PURCHASE_RETRY_MS)
+            // Otra consulta (por ejemplo, la recuperación tras cancelar) ya rearmó la racha.
+            if (confirmationToken != premiumConfirmationToken) return@launch
             premiumConfirmationPending = false
             if (!isCallbackAllowed(generation)) return@launch
             // Un checkout abierto no debe perder su conexión: Play responderá por su callback.
             if (purchaseFlowInProgress()) return@launch
+            // Otra reconexión ya está en marcha: su refresco consultará INAPP y SUBS.
+            if (isStartingConnection) return@launch
             // Reconectar fuerza una consulta nueva; dos vacíos de la misma caché no confirman nada.
             val client = billingClient
             if (client == null) {
@@ -854,18 +874,76 @@ class BillingManager internal constructor(
                 setAiSubscriptionActive(false)
             }
             else -> {
-                // Una caché fría puede devolver vacío una vez. Solo el segundo vacío
-                // consecutivo suelta el pendiente y reabre el checkout; PENDING/PURCHASED
-                // reinician la racha.
-                aiEmptyQueryStreak += 1
-                if (aiEmptyQueryStreak >= 2) {
-                    setAiPendingPurchase(false)
+                // Una caché fría puede devolver vacío aunque la suscripción exista. Solo
+                // confirma la ausencia un vacío posterior a una conexión nueva; dos vacíos
+                // de la misma conexión no sueltan el pendiente ni reabren el checkout.
+                if (_hasAiPendingPurchase.value) {
+                    confirmEmptyAiSubscriptionQuery()
+                } else {
+                    aiEmptyQueryStreak = 0
+                    cancelAiEmptyQueryReconnect()
                 }
                 setAiSubscriptionPurchase(null)
                 setAiSubscriptionActive(false)
                 clearAiAckRetryState()
             }
         }
+    }
+
+    /**
+     * Solo un vacío observado en una conexión distinta a la del primero confirma que
+     * Play ya no tiene la suscripción. La primera ausencia programa una reconexión;
+     * mientras llega, el pendiente sigue bloqueando un segundo checkout.
+     */
+    private fun confirmEmptyAiSubscriptionQuery() {
+        val connection = billingConnectionGeneration
+        when {
+            aiEmptyQueryStreak == 0 -> {
+                aiEmptyQueryStreak = 1
+                aiEmptyQueryConnectionGeneration = connection
+                scheduleAiEmptyQueryReconnect()
+            }
+            connection != aiEmptyQueryConnectionGeneration -> {
+                aiEmptyQueryStreak = 0
+                cancelAiEmptyQueryReconnect()
+                setAiPendingPurchase(false)
+            }
+            else -> scheduleAiEmptyQueryReconnect()
+        }
+    }
+
+    /** Fuerza una consulta nueva; dos vacíos de la misma caché no confirman nada. */
+    private fun scheduleAiEmptyQueryReconnect() {
+        if (accountDeleted || aiEmptyQueryReconnectScheduled) return
+        aiEmptyQueryReconnectScheduled = true
+        val reconnectToken = ++aiEmptyQueryReconnectToken
+        val generation = verificationGeneration
+        entitlementScope.launch {
+            delay(EMPTY_PURCHASE_RETRY_MS)
+            if (reconnectToken != aiEmptyQueryReconnectToken) return@launch
+            aiEmptyQueryReconnectScheduled = false
+            if (!isCallbackAllowed(generation)) return@launch
+            if (!_hasAiPendingPurchase.value) return@launch
+            // Un checkout abierto no debe perder su conexión: Play responderá por su callback.
+            if (purchaseFlowInProgress()) return@launch
+            // Otra reconexión ya está en marcha: su refresco consultará INAPP y SUBS.
+            if (isStartingConnection) return@launch
+            val client = billingClient
+            if (client == null) {
+                startConnection()
+            } else {
+                client.endConnection()
+                billingClient = null
+                isStartingConnection = false
+                startConnection()
+            }
+        }
+    }
+
+    /** Anula el reintento de suscripciones; una conexión nueva o un PENDING lo reemplazan. */
+    private fun cancelAiEmptyQueryReconnect() {
+        aiEmptyQueryReconnectToken += 1
+        aiEmptyQueryReconnectScheduled = false
     }
 
     private fun handleAiSubscription(purchase: Purchase) {
@@ -937,6 +1015,7 @@ class BillingManager internal constructor(
                 setPendingPurchase(false)
                 premiumEmptyQueryStreak = 0
                 premiumConfirmationPending = false
+                premiumConfirmationToken += 1
                 _isPurchaseStateKnown.value = true
                 // Play ya confirmó la compra: aunque el servidor tarde, no se vuelve a ofrecer comprar.
                 _hasStoredLifetimePro.value = true
@@ -1175,6 +1254,7 @@ class BillingManager internal constructor(
         setPendingPurchase(false)
         premiumEmptyQueryStreak = 0
         premiumConfirmationPending = false
+        premiumConfirmationToken += 1
         _hasStoredLifetimePro.value = false
         _isPurchaseStateKnown.value = true
         setPlayEntitled(false, verified = false)
@@ -1518,6 +1598,7 @@ class BillingManager internal constructor(
         _hasPendingPurchase.value = false
         _hasAiPendingPurchase.value = false
         aiEmptyQueryStreak = 0
+        cancelAiEmptyQueryReconnect()
         _billingNotice.value = null
         return cleared && secureFileDeleted && connectionEnded && legacyMarked && prefsMarked
     }
