@@ -129,16 +129,40 @@ class FinAiApiClientImpl internal constructor(
             idToken,
             body,
             extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
-        ).map { payload ->
-            val json = payload.json
-            VerifiedSubscription(
-                sessionToken = json.optStringOrNull("session_token"),
-                expiresAt = json.optStringOrNull("expira_en"),
-                subscription = parseSubscription(json),
-                quota = parseQuota(json, payload.quota),
-                aviso80 = payload.quota.aviso80 || json.optBoolean("aviso_80_por_ciento", false)
-            )
-        }
+        ).map { payload -> payload.toVerifiedSubscription() }
+    }
+
+    override suspend fun renewSession(
+        idToken: String,
+        recover: Boolean
+    ): ApiResult<VerifiedSubscription> =
+        authorizedJson(
+            "POST",
+            if (recover) "/v2/subscriptions/session?recover=true" else "/v2/subscriptions/session",
+            idToken,
+            body = JSONObject(),
+            // La ruta de recuperación también respeta el límite de 3 dispositivos de /verify.
+            extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
+        ).map { payload -> payload.toVerifiedSubscription() }
+
+    override suspend fun checkDeviceSlot(idToken: String): ApiResult<Unit> =
+        authorizedJson(
+            "GET",
+            "/v2/subscriptions/device",
+            idToken,
+            body = null,
+            extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
+        ).map { Unit }
+
+    private fun ApiPayload.toVerifiedSubscription(): VerifiedSubscription {
+        val json = this.json
+        return VerifiedSubscription(
+            sessionToken = json.optStringOrNull("session_token"),
+            expiresAt = json.optStringOrNull("expira_en"),
+            subscription = parseSubscription(json),
+            quota = parseQuota(json, quota),
+            aviso80 = quota.aviso80 || json.optBoolean("aviso_80_por_ciento", false)
+        )
     }
 
     override suspend fun subscriptionStatus(
@@ -151,7 +175,10 @@ class FinAiApiClientImpl internal constructor(
             .url(url(path))
             .get()
             .header("Authorization", "Bearer $sessionToken")
-            .apply { purchaseToken?.let { header("X-Purchase-Token", it) } }
+            .apply {
+                deviceInstanceId?.let { header("X-Device-Instance-Id", it) }
+                purchaseToken?.let { header("X-Purchase-Token", it) }
+            }
             .build()
         call(request).map { payload ->
             val body = payload.json
@@ -209,6 +236,7 @@ class FinAiApiClientImpl internal constructor(
             .header("Authorization", "Bearer $sessionToken")
             .header("X-Idempotency-Key", idempotencyKey ?: UUID.randomUUID().toString())
             .header("X-App-Package", packageName)
+            .apply { deviceInstanceId?.let { header("X-Device-Instance-Id", it) } }
             .build()
         call(request).map(::proxyResponse)
     }
@@ -225,6 +253,7 @@ class FinAiApiClientImpl internal constructor(
             .header("Authorization", "Bearer $sessionToken")
             .header("X-Idempotency-Key", idempotencyKey ?: UUID.randomUUID().toString())
             .header("X-App-Package", packageName)
+            .apply { deviceInstanceId?.let { header("X-Device-Instance-Id", it) } }
             .build()
         call(request).map(::proxyResponse)
     }

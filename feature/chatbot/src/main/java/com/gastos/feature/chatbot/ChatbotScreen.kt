@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.EssentialHeader
+import com.gastos.common.design.SubscriptionTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,10 @@ fun ChatbotScreen(
     onOpenReceipt: (String, String?) -> Unit = { _, _ -> },
     onManualEntry: (Boolean) -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
+    isAiIncludedEnabled: Boolean = true,
+    aiMonthlyPrice: String? = null,
+    onNavigateToAiIncluded: () -> Unit = {},
+    onNavigateToGeminiSettings: () -> Unit = onNavigateToSettings,
     captureModel: DocumentCaptureViewModel = hiltViewModel(),
     viewModel: ChatbotViewModel = hiltViewModel()
 ) {
@@ -346,8 +351,28 @@ fun ChatbotScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Button(onClick = onNavigateToSettings) {
-                            Text(stringResource(R.string.chatbot_api_key_card_action))
+                        if (isAiIncludedEnabled) {
+                            SubscriptionTag()
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(
+                                onClick = onNavigateToAiIncluded,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    stringResource(
+                                        R.string.chatbot_api_key_card_action_price,
+                                        aiMonthlyPrice ?: stringResource(R.string.chatbot_api_key_card_see_plans)
+                                    )
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateToGeminiSettings,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text(stringResource(R.string.chatbot_api_key_card_own_action))
                         }
                     }
                 }
@@ -358,7 +383,7 @@ fun ChatbotScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(32.dp),
+                        .padding(start = 32.dp, top = 32.dp, end = 32.dp, bottom = 120.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {

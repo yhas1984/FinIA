@@ -101,15 +101,36 @@ class AccountViewModel @Inject constructor(
 
     /** Botón manual para vincular la compra que Play ya tiene en este dispositivo. */
     fun linkSubscription() = launchBusy {
+        subscriptionRepository.clearLinkError()
         val purchase = billingManager.refreshAndAwaitPurchase()
         if (purchase == null) {
-            error("No encontramos una suscripción activa en Google Play. Espera unos segundos y reintenta.")
+            // Sin compra local (reinstalación u otro móvil) la cuenta puede seguir teniendo
+            // la suscripción: /session aplica la LRU y recupera la sesión de este dispositivo.
+            when (val result = subscriptionRepository.refreshStatus()) {
+                is ApiResult.Success -> message("Suscripción de IA recuperada en este móvil.")
+                is ApiResult.Failure -> error(result.message)
+            }
             return@launchBusy
         }
         when (val result = coordinator.linkOnce(purchase)) {
             is ApiResult.Success -> message("Suscripción de IA vinculada a tu cuenta.")
             is ApiResult.Failure -> error(result.message)
         }
+    }
+
+    /**
+     * Recuperación explícita del slot perdido. Solo debe llamarse tras la confirmación del
+     * usuario: `/session` sustituye al dispositivo que llevaba más tiempo sin usarse.
+     */
+    fun recoverDeviceSlot() = launchBusy {
+        when (val result = subscriptionRepository.recoverDeviceSlot()) {
+            is ApiResult.Success -> message("Este móvil vuelve a tener la IA Incluida.")
+            is ApiResult.Failure -> error(result.message)
+        }
+    }
+
+    fun clearLinkError() {
+        viewModelScope.launch { subscriptionRepository.clearLinkError() }
     }
 
     fun syncProfileNow() = launchBusy {

@@ -3,6 +3,7 @@ package com.gastos.feature.ai
 import android.content.Context
 import android.graphics.Matrix
 import android.media.ExifInterface
+import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.model.*
 import android.graphics.Canvas
 import android.graphics.Bitmap
@@ -201,7 +202,7 @@ class AIService @Inject constructor(
 
     private fun hasManagedSession(): Boolean {
         val session = aiSessionProvider.state.value
-        return session.sessionToken != null && session.managedAiEnabled
+        return AiSessionAccess.grantsPro(session)
     }
 
     private fun managedAvailable(): Boolean = managedAiPreferred && hasManagedSession()
@@ -230,9 +231,6 @@ class AIService @Inject constructor(
 
     suspend fun processCommand(command: String): AIResult {
         return chatMutex.withLock {
-            if (!GeminiConsentGate.allows(aiConsentProvider)) {
-                return@withLock AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
-            }
             if (managedAvailable()) {
                 val managed = managedChat("chat", command)
                 if (managed is ApiResult.Success) {
@@ -243,6 +241,10 @@ class AIService @Inject constructor(
                 if (!(byokConfigured() && canFallbackToByok(failure))) {
                     return@withLock AIResult(success = false, message = managedFailureMessage(failure))
                 }
+            }
+            // El consentimiento BYOK solo hace falta si esta llamada acaba en `geminiRestClient`.
+            if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                return@withLock AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
             }
             if (!byokConfigured()) return@withLock notConfiguredResult()
             try {
@@ -264,9 +266,6 @@ class AIService @Inject constructor(
         val userMsg = command
         return flow {
             chatMutex.withLock {
-                if (!GeminiConsentGate.allows(aiConsentProvider)) {
-                    throw IllegalStateException(GeminiConsentGate.BLOCK_MESSAGE)
-                }
                 if (managedAvailable()) {
                     val managed = managedChat("chat", userMsg)
                     if (managed is ApiResult.Success) {
@@ -278,6 +277,9 @@ class AIService @Inject constructor(
                     if (!(byokConfigured() && canFallbackToByok(failure))) {
                         throw IllegalStateException(managedFailureMessage(failure))
                     }
+                }
+                if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                    throw IllegalStateException(GeminiConsentGate.BLOCK_MESSAGE)
                 }
                 if (!byokConfigured()) throw IllegalStateException(context.getString(R.string.ai_no_api_key))
                 val collected = StringBuilder()
@@ -313,13 +315,17 @@ class AIService @Inject constructor(
         parseCommandResponse(responseText, originalCommand)
 
     suspend fun readDocument(imageUri: Uri, profile: OcrProfile = OcrProfile.FAST): DocumentReadResult {
-        if (!GeminiConsentGate.allows(aiConsentProvider)) {
-            return DocumentReadResult.Failure(GeminiConsentGate.BLOCK_MESSAGE)
-        }
         if (managedAvailable()) {
             readDocumentManaged(imageUri, profile)?.let { return it }
         }
-        if (!byokConfigured()) return DocumentReadResult.Failure(context.getString(R.string.ai_no_api_key))
+        // Sin clave propia ni sesión gestionada no hay nada que consentir: el usuario debe
+        // configurar un método. El aviso de condiciones solo aplica cuando ya hay clave BYOK.
+        if (!byokConfigured()) {
+            return DocumentReadResult.Failure(context.getString(R.string.ai_no_method_for_documents))
+        }
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return DocumentReadResult.Failure(GeminiConsentGate.BLOCK_MESSAGE)
+        }
         return try {
             val preparationStartedAt = SystemClock.elapsedRealtime()
             val isPdf: Boolean = context.contentResolver.getType(imageUri) == "application/pdf"
@@ -397,13 +403,13 @@ class AIService @Inject constructor(
     }
 
     suspend fun queryData(query: String): AIResult {
-        if (!GeminiConsentGate.allows(aiConsentProvider)) {
-            return AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
-        }
         if (!byokConfigured() && !managedAvailable()) return notConfiguredResult()
         val hoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
         if (managedAvailable()) {
             queryManaged(query, hoy)?.let { return it }
+        }
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
         }
         return try {
             var responseText = pedirConsulta(query, hoy)
@@ -649,6 +655,7 @@ class AIService @Inject constructor(
                         "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini.",
                         needsRelink = false
                     )
+                    "DISPOSITIVO_NO_VINCULADO" -> aiSessionProvider.markDeviceUnlinked()
                     "SIN_SUSCRIPCION" -> aiSessionProvider.disableManaged(
                         "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini.",
                         needsRelink = true
@@ -668,6 +675,8 @@ class AIService @Inject constructor(
 
     private fun managedFailureMessage(failure: ApiResult.Failure): String = when (failure.code) {
         "CUOTA_AGOTADA" -> "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini."
+        "DISPOSITIVO_NO_VINCULADO" ->
+            "Este móvil ya no está entre los 3 vinculados a tu IA. Recupéralo desde Ajustes → Cuenta."
         "SIN_SUSCRIPCION" -> "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini."
         "TOKEN_INVALIDO" -> "Tu sesión de IA ha caducado. Vuelve a iniciar sesión."
         "ENTRADA_INVALIDA" -> failure.message
@@ -1374,6 +1383,8 @@ private object InactiveFinAiApiClient : FinAiApiClient {
         idToken: String,
         request: com.gastos.repository.VerifySubscriptionRequest
     ) = unavailable()
+    override suspend fun renewSession(idToken: String, recover: Boolean) = unavailable()
+    override suspend fun checkDeviceSlot(idToken: String) = unavailable()
     override suspend fun subscriptionStatus(
         sessionToken: String,
         refresh: Boolean,

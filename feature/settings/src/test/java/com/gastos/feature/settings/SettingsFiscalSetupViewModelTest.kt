@@ -39,8 +39,10 @@ class SettingsFiscalSetupViewModelTest {
             val billing = mockk<BillingManager>(relaxed = true) {
                 every { isDebugBuild } returns false
                 every { isPremium } returns MutableStateFlow(false)
+                every { hasLifetimePro } returns MutableStateFlow(false)
                 every { productDetails } returns MutableStateFlow(null)
                 every { isConnecting } returns MutableStateFlow(false)
+                every { isPriceLoading } returns MutableStateFlow(false)
                 every { purchaseError } returns MutableStateFlow(null)
                 every { hasPendingPurchase } returns MutableStateFlow(false)
                 every { billingNotice } returns MutableStateFlow(null)

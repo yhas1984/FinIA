@@ -18,6 +18,15 @@ class MainActivityInsetsTest {
     }
 
     @Test
+    fun `bottom bar hides labels above 150 percent so Ajustes does not clip`() {
+        assertTrue(bottomBarLabelsVisible(1.0f))
+        assertTrue(bottomBarLabelsVisible(1.3f))
+        assertTrue(bottomBarLabelsVisible(1.5f))
+        assertFalse(bottomBarLabelsVisible(1.6f))
+        assertFalse(bottomBarLabelsVisible(2.0f))
+    }
+
+    @Test
     fun `main snackbar applies the inset only when there is no bottom bar`() {
         val source = File("src/main/java/com/gastos/MainActivity.kt").readText()
         assertTrue(source.contains("snackbarUsesNavigationInset(showBottomBar)"))

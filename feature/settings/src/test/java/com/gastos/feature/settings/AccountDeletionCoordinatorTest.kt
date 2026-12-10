@@ -57,6 +57,8 @@ class AccountDeletionCoordinatorTest {
             return deleteResult
         }
         override suspend fun verifySubscription(idToken: String, request: VerifySubscriptionRequest): ApiResult<VerifiedSubscription> = error("not used")
+        override suspend fun renewSession(idToken: String, recover: Boolean): ApiResult<VerifiedSubscription> = error("not used")
+        override suspend fun checkDeviceSlot(idToken: String): ApiResult<Unit> = error("not used")
         override suspend fun subscriptionStatus(sessionToken: String, refresh: Boolean, purchaseToken: String?): ApiResult<SubscriptionStatus> = error("not used")
         override suspend fun chat(sessionToken: String, request: AiChatRequest): ApiResult<AiProxyResponse> = error("not used")
         override suspend fun ocr(sessionToken: String, file: AiFile, metadataJson: String, idempotencyKey: String?): ApiResult<AiProxyResponse> = error("not used")
@@ -66,10 +68,12 @@ class AccountDeletionCoordinatorTest {
         override val sessionState = MutableStateFlow(AccountSessionState(sessionToken = "session"))
         override val linkState = MutableStateFlow(SubscriptionLinkState())
         var signedOut = 0
+        override suspend fun clearLinkError() = Unit
         override suspend fun verifyAiSubscription(purchase: SubscriptionPurchase): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun retryLink(): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun linkLegacyPremium(purchaseToken: String): ApiResult<Unit> = error("not used")
         override suspend fun refreshStatus(): ApiResult<SubscriptionStatus> = error("not used")
+        override suspend fun recoverDeviceSlot(): ApiResult<VerifiedSubscription> = error("not used")
         override suspend fun disableManaged(reason: String, needsRelink: Boolean) { error("not used") }
         override suspend fun signOutLocal() { signedOut++ }
     }

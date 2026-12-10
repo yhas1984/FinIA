@@ -135,7 +135,7 @@ fun proPurchaseCopy(state: ProPurchaseState): ProStateCopy = when (state) {
     )
     ProPurchaseState.ACTIVATED -> ProStateCopy(
         title = "Pro activado",
-        message = "Ya puedes usar CSV, libro con NIF y las funciones Pro disponibles en tu versión.",
+        message = "Ya puedes usar CSV, libro con NIF en Sheets y las funciones Pro disponibles en tu versión.",
         primary = "Empezar a usar Pro",
         secondary = null
     )

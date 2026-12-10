@@ -94,6 +94,94 @@ class FinAiApiClientImplTest {
     }
 
     @Test
+    fun `renew session uses the firebase token and reads the paid period end`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"ok":true,"session_token":"session-2","expira_en":"2026-12-10T12:00:00Z",
+                   "suscripcion":{"product_id":"finai_ai_150","base_plan_id":"mensual",
+                   "estado":"ACTIVA","fin_periodo_play":"2027-01-08T12:00:00Z"},
+                   "cuota_restante":{"escaneos":149,"consultas":150}}"""
+            )
+        )
+
+        val result = client.renewSession("firebase-id-token")
+
+        assertTrue(result is ApiResult.Success)
+        val value = (result as ApiResult.Success).value
+        assertEquals("session-2", value.sessionToken)
+        assertEquals("2027-01-08T12:00:00Z", value.subscription?.finPeriodoPlay)
+        assertEquals(149, value.quota.escaneosRestantes)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/session", request.path)
+        assertEquals("Bearer firebase-id-token", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+    }
+
+    @Test
+    fun `renew session maps the device limit error`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(403).setBody(
+                """{"ok":false,"codigo":"LIMITE_DISPOSITIVOS","mensaje":"3 dispositivos"}"""
+            )
+        )
+
+        val result = client.renewSession("firebase-id-token")
+
+        assertTrue(result is ApiResult.Failure)
+        result as ApiResult.Failure
+        assertEquals(403, result.httpStatus)
+        assertEquals("LIMITE_DISPOSITIVOS", result.code)
+        assertEquals("device-hash", server.takeRequest().getHeader("X-Device-Instance-Id"))
+    }
+
+    @Test
+    fun `renew session with recovery sends the explicit confirmation`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"ok":true,"session_token":"session-3","expira_en":"2026-12-10T12:00:00Z"}"""
+            )
+        )
+
+        val result = client.renewSession("firebase-id-token", recover = true)
+
+        assertTrue(result is ApiResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/session?recover=true", request.path)
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+    }
+
+    @Test
+    fun `check device slot sends the device header and never asks for a session`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"vinculado":true}"""))
+
+        val result = client.checkDeviceSlot("firebase-id-token")
+
+        assertTrue(result is ApiResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/device", request.path)
+        assertEquals("GET", request.method)
+        assertEquals("Bearer firebase-id-token", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+        assertEquals("com.gastos.ingresos.dev", request.getHeader("X-App-Package"))
+    }
+
+    @Test
+    fun `check device slot maps an evicted device`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(403).setBody(
+                """{"ok":false,"codigo":"DISPOSITIVO_NO_VINCULADO","mensaje":"Ya no está"}"""
+            )
+        )
+
+        val result = client.checkDeviceSlot("firebase-id-token")
+
+        assertTrue(result is ApiResult.Failure)
+        result as ApiResult.Failure
+        assertEquals(403, result.httpStatus)
+        assertEquals("DISPOSITIVO_NO_VINCULADO", result.code)
+    }
+
+    @Test
     fun `chat sends idempotency and package headers and extracts response text`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"respuesta":"hola"}"""))
 
@@ -109,6 +197,7 @@ class FinAiApiClientImplTest {
         assertTrue(request.getHeader("X-Idempotency-Key")!!.matches(UUID_V4))
         assertEquals("com.gastos.ingresos.dev", request.getHeader("X-App-Package"))
         assertEquals("Bearer session-1", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
     }
 
     @Test
@@ -160,6 +249,24 @@ class FinAiApiClientImplTest {
         assertTrue(body.contains("name=\"metadata\""))
         assertTrue(body.contains("pais_fiscal"))
         assertEquals("com.gastos.ingresos.dev", request.getHeader("X-App-Package"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
+    }
+
+    @Test
+    fun `subscription status sends the device header`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"ok":true,"estado":"ACTIVA","suscripcion":{"product_id":"finai_ai_150","estado":"ACTIVA"}}"""
+            )
+        )
+
+        val result = client.subscriptionStatus("session-1", refresh = false, purchaseToken = null)
+
+        assertTrue(result is ApiResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/v2/subscriptions/status", request.path)
+        assertEquals("Bearer session-1", request.getHeader("Authorization"))
+        assertEquals("device-hash", request.getHeader("X-Device-Instance-Id"))
     }
 
     @Test

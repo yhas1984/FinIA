@@ -16,7 +16,8 @@ class PremiumScreenStateTest {
                 estado = "ACTIVA"
             ),
             managedAiEnabled = false,
-            warning = "Has agotado tu cuota mensual"
+            warning = "Has agotado tu cuota mensual",
+            lastStatusAtMs = System.currentTimeMillis()
         )
 
         assertTrue(aiSubscriptionLinked(session))
@@ -28,7 +29,8 @@ class PremiumScreenStateTest {
             aiSubscriptionLinked(
                 com.gastos.domain.account.AccountSessionState(
                     sessionToken = "session-token",
-                    managedAiEnabled = true
+                    managedAiEnabled = true,
+                    lastStatusAtMs = System.currentTimeMillis()
                 )
             )
         )
@@ -68,7 +70,7 @@ class PremiumScreenStateTest {
         )
 
         assertFalse(state.showLink)
-        assertTrue(state.showPurchaseButtons)
+        assertFalse(state.showPurchaseButtons)
         assertFalse(state.monthlyEnabled)
         assertFalse(state.annualEnabled)
     }
@@ -101,6 +103,31 @@ class PremiumScreenStateTest {
         assertFalse(state.annualEnabled)
     }
     @Test
+    fun `the recommended badge moves to its own line at 200 percent`() {
+        assertFalse(aiIncludedBadgeOnOwnLine(1.0f))
+        assertFalse(aiIncludedBadgeOnOwnLine(1.5f))
+        assertTrue(aiIncludedBadgeOnOwnLine(1.6f))
+        assertTrue(aiIncludedBadgeOnOwnLine(2.0f))
+    }
+
+    @Test
+    fun `a device unlinked from the slots never offers buying again`() {
+        val state = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = false,
+            isLinked = false,
+            isDeviceUnlinked = true
+        )
+
+        assertFalse(state.showLink)
+        assertFalse(state.showReconnect)
+        assertFalse(state.showPurchaseButtons)
+        assertFalse(state.monthlyEnabled)
+        assertFalse(state.annualEnabled)
+    }
+
+    @Test
     fun `needsRelink hides the link until the subscription is verified again`() {
         val session = com.gastos.domain.account.AccountSessionState(
             sessionToken = "session-1",
@@ -110,10 +137,54 @@ class PremiumScreenStateTest {
                 estado = "ACTIVA"
             ),
             managedAiEnabled = false,
-            needsRelink = true
+            needsRelink = true,
+            lastStatusAtMs = System.currentTimeMillis()
         )
 
         assertFalse(aiSubscriptionLinked(session))
+    }
+
+    @Test
+    fun `a session without fresh verification is not linked and offers reconnect`() {
+        val stale = com.gastos.domain.account.AccountSessionState(
+            sessionToken = "session-1",
+            subscription = com.gastos.domain.account.SubscriptionInfo(
+                productId = "finai_ai_150",
+                basePlanId = "mensual",
+                estado = "ACTIVA"
+            ),
+            managedAiEnabled = true,
+            lastStatusAtMs = System.currentTimeMillis() - 8L * 24L * 60L * 60L * 1000L
+        )
+        assertFalse(aiSubscriptionLinked(stale))
+        assertTrue(aiSessionNeedsReverification(stale))
+        val purchase = aiIncludedPurchaseState(
+            monthlyPrice = "5,99 €",
+            annualPrice = "79,99 €",
+            isPlayActive = false,
+            isLinked = false,
+            isSessionStale = true
+        )
+        assertTrue(purchase.showReconnect)
+        assertFalse(purchase.showPurchaseButtons)
+        assertFalse(purchase.monthlyEnabled)
+        assertFalse(purchase.annualEnabled)
+    }
+
+    @Test
+    fun `see plans stays hidden while the device is unlinked`() {
+        assertTrue(aiIncludedSeePlansVisible(monthlyPrice = null, isPriceLoading = false, isDeviceUnlinked = false))
+        assertFalse(aiIncludedSeePlansVisible(monthlyPrice = null, isPriceLoading = false, isDeviceUnlinked = true))
+        assertFalse(aiIncludedSeePlansVisible(monthlyPrice = null, isPriceLoading = true, isDeviceUnlinked = false))
+        assertFalse(
+            aiIncludedSeePlansVisible(monthlyPrice = "5,99 €", isPriceLoading = false, isDeviceUnlinked = false)
+        )
+    }
+
+    @Test
+    fun `recovery dialog warns that the replaced phone loses access`() {
+        assertTrue(DEVICE_RECOVERY_DIALOG_TEXT.contains("perderá el acceso a la IA"))
+        assertTrue(DEVICE_RECOVERY_DIALOG_TEXT.contains("Los otros dos seguirán vinculados"))
     }
 
 }

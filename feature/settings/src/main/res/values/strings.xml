@@ -2,10 +2,22 @@
     <string name="account_title">Cuenta</string>
     <string name="settings_title">Configuración</string>
     <string name="back">Volver</string>
-    <string name="settings_ai_section">Asistente IA · Gemini</string>
-    <string name="settings_ai_description">El asistente IA usa tu propia clave de la API de Gemini. Es opcional: sin clave, FinAI funciona en modo manual y offline.</string>
+    <string name="settings_ai_section">Configuración de IA</string>
+    <string name="settings_ai_description">La IA es opcional. Puedes usar el servicio gestionado de FinAI (IA Incluida, sin configurar claves), conectar tu propia cuenta de Google AI con una clave de Gemini, o seguir en modo manual y offline sin ninguna de las dos.</string>
+    <string name="settings_ai_managed_title">Servicio FinAI (IA Incluida)</string>
+    <string name="settings_ai_recommended">Recomendado</string>
+    <string name="settings_ai_managed_active">Activa y vinculada</string>
+    <string name="settings_ai_managed_stale">Reconecta para verificar tu suscripción</string>
+    <string name="settings_ai_managed_reconnect">Ver suscripción</string>
+    <string name="settings_ai_managed_pending">Pendiente de vincular</string>
+    <string name="settings_ai_managed_inactive">No activa</string>
+    <string name="settings_ai_managed_quota">%1$d escaneos · %2$d consultas restantes</string>
+    <string name="settings_ai_managed_pro_included">Incluye todas las ventajas Pro: copia y fotos en tu Google Drive, Google Sheets, libro de facturas con NIF en Sheets, CSV del resumen de IVA y 6 turnos en IA Incluida (10 con tu clave y Pro).</string>
+    <string name="settings_ai_managed_cta">Activar o gestionar IA Incluida</string>
+    <string name="settings_ai_owned_title">Tu propia cuenta de Google AI (clave Gemini)</string>
+    <string name="settings_ai_both_active">Se usa primero IA Incluida. Tu clave de Gemini queda como respaldo si se agota la cuota mensual.</string>
     <string name="settings_api_key_validating">Validando API key…</string>
-    <string name="settings_api_key_not_configured">API key no configurada</string>
+    <string name="settings_api_key_not_configured">Sin configurar</string>
     <string name="settings_api_key_configured">API key configurada (Gemini 3.8 Flash)</string>
     <string name="settings_configure_api_key">Configurar API Key</string>
     <string name="settings_change_api_key">Cambiar API Key</string>
@@ -35,7 +47,7 @@
     <string name="premium">Premium</string>
     <string name="pro">Pro</string>
     <string name="premium_active">Funciones premium activadas ✓</string>
-    <string name="premium_pitch">Próximamente: libro con NIF en Sheets, copia en Drive y chat con memoria.</string>
+    <string name="premium_pitch">Pro de por vida o con tu suscripción IA Incluida: libro con NIF en Sheets, copia en Drive y 10 turnos con tu clave.</string>
     <string name="premium_purchase_model_badge">PAGO ÚNICO</string>
     <string name="premium_price_note">una vez · no se renueva</string>
     <string name="premium_purchase_disclaimer">Se paga una sola vez. Sin suscripción, sin renovación automática y sin anuncios. Incluye las funciones Premium actuales, sin fecha de caducidad.</string>
@@ -73,7 +85,7 @@
     <string name="invalid_link">El enlace solicitado no es válido o ya no es seguro abrirlo.</string>
     <string name="could_not_open_link">No se pudo abrir el enlace solicitado.</string>
     <string name="premium_features_vat_title">Resumen de IVA para tu gestor</string>
-    <string name="premium_features_vat_desc">Base, cuota y diferencia por trimestre. El PDF es gratis; el CSV, próximamente.</string>
+    <string name="premium_features_vat_desc">Base, cuota y diferencia por trimestre. El PDF es gratis; el CSV forma parte de Pro.</string>
     <string name="premium_features_sheets_title">Exportación a Google Sheets</string>
     <string name="premium_features_sheets_desc">Exporta y sincroniza tus datos con un Google Sheet organizado por hojas.</string>
     <string name="premium_features_drive_title">Fotos de facturas en Drive</string>
@@ -93,7 +105,7 @@
     <string name="settings_premium_title">FinAI Pro</string>
     <string name="settings_premium_chip">Pro</string>
     <string name="settings_premium_enabled">Funciones premium activadas ✓</string>
-    <string name="settings_premium_pitch">Próximamente: libro con NIF y copia en Drive.</string>
+    <string name="settings_premium_pitch">Pro de por vida o con tu suscripción IA Incluida: libro con NIF en Sheets, copia en Drive y 10 turnos con tu clave.</string>
     <string name="settings_floating_buttons_title">Botones flotantes</string>
     <string name="settings_data_title">Datos</string>
     <string name="settings_debug_title">Debug</string>
@@ -125,4 +137,11 @@
     <string name="gemini_consent_footer">Puedes retirar este consentimiento y borrar la clave en Ajustes → IA opcional.</string>
     <string name="gemini_consent_withdraw">Retirar consentimiento</string>
     <string name="gemini_consent_active">IA con mi clave · Activada</string>
+    <string name="settings_retry_ai_price">Reintentar precio de IA Incluida</string>
+    <string name="settings_retry_pro_price">Reintentar precio de Pro de por vida</string>
+    <string name="settings_see_plans">Ver planes</string>
+    <string name="settings_instructions_save_hint">Escribe una instrucción para guardar</string>
+    <string name="premium_ai_session_stale_title">Suscripción pendiente de verificar</string>
+    <string name="premium_ai_session_stale_body">Han pasado más de 7 días desde la última comprobación. Reconecta para confirmar que tu suscripción sigue activa; las ventajas Pro se reactivarán al verificarla.</string>
+    <string name="premium_ai_session_reconnect">Reconectar y verificar</string>
 </resources>

@@ -46,6 +46,8 @@ export interface SessionPayload {
   th: string;
   pkg: string;
   ai: true;
+  /** Hash del dispositivo ligado a la sesión. Ausente solo en tokens legacy. */
+  dev?: string;
   iat: number;
   exp: number;
   iss: string;

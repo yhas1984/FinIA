@@ -1,6 +1,7 @@
 import type { Deps } from "./deps";
-import type { EntitlementDoc, Env, QuotaDoc } from "./env";
+import type { EntitlementDoc, Env, QuotaDoc, SessionPayload } from "./env";
 import { assertActiveUser } from "./account-state";
+import { assertSessionDevice, touchDeviceUsage } from "./devices";
 import { hasManagedAiAccess, readEntitlement } from "./entitlements";
 import { ApiError, errorEnvelope } from "./errors";
 import { requireAppPackage, requireSession } from "./auth";
@@ -68,24 +69,27 @@ interface AiContext {
 }
 
 async function loadAiContext(
-  tokenHash: string,
-  uid: string,
+  request: Request,
+  session: SessionPayload,
   deps: Deps,
 ): Promise<AiContext> {
-  const ent = await readEntitlement(deps.firestore, tokenHash);
-  if (!ent || ent.uid !== uid) {
+  const ent = await readEntitlement(deps.firestore, session.th);
+  if (!ent || ent.uid !== session.sub) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
   }
-  await assertActiveUser(deps.firestore, uid);
+  await assertActiveUser(deps.firestore, session.sub);
   const nowMs = deps.now();
-  if (!hasManagedAiAccess(ent, nowMs)) {
+  await assertSessionDevice(request, session, ent, nowMs);
+  // La IA en uso mantiene el slot vivo frente a la LRU, con una escritura por hora.
+  const touched = session.dev ? await touchDeviceUsage(deps, ent, session.dev, nowMs) : ent;
+  if (!hasManagedAiAccess(touched, nowMs)) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción IA no está activa.");
   }
-  const period = periodForEntitlement(ent, nowMs);
+  const period = periodForEntitlement(touched, nowMs);
   const quota =
-    (await readQuota(deps.firestore, tokenHash, period.periodo)) ??
-    buildQuotaDoc(ent, tokenHash, period);
-  return { ent, period, quota };
+    (await readQuota(deps.firestore, session.th, period.periodo)) ??
+    buildQuotaDoc(touched, session.th, period);
+  return { ent: touched, period, quota };
 }
 
 const IDEMPOTENCY_REPLAY_MESSAGE =
@@ -370,7 +374,7 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
   ensureAppMatchesSession(request, env, session.pkg);
   checkRateLimit(session.sub, env, deps.now());
 
-  const context = await loadAiContext(session.th, session.sub, deps);
+  const context = await loadAiContext(request, session, deps);
   const form = await parseOcrForm(request);
 
   const reservation = await reserveUnits(deps.firestore, {
@@ -601,7 +605,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
 
   const raw = await readLimitedText(request, 20_000);
   const input = parseChatBody(raw);
-  const context = await loadAiContext(session.th, session.sub, deps);
+  const context = await loadAiContext(request, session, deps);
   const requestHash = await sha256Hex(`chat:${raw}`);
 
   const reservation = await reserveUnits(deps.firestore, {

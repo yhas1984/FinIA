@@ -273,6 +273,8 @@
     <string name="fiscal_disclaimer_generic">Informative summary built from your documents. It is not a tax return and does not replace your own country\'s official filing: it does not apply special regimes. Check the figures with your accountant before filing.</string>
     <string name="fiscal_export_pdf">Share summary (PDF)</string>
     <string name="fiscal_export_csv">Share summary (CSV)</string>
-    <string name="fiscal_premium_required">CSV is coming with Pro. Your quarterly PDF is free.</string>
-    <string name="premium_feature_locked">Coming soon</string>
+    <string name="fiscal_premium_required">CSV is part of Pro: unlock it with the one-time purchase or with AI Included. Your quarterly PDF is free.</string>
+    <string name="premium_feature_locked">With Pro</string>
+    <string name="cloud_backup_premium_inactive">Automatic backup is paused because FinAI Pro is not active. Reactivate it to resume the daily copy.</string>
+    <string name="cloud_backup_premium_unverified">FinAI Pro could not be verified with Google Play. Automatic backup will retry.</string>
 </resources>

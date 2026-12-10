@@ -23,9 +23,15 @@ interface AccountSessionStore {
 
     suspend fun setSubscription(subscription: SubscriptionInfo?)
 
+    /** Fija la frescura del estado de suscripción confirmado por `/v2`. */
+    suspend fun markStatusChecked(atMs: Long)
+
     suspend fun setManagedEnabled(enabled: Boolean)
 
     suspend fun setNeedsRelink(enabled: Boolean)
+
+    /** Marca que este móvil ya no está entre los 3 slots, sin borrar la suscripción. */
+    suspend fun setDeviceUnlinked(unlinked: Boolean)
 
     suspend fun setWarning(message: String?)
 

@@ -62,7 +62,9 @@ fun DashboardScreen(
     onRegisterExpense: () -> Unit = {},
     onReviewExpenses: () -> Unit = {},
     onNavigateToChat: () -> Unit = {},
+    onScanTicket: () -> Unit = onNavigateToChat,
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToAccount: () -> Unit = {},
     onNavigateToBackup: () -> Unit = {},
     onOpenMovement: (isExpense: Boolean, id: Long) -> Unit = { _, _ -> },
     onOpenReference: ((com.gastos.domain.model.MovementReference) -> Unit)? = null,
@@ -97,7 +99,6 @@ fun DashboardScreen(
     val showAssistantRow = !customizationOnly && !uiState.isEditMode &&
         shouldShowAssistantRow(reformEnabled, fontScale)
     val snackbarHostState = remember { SnackbarHostState() }
-    var showAccountInfo by rememberSaveable { mutableStateOf(false) }
 
     val visibleWidgets = remember(uiState.widgetOrder, uiState.hiddenWidgets, hasLimits, uiState.isEditMode) {
         uiState.widgetOrder.filter { it !in uiState.hiddenWidgets && (it != DashboardWidget.MONTHLY_LIMITS.id || hasLimits || uiState.isEditMode) }
@@ -145,7 +146,7 @@ fun DashboardScreen(
         topBar = { EssentialHeader(stringResource(if (customizationOnly) com.gastos.common.R.string.essential_personalize else R.string.dashboard_header),
             if (customizationOnly) onNavigateBack else null) {
                 if (!customizationOnly) {
-                    IconButton(onClick = { showAccountInfo = true }) {
+                    IconButton(onClick = onNavigateToAccount) {
                         Icon(Icons.Default.AccountCircle, stringResource(R.string.account_entry))
                     }
                     if (!reformEnabled) {
@@ -227,7 +228,7 @@ fun DashboardScreen(
             // para que el bloque fiscal se vea sin scroll en 360x804 y 390x844.
             if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
                 EmptyHomeActions(
-                    onScanTicket = onNavigateToChat,
+                    onScanTicket = onScanTicket,
                     onAddExpense = onRegisterExpense
                 )
             }
@@ -410,25 +411,6 @@ fun DashboardScreen(
         )
     }
 
-    if (showAccountInfo) {
-        AlertDialog(
-            onDismissRequest = { showAccountInfo = false },
-            title = { Text("Cuenta · próximamente") },
-            text = {
-                Text(
-                    "La cuenta todavía no está disponible. Guardará tu perfil y tu compra de FinAI Pro; " +
-                        "el uso gratuito sigue sin cuenta y tus movimientos se quedan en este móvil."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showAccountInfo = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Entendido") }
-            }
-        )
-    }
-
     // Detalle de movimientos del día seleccionado en el calendario.
     uiState.selectedDay?.let { day ->
         CalendarDayDetailSheet(
@@ -470,15 +452,34 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onScanTicket,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Escanear ticket") }
-                OutlinedButton(
-                    onClick = onAddExpense,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Añadir gasto") }
+            val stacked = emptyHomeActionsStacked(LocalDensity.current.fontScale)
+            if (stacked) {
+                // A 200 % dos botones a mitad de ancho rompen «Escanear ticket» y dejan alturas
+                // distintas. A ancho completo se leen bien y conservan el mismo tamaño.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onScanTicket,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Escanear ticket") }
+                    OutlinedButton(
+                        onClick = onAddExpense,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Añadir gasto") }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onScanTicket,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Escanear ticket") }
+                    OutlinedButton(
+                        onClick = onAddExpense,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Añadir gasto") }
+                }
             }
         }
     }
@@ -486,6 +487,9 @@ private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit)
 
 /** La fila se conserva en Legacy y, en 2.0, solo desde 1,3× para baja visión. */
 internal const val ASSISTANT_ROW_LARGE_FONT_SCALE = 1.3f
+
+/** A partir de 1,5× las dos acciones vacías de Inicio van apiladas a ancho completo. */
+internal fun emptyHomeActionsStacked(fontScale: Float): Boolean = fontScale > 1.5f
 
 internal fun shouldShowAssistantRow(reformEnabled: Boolean, fontScale: Float): Boolean =
     !reformEnabled || fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE
@@ -552,17 +556,17 @@ private fun HomeProCard(onOpenPro: () -> Unit, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                "FINAI PRO · PRÓXIMAMENTE",
+                "FINAI PRO · PAGO ÚNICO O CON IA INCLUIDA",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                "Lo que incluirá Pro",
+                "Lo que incluye Pro",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                "CSV, libro con NIF y copias en Drive. El registro manual y el PDF siguen gratis.",
+                "CSV, libro con NIF en Sheets y copias en Drive. El registro manual y el PDF siguen gratis.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

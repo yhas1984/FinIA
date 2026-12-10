@@ -2,6 +2,7 @@ package com.gastos.feature.settings
 
 import com.gastos.domain.account.AccountAuthState
 import com.gastos.domain.account.AccountProfileType
+import com.gastos.domain.account.AccountSessionState
 import com.gastos.feature.ai.AIService
 import com.gastos.repository.AccountAuthRepository
 import com.gastos.repository.AccountPurchaseProvider
@@ -25,6 +26,17 @@ import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val RESUME_STATUS_REFRESH_DEBOUNCE_MS = 15L * 60L * 1000L
+private const val STATUS_FRESHNESS_MS = 24L * 60L * 60L * 1000L
+
+/** Solo refresca al reanudar si hay sesión y su última comprobación tiene más de 24 h. */
+internal fun shouldRefreshStatusOnResume(session: AccountSessionState, nowMs: Long): Boolean {
+    if (session.sessionToken == null) return false
+    val checkedAt = session.lastStatusAtMs
+    if (checkedAt == null || checkedAt <= 0L || checkedAt > nowMs) return true
+    return nowMs - checkedAt > STATUS_FRESHNESS_MS
+}
+
 /**
  * Efectos de cuenta que no deben depender de que el usuario abra una pantalla:
  * sincroniza `PUT /v2/account/profile` al entrar/cambiar de perfil y verifica en `/v2`
@@ -46,6 +58,9 @@ class AccountCoordinator @Inject constructor(
     /** Serializa el vínculo con `/v2` y la limpieza de una sesión huérfana al arrancar. */
     private val subscriptionLinkMutex = Mutex()
 
+    /** Evita repetir la consulta de estado en reanudaciones seguidas de la misma sesión. */
+    private var lastResumeStatusCheckAtMs = 0L
+
     fun ensureStarted() {
         if (started) return
         started = true
@@ -54,6 +69,9 @@ class AccountCoordinator @Inject constructor(
                 when (state) {
                     is AccountAuthState.SignedIn -> {
                         syncProfile()
+                        // Un suscriptor cancelado en Play no debe conservar Pro indefinidamente:
+                        // se reverifica el estado del servidor en cada arranque con sesión.
+                        refreshSubscriptionStatus()
                         verifyPendingPurchases()
                     }
                     AccountAuthState.SignedOut -> {
@@ -141,6 +159,31 @@ class AccountCoordinator @Inject constructor(
     }
 
     /**
+     * Un proceso vivo más de 7 días (tablet, app en recientes) no ve cambios en DataStore.
+     * Al reanudar se refresca `/v2` si la última comprobación tiene más de 24 h, con debounce
+     * para no encadenar peticiones en cada vuelta a primer plano.
+     */
+    fun onAppResumed() {
+        val now = System.currentTimeMillis()
+        if (now - lastResumeStatusCheckAtMs < RESUME_STATUS_REFRESH_DEBOUNCE_MS) return
+        lastResumeStatusCheckAtMs = now
+        scope.launch {
+            val session = subscriptionRepository.sessionState.value
+            if (!shouldRefreshStatusOnResume(session, now)) return@launch
+            refreshSubscriptionStatus()
+        }
+    }
+
+    /**
+     * Reverifica `/v2` al arrancar si hay sesión. Si el estado es inactivo o el token ya no
+     * vale, `AccountSubscriptionManager` limpia la suscripción, marca `needsRelink` y revoca Pro.
+     */
+    internal suspend fun refreshSubscriptionStatus() {
+        if (subscriptionRepository.sessionState.value.sessionToken == null) return
+        runCatching { subscriptionRepository.refreshStatus() }
+    }
+
+    /**
      * Si queda un `session_token` persistido pero Play ya no conserva la suscripción,
      * no se mantiene una sesión gestionada huérfana hasta que llegue un 403.
      *
@@ -173,6 +216,9 @@ class AccountCoordinator @Inject constructor(
     ) {
         for ((index, wait) in delays.withIndex()) {
             if (wait > 0) delay(wait)
+            // El expulsado no se reañade por backoff: solo la recuperación explícita de la
+            // tarjeta (/session tras confirmar) puede devolverle el slot.
+            if (subscriptionRepository.sessionState.value.deviceUnlinked) return
             val result = subscriptionLinkMutex.withLock {
                 subscriptionRepository.verifyAiSubscription(purchase)
             }
@@ -182,7 +228,11 @@ class AccountCoordinator @Inject constructor(
                     return
                 }
                 is ApiResult.Failure -> {
-                    if (result.code == "SIN_CUENTA") return
+                    // Un dispositivo expulsado no se arregla reintentando /verify: la tarjeta
+                    // ofrece la recuperación explícita por /session.
+                    if (result.code == "SIN_CUENTA" ||
+                        result.code == "DISPOSITIVO_NO_VINCULADO"
+                    ) return
                     if (index == delays.lastIndex) {
                         // Sin vínculo tras agotar reintentos: persistir la degradación y avisar.
                         runCatching {

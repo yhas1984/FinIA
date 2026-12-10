@@ -22,4 +22,12 @@ class AssistantRowVisibilityTest {
         assertTrue(shouldShowAssistantRow(reformEnabled = false, fontScale = 1f))
         assertTrue(shouldShowAssistantRow(reformEnabled = false, fontScale = 2f))
     }
+
+    @Test
+    fun `empty home actions stack only above 1_5x`() {
+        assertFalse(emptyHomeActionsStacked(fontScale = 1f))
+        assertFalse(emptyHomeActionsStacked(fontScale = 1.5f))
+        assertTrue(emptyHomeActionsStacked(fontScale = 1.6f))
+        assertTrue(emptyHomeActionsStacked(fontScale = 2f))
+    }
 }

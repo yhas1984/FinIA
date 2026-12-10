@@ -18,6 +18,27 @@ import javax.inject.Singleton
 private const val ENCRYPTED_ACCOUNT_PREFS = "finai_account_session_secure"
 
 /**
+ * Migración conservadora de una sesión guardada por un build anterior a `last_status_at`.
+ * Si el token sigue vigente y la sesión tiene forma activa, se siembra `lastStatusAt = now`
+ * una sola vez para dar la ventana de gracia de 7 días. No se dispara Pro de golpe: el
+ * servidor sigue siendo quien confirma el estado en la siguiente conexión.
+ */
+internal fun seedLegacyStatusTimestamp(
+    session: AccountSessionState,
+    nowMs: Long
+): AccountSessionState {
+    if (session.sessionToken == null || session.needsRelink || session.lastStatusAtMs != null) {
+        return session
+    }
+    val expiresAt = session.sessionExpiresAtMillis
+    if (expiresAt != null && expiresAt <= nowMs) return session
+    val activeShape = session.hasActiveSubscription ||
+        (session.subscription == null && session.managedAiEnabled)
+    if (!activeShape) return session
+    return session.copy(lastStatusAtMs = nowMs)
+}
+
+/**
  * Sesión IA cifrada con EncryptedSharedPreferences/Keystore. Nunca persiste el
  * `purchase_token`: Play Billing lo conserva y [com.gastos.repository.AccountPurchaseProvider]
  * lo entrega en memoria. Si el Keystore no abre, la sesión vive solo en memoria para no
@@ -29,12 +50,18 @@ class DataStoreAccountSessionStore @Inject constructor(
 ) : AccountSessionStore {
 
     private val prefs: SharedPreferences? = runCatching { openEncrypted(context) }.getOrNull()
-    private val _state = MutableStateFlow(prefs?.toState() ?: AccountSessionState())
+    private val _state: MutableStateFlow<AccountSessionState>
 
     init {
         // Borra la copia en claro de versiones intermedias de la PR (nunca llegó a release).
         runCatching {
             java.io.File(context.filesDir, "datastore/finai_account_session.preferences_pb").delete()
+        }
+        val loaded = prefs?.toState() ?: AccountSessionState()
+        val migrated = seedLegacyStatusTimestamp(loaded, System.currentTimeMillis())
+        _state = MutableStateFlow(migrated)
+        if (migrated != loaded) {
+            edit { it.putLong(Keys.LAST_STATUS_AT, migrated.lastStatusAtMs!!) }
         }
     }
     override val state: StateFlow<AccountSessionState> = _state.asStateFlow()
@@ -49,13 +76,16 @@ class DataStoreAccountSessionStore @Inject constructor(
     ) {
         val expiry = expiresAt?.let(::parseExpiryMillis)
         val resolvedPlan = subscription?.basePlanId ?: basePlanId
+        val nowMs = System.currentTimeMillis()
         edit { prefs ->
             prefs.putString(Keys.SESSION_TOKEN, sessionToken)
             if (expiry != null) prefs.putLong(Keys.SESSION_EXPIRES_AT, expiry) else prefs.remove(Keys.SESSION_EXPIRES_AT)
             prefs.writeSubscription(subscription)
             prefs.writeQuota(quota)
+            prefs.putLong(Keys.LAST_STATUS_AT, nowMs)
             prefs.putBoolean(Keys.MANAGED_ENABLED, true)
             prefs.putBoolean(Keys.NEEDS_RELINK, false)
+            prefs.putBoolean(Keys.DEVICE_UNLINKED, false)
             prefs.remove(Keys.WARNING)
             // Solo se guarda el plan ya resuelto; el purchase_token no se persiste.
             if (resolvedPlan != null) prefs.putString(Keys.BASE_PLAN_ID, resolvedPlan) else prefs.remove(Keys.BASE_PLAN_ID)
@@ -67,7 +97,9 @@ class DataStoreAccountSessionStore @Inject constructor(
             quota = mergeQuota(_state.value.quota, quota),
             managedAiEnabled = true,
             needsRelink = false,
-            warning = null
+            deviceUnlinked = false,
+            warning = null,
+            lastStatusAtMs = nowMs
         )
     }
 
@@ -88,6 +120,11 @@ class DataStoreAccountSessionStore @Inject constructor(
         _state.value = _state.value.copy(subscription = subscription)
     }
 
+    override suspend fun markStatusChecked(atMs: Long) {
+        edit { it.putLong(Keys.LAST_STATUS_AT, atMs) }
+        _state.value = _state.value.copy(lastStatusAtMs = atMs)
+    }
+
     override suspend fun setManagedEnabled(enabled: Boolean) {
         edit { it.putBoolean(Keys.MANAGED_ENABLED, enabled) }
         _state.value = _state.value.copy(managedAiEnabled = enabled)
@@ -96,6 +133,11 @@ class DataStoreAccountSessionStore @Inject constructor(
     override suspend fun setNeedsRelink(enabled: Boolean) {
         edit { it.putBoolean(Keys.NEEDS_RELINK, enabled) }
         _state.value = _state.value.copy(needsRelink = enabled)
+    }
+
+    override suspend fun setDeviceUnlinked(unlinked: Boolean) {
+        edit { it.putBoolean(Keys.DEVICE_UNLINKED, unlinked) }
+        _state.value = _state.value.copy(deviceUnlinked = unlinked)
     }
 
     override suspend fun setWarning(message: String?) {
@@ -124,7 +166,9 @@ class DataStoreAccountSessionStore @Inject constructor(
         quota = toQuota(),
         managedAiEnabled = getBoolean(Keys.MANAGED_ENABLED, false),
         needsRelink = getBoolean(Keys.NEEDS_RELINK, false),
-        warning = getString(Keys.WARNING, null)
+        deviceUnlinked = getBoolean(Keys.DEVICE_UNLINKED, false),
+        warning = getString(Keys.WARNING, null),
+        lastStatusAtMs = getLong(Keys.LAST_STATUS_AT, 0L).takeIf { it > 0L }
     )
 
     private fun SharedPreferences.Editor.writeSubscription(subscription: SubscriptionInfo?) {
@@ -210,7 +254,9 @@ class DataStoreAccountSessionStore @Inject constructor(
         const val BASE_PLAN_ID = "base_plan_id"
         const val MANAGED_ENABLED = "managed_enabled"
         const val NEEDS_RELINK = "needs_relink"
+        const val DEVICE_UNLINKED = "device_unlinked"
         const val WARNING = "warning"
+        const val LAST_STATUS_AT = "last_status_at"
         const val SUB_PRODUCT_ID = "sub_product_id"
         const val SUB_BASE_PLAN_ID = "sub_base_plan_id"
         const val SUB_ESTADO = "sub_estado"

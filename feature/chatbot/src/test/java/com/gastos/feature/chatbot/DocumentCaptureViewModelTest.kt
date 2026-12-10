@@ -276,4 +276,18 @@ class DocumentCaptureViewModelTest {
         assertEquals(incomplete, model.state.value.evidence)
         coVerify(exactly = 1) { store.save(any(), any()) }
     }
+
+    @Test fun `capture start failure offers retry with the same photo`() = runTest(dispatcher) {
+        coEvery { store.start(any()) } throws IllegalStateException("disk full")
+        model.processImage(uri)
+        advanceUntilIdle()
+        assertNull(model.state.value.selected)
+        assertTrue(model.state.value.canRetryLastCapture)
+
+        coEvery { store.start(any()) } returns CaptureStart.Duplicate(emptyList())
+        model.retryLastCapture()
+        advanceUntilIdle()
+        assertFalse(model.state.value.canRetryLastCapture)
+        coVerify(exactly = 2) { store.start(uri) }
+    }
 }

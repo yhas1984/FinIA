@@ -4,7 +4,8 @@ import { resetFirebaseCaches } from "../src/firebase";
 import { resetGoogleCaches } from "../src/google";
 import { resetSessionKeyCache } from "../src/session";
 import { resetRateLimiter } from "../src/rate-limit";
-import { sha256Base64Url } from "../src/util";
+import { createSessionToken } from "../src/session";
+import { sha256Base64Url, sha256Hex } from "../src/util";
 import type { Deps } from "../src/deps";
 import type { Env } from "../src/env";
 import {
@@ -20,6 +21,7 @@ import {
   request,
   signFirebaseToken,
   subscriptionPlay,
+  uuid,
   type TestKeys,
 } from "./helpers";
 
@@ -50,9 +52,13 @@ describe("subscription verification and status", () => {
     firebaseToken = await signFirebaseToken(env, keys, { uid: UID });
   });
 
-  function verify(body: Record<string, unknown>, headers: Record<string, string> = {}) {
+  function verify(
+    body: Record<string, unknown>,
+    headers: Record<string, string> = { "x-device-instance-id": "device-0001" },
+    path = "/v2/subscriptions/verify",
+  ) {
     return handleRequest(
-      request("/v2/subscriptions/verify", {
+      request(path, {
         method: "POST",
         token: firebaseToken,
         headers,
@@ -332,6 +338,7 @@ describe("subscription verification and status", () => {
       request("/v2/subscriptions/verify", {
         method: "POST",
         token: secondUserToken,
+        headers: { "x-device-instance-id": "device-0001" },
         ...jsonBody({
           product_type: "subs",
           product_id: "finai_ai_150",
@@ -379,7 +386,7 @@ describe("subscription verification and status", () => {
     expect(((await reused.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
   });
 
-  it("enforces three active devices and allows the same device to refresh", async () => {
+  it("keeps three simultaneous devices by replacing the least recently used", async () => {
     mock.playSubscription = subscriptionPlay();
     const body = {
       product_type: "subs",
@@ -390,12 +397,579 @@ describe("subscription verification and status", () => {
       const response = await verify(body, { "x-device-instance-id": device });
       expect(response.status).toBe(200);
     }
-    const fourth = await verify(body, { "x-device-instance-id": "device-0004" });
-    expect(fourth.status).toBe(403);
-    expect(((await fourth.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
+    // Con los 3 slots ocupados, un móvil nuevo no sustituye a nadie sin confirmación.
+    const hash = await sha256Base64Url(PURCHASE);
+    const blocked = await verify(body, { "x-device-instance-id": "device-0004" });
+    expect(blocked.status).toBe(403);
+    expect(((await blocked.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+    expect(
+      (db.docs.get(`entitlements/${hash}`)?.dispositivos as Array<{ id_hash: string }>).map(
+        (item) => item.id_hash,
+      ),
+    ).not.toContain(await sha256Hex("device-0004"));
+
+    // La confirmación explícita («Recuperar este móvil») sí sustituye al más antiguo.
+    const fourth = await verify(
+      body,
+      { "x-device-instance-id": "device-0004" },
+      "/v2/subscriptions/verify?recover=true",
+    );
+    expect(fourth.status).toBe(200);
+
+    const devices = db.docs.get(`entitlements/${hash}`)?.dispositivos as Array<{
+      id_hash: string;
+    }>;
+    expect(devices).toHaveLength(3);
+    expect(devices.map((item) => item.id_hash)).toEqual([
+      await sha256Hex("device-0002"),
+      await sha256Hex("device-0003"),
+      await sha256Hex("device-0004"),
+    ]);
 
     const same = await verify(body, { "x-device-instance-id": "device-0002" });
     expect(same.status).toBe(200);
+  });
+
+  it("replaces the least recently used device when renewing a session", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    await verify(body, {
+      "x-device-instance-id": "device-0001",
+    });
+    for (const device of ["device-0002", "device-0003", "device-0004"]) {
+      const response = await handleRequest(
+        request(device === "device-0004"
+          ? "/v2/subscriptions/session?recover=true"
+          : "/v2/subscriptions/session", {
+          method: "POST",
+          token: firebaseToken,
+          headers: { "x-device-instance-id": device },
+        }),
+        env,
+        deps,
+      );
+      expect(response.status).toBe(200);
+    }
+
+    const hash = await sha256Base64Url(PURCHASE);
+    const devices = db.docs.get(`entitlements/${hash}`)?.dispositivos as Array<{
+      id_hash: string;
+    }>;
+    expect(devices).toHaveLength(3);
+    expect(devices.map((item) => item.id_hash)).toEqual([
+      await sha256Hex("device-0002"),
+      await sha256Hex("device-0003"),
+      await sha256Hex("device-0004"),
+    ]);
+
+    const sameDevice = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0002" },
+      }),
+      env,
+      deps,
+    );
+    expect(sameDevice.status).toBe(200);
+  });
+
+  it("does not give an evicted device its slot back without recover=true", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    for (const device of ["device-0001", "device-0002", "device-0003"]) {
+      expect((await verify(body, { "x-device-instance-id": device })).status).toBe(200);
+    }
+    // El cuarto entra solo con confirmación y expulsa al más antiguo (device-0001).
+    expect(
+      (
+        await verify(
+          body,
+          { "x-device-instance-id": "device-0004" },
+          "/v2/subscriptions/verify?recover=true",
+        )
+      ).status,
+    ).toBe(200);
+
+    const path = `entitlements/${await sha256Base64Url(PURCHASE)}`;
+    const before = db.docs.get(path)?.dispositivos as Array<{ id_hash: string }>;
+    expect(before.map((item) => item.id_hash)).not.toContain(
+      await sha256Hex("device-0001"),
+    );
+
+    // Un token caducado en el móvil expulsado llama a /session: sin recover no recupera
+    // el slot ni modifica la lista.
+    const silent = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
+      env,
+      deps,
+    );
+    expect(silent.status).toBe(403);
+    expect(((await silent.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+    expect(db.docs.get(path)?.dispositivos).toEqual(before);
+
+    // La confirmación explícita sí recupera el slot y sustituye al más antiguo.
+    const recovered = await handleRequest(
+      request("/v2/subscriptions/session?recover=true", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
+      env,
+      deps,
+    );
+    expect(recovered.status).toBe(200);
+    const after = db.docs.get(path)?.dispositivos as Array<{ id_hash: string }>;
+    expect(after.map((item) => item.id_hash)).toContain(await sha256Hex("device-0001"));
+    expect(after.map((item) => item.id_hash)).not.toContain(await sha256Hex("device-0002"));
+  });
+
+  it("checks a device slot without emitting a session or touching the LRU", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    for (const device of ["device-0001", "device-0002", "device-0003"]) {
+      expect((await verify(body, { "x-device-instance-id": device })).status).toBe(200);
+    }
+    const path = `entitlements/${await sha256Base64Url(PURCHASE)}`;
+    const oldTimestamps = [
+      NOW - 3 * 60 * 60 * 1000,
+      NOW - 2 * 60 * 60 * 1000,
+      NOW - 60 * 60 * 1000,
+    ];
+    db.docs.get(path)!.dispositivos = (
+      db.docs.get(path)!.dispositivos as Array<{ id_hash: string }>
+    ).map((item, index) => ({ ...item, visto_en_ms: oldTimestamps[index] }));
+    const frozen = structuredClone(db.docs.get(path)?.dispositivos);
+
+    const linked = await handleRequest(
+      request("/v2/subscriptions/device", {
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0002" },
+      }),
+      env,
+      deps,
+    );
+    expect(linked.status).toBe(200);
+    const linkedBody = (await linked.json()) as Record<string, unknown>;
+    expect(linkedBody.vinculado).toBe(true);
+    expect(linkedBody.session_token).toBeUndefined();
+
+    const absent = await handleRequest(
+      request("/v2/subscriptions/device", {
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0004" },
+      }),
+      env,
+      deps,
+    );
+    expect(absent.status).toBe(403);
+    const absentBody = (await absent.json()) as Record<string, unknown>;
+    expect(absentBody.codigo).toBe("DISPOSITIVO_NO_VINCULADO");
+    expect(absentBody.session_token).toBeUndefined();
+
+    // Comprobar el slot no es usarlo: ni la lista ni visto_en_ms cambian.
+    expect(db.docs.get(path)?.dispositivos).toEqual(frozen);
+  });
+
+  it("rejects checking a device slot without the device header", async () => {
+    await subscribe();
+    const response = await handleRequest(
+      request("/v2/subscriptions/device", { token: firebaseToken }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe(
+      "ENTRADA_INVALIDA",
+    );
+  });
+
+  it("revokes the evicted device session on status and AI", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    const first = await verify(body, { "x-device-instance-id": "device-0001" });
+    expect(first.status).toBe(200);
+    const firstSession = String(
+      ((await first.json()) as Record<string, unknown>).session_token,
+    );
+    for (const device of ["device-0002", "device-0003", "device-0004"]) {
+      const response = await verify(
+        body,
+        { "x-device-instance-id": device },
+        device === "device-0004"
+          ? "/v2/subscriptions/verify?recover=true"
+          : "/v2/subscriptions/verify",
+      );
+      expect(response.status).toBe(200);
+      if (device === "device-0004") {
+        const fourthSession = String(
+          ((await response.json()) as Record<string, unknown>).session_token,
+        );
+        const alive = await handleRequest(
+          request("/v2/subscriptions/status", {
+            token: fourthSession,
+            headers: { "x-device-instance-id": device },
+          }),
+          env,
+          deps,
+        );
+        expect(alive.status).toBe(200);
+      }
+    }
+
+    const evicted = await handleRequest(
+      request("/v2/subscriptions/status", {
+        token: firstSession,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
+      env,
+      deps,
+    );
+    expect(evicted.status).toBe(403);
+    expect(((await evicted.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+
+    const chat = await handleRequest(
+      request("/v2/ai/chat", {
+        method: "POST",
+        token: firstSession,
+        headers: {
+          "x-idempotency-key": uuid(),
+          "x-app-package": env.PLAY_PACKAGE_NAME,
+          "x-device-instance-id": "device-0001",
+        },
+        ...jsonBody({
+          modo: "chat",
+          mensajes: [{ rol: "user", texto: "hola" }],
+          pais_fiscal: "ES",
+          moneda_defecto: "EUR",
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(chat.status).toBe(403);
+    expect(((await chat.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+  });
+
+  it("rejects a session used from another device or without the header", async () => {
+    const { session } = await subscribe();
+
+    const missing = await handleRequest(
+      request("/v2/subscriptions/status", { token: session }),
+      env,
+      deps,
+    );
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+
+    const other = await handleRequest(
+      request("/v2/subscriptions/status", {
+        token: session,
+        headers: { "x-device-instance-id": "device-0002" },
+      }),
+      env,
+      deps,
+    );
+    expect(other.status).toBe(403);
+    expect(((await other.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+  });
+
+  it("keeps accepting a legacy session without device until it expires", async () => {
+    await subscribe();
+    const tokenHash = await sha256Base64Url(PURCHASE);
+    const legacy = await createSessionToken(
+      env,
+      { uid: UID, tokenHash, pkg: "com.gastos.ingresos" },
+      NOW,
+    );
+    const status = await handleRequest(
+      request("/v2/subscriptions/status", { token: legacy.token }),
+      env,
+      deps,
+    );
+    expect(status.status).toBe(200);
+
+    const refresh = await handleRequest(
+      request("/v2/subscriptions/status?refrescar=true", {
+        token: legacy.token,
+        headers: { "x-purchase-token": PURCHASE },
+      }),
+      env,
+      deps,
+    );
+    // Un token legacy puede refrescar su estado: la ruta no emite tokens ni ocupa slot.
+    expect(refresh.status).toBe(200);
+  });
+
+  it("rejects renewing a session without the device header", async () => {
+    await subscribe();
+    const cases: Array<Record<string, string>> = [{}, { "x-device-instance-id": "" }];
+    for (const headers of cases) {
+      const response = await handleRequest(
+        request("/v2/subscriptions/session", {
+          method: "POST",
+          token: firebaseToken,
+          headers,
+        }),
+        env,
+        deps,
+      );
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+    }
+  });
+
+  it("rejects verifying a subscription without the device header", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const cases: Array<Record<string, string>> = [{}, { "x-device-instance-id": "" }];
+    for (const headers of cases) {
+      const response = await verify(
+        {
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: PURCHASE,
+        },
+        headers,
+      );
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
+    }
+  });
+
+  it("rejects an inapp verification without the device header", async () => {
+    mock.playProduct = productPurchase();
+    const response = await handleRequest(
+      request("/v2/subscriptions/verify", {
+        method: "POST",
+        token: firebaseToken,
+        ...jsonBody({
+          product_type: "inapp",
+          product_id: "finai_premium",
+          purchase_token: PURCHASE,
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe(
+      "ENTRADA_INVALIDA",
+    );
+  });
+
+  it("never issues a session without the device header", async () => {
+    mock.playSubscription = subscriptionPlay();
+
+    const verified = await handleRequest(
+      request("/v2/subscriptions/verify", {
+        method: "POST",
+        token: firebaseToken,
+        ...jsonBody({
+          package_name: "com.gastos.ingresos",
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          base_plan_id: "mensual",
+          purchase_token: PURCHASE,
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(verified.status).toBe(400);
+    const verifiedBody = (await verified.json()) as Record<string, unknown>;
+    expect(verifiedBody.codigo).toBe("ENTRADA_INVALIDA");
+    expect(verifiedBody.session_token).toBeUndefined();
+
+    const renewed = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+      }),
+      env,
+      deps,
+    );
+    expect(renewed.status).toBe(400);
+    const renewedBody = (await renewed.json()) as Record<string, unknown>;
+    expect(renewedBody.codigo).toBe("ENTRADA_INVALIDA");
+    expect(renewedBody.session_token).toBeUndefined();
+
+    // Ninguna de las dos peticiones crea entitlement ni ocupa slot.
+    expect(db.docs.get(`entitlements/${await sha256Base64Url(PURCHASE)}`)).toBeUndefined();
+  });
+
+  it("returns DISPOSITIVO_NO_VINCULADO to an evicted device even without the header", async () => {
+    mock.playSubscription = subscriptionPlay();
+    const body = {
+      product_type: "subs",
+      product_id: "finai_ai_150",
+      purchase_token: PURCHASE,
+    };
+    const first = await verify(body, { "x-device-instance-id": "device-0001" });
+    expect(first.status).toBe(200);
+    const evictedSession = String(
+      ((await first.json()) as Record<string, unknown>).session_token,
+    );
+    for (const device of ["device-0002", "device-0003", "device-0004"]) {
+      expect(
+        (
+          await verify(
+            body,
+            { "x-device-instance-id": device },
+            device === "device-0004"
+              ? "/v2/subscriptions/verify?recover=true"
+              : "/v2/subscriptions/verify",
+          )
+        ).status,
+      ).toBe(200);
+    }
+
+    // El expulsado que omite la cabecera no obtiene 400 genérico ni sesión: recibe el 403
+    // propio para que la app ofrezca recuperar el slot.
+    const status = await handleRequest(
+      request("/v2/subscriptions/status", { token: evictedSession }),
+      env,
+      deps,
+    );
+    expect(status.status).toBe(403);
+    expect(((await status.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+
+    const chat = await handleRequest(
+      request("/v2/ai/chat", {
+        method: "POST",
+        token: evictedSession,
+        headers: {
+          "x-idempotency-key": uuid(),
+          "x-app-package": env.PLAY_PACKAGE_NAME,
+        },
+        ...jsonBody({
+          modo: "chat",
+          mensajes: [{ rol: "user", texto: "hola" }],
+          pais_fiscal: "ES",
+          moneda_defecto: "EUR",
+        }),
+      }),
+      env,
+      deps,
+    );
+    expect(chat.status).toBe(403);
+    expect(((await chat.json()) as Record<string, unknown>).codigo).toBe(
+      "DISPOSITIVO_NO_VINCULADO",
+    );
+  });
+
+  it("touches the device slot on real use so the LRU does not evict an active phone", async () => {
+    const hashes = {
+      one: await sha256Hex("device-0001"),
+      two: await sha256Hex("device-0002"),
+      three: await sha256Hex("device-0003"),
+    };
+    mock.playSubscription = subscriptionPlay();
+    const first = await verify(
+      {
+        product_type: "subs",
+        product_id: "finai_ai_150",
+        purchase_token: PURCHASE,
+      },
+      { "x-device-instance-id": "device-0001" },
+    );
+    const firstSession = String(
+      ((await first.json()) as Record<string, unknown>).session_token,
+    );
+    for (const device of ["device-0002", "device-0003"]) {
+      expect((await verify(
+        {
+          product_type: "subs",
+          product_id: "finai_ai_150",
+          purchase_token: PURCHASE,
+        },
+        { "x-device-instance-id": device },
+      )).status).toBe(200);
+    }
+
+    const path = `entitlements/${await sha256Base64Url(PURCHASE)}`;
+    const entitlement = db.docs.get(path)!;
+    entitlement.dispositivos = [
+      { id_hash: hashes.one, visto_en_ms: NOW - 2 * 60 * 60 * 1000 },
+      { id_hash: hashes.two, visto_en_ms: NOW - 60 * 60 * 1000 },
+      { id_hash: hashes.three, visto_en_ms: NOW - 30 * 60 * 1000 },
+    ];
+
+    const useDeps = makeDeps(env, db, mock, () => NOW + 10 * 60 * 1000);
+    const used = await handleRequest(
+      request("/v2/subscriptions/status", {
+        token: firstSession,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
+      env,
+      useDeps,
+    );
+    expect(used.status).toBe(200);
+
+    const joinDeps = makeDeps(env, db, mock, () => NOW + 20 * 60 * 1000);
+    const fourth = await handleRequest(
+      request("/v2/subscriptions/session?recover=true", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0004" },
+      }),
+      env,
+      joinDeps,
+    );
+    expect(fourth.status).toBe(200);
+
+    const devices = (db.docs.get(path)?.dispositivos as Array<{ id_hash: string }>).map(
+      (item) => item.id_hash,
+    );
+    expect(devices).toContain(hashes.one);
+    expect(devices).not.toContain(hashes.two);
+    expect(devices).toContain(await sha256Hex("device-0004"));
+  });
+
+  it("rejects an invalid device header when renewing a session", async () => {
+    await subscribe();
+    const response = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "not a valid device id!" },
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ENTRADA_INVALIDA");
   });
 
   it("rejects a base plan outside mensual/anual", async () => {
@@ -469,7 +1043,10 @@ describe("subscription verification and status", () => {
   it("returns subscription status and quota headers for a valid session", async () => {
     const { session } = await subscribe();
     const response = await handleRequest(
-      request("/v2/subscriptions/status", { token: session }),
+      request("/v2/subscriptions/status", {
+        token: session,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
       env,
       deps,
     );
@@ -481,8 +1058,49 @@ describe("subscription verification and status", () => {
       product_id: "finai_ai_150",
       base_plan_id: "mensual",
       estado: "ACTIVA",
+      auto_renovacion: true,
+      fin_periodo_play: PERIOD_END,
     });
     expect(body.fallback).toEqual({ modo_manual_disponible: true, byok_disponible: true });
+  });
+
+  it("renews a session with the account identity without the local purchase token", async () => {
+    await subscribe();
+    const response = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: {
+          "X-App-Package": "com.gastos.ingresos",
+          "x-device-instance-id": "device-0001",
+        },
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.ok).toBe(true);
+    expect(body.session_token).toBeTruthy();
+    expect(body.session_token).not.toBe("");
+    const subscription = body.suscripcion as Record<string, unknown>;
+    expect(subscription.estado).toBe("ACTIVA");
+    expect(subscription.fin_periodo_play).toBe(PERIOD_END);
+    expect(body.cuota_restante).toBeTruthy();
+  });
+
+  it("refuses to renew a session when the account has no active subscription", async () => {
+    const response = await handleRequest(
+      request("/v2/subscriptions/session", {
+        method: "POST",
+        token: firebaseToken,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
+      env,
+      deps,
+    );
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as Record<string, unknown>).codigo).toBe("SIN_SUSCRIPCION");
   });
 
   it("rate limits subscription verification per account", async () => {
@@ -507,7 +1125,10 @@ describe("subscription verification and status", () => {
     const refreshed = await handleRequest(
       request("/v2/subscriptions/status?refrescar=true", {
         token: session,
-        headers: { "x-purchase-token": PURCHASE },
+        headers: {
+          "x-purchase-token": PURCHASE,
+          "x-device-instance-id": "device-0001",
+        },
       }),
       env,
       deps,
@@ -517,7 +1138,10 @@ describe("subscription verification and status", () => {
     const wrong = await handleRequest(
       request("/v2/subscriptions/status?refrescar=true", {
         token: session,
-        headers: { "x-purchase-token": "purchase_token_other_abcdefghijklmnop" },
+        headers: {
+          "x-purchase-token": "purchase_token_other_abcdefghijklmnop",
+          "x-device-instance-id": "device-0001",
+        },
       }),
       env,
       deps,
@@ -548,7 +1172,10 @@ describe("subscription verification and status", () => {
     const ent = db.docs.get(`entitlements/${hash}`);
     db.docs.set(`entitlements/${hash}`, { ...ent, estado: "ACTIVA", fin_periodo_ms: NOW - 1000 });
     const expired = await handleRequest(
-      request("/v2/subscriptions/status", { token: session }),
+      request("/v2/subscriptions/status", {
+        token: session,
+        headers: { "x-device-instance-id": "device-0001" },
+      }),
       env,
       deps,
     );

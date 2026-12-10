@@ -63,7 +63,14 @@ data class AccountSessionState(
     val managedAiEnabled: Boolean = false,
     /** Token/compra presente pero hay que volver a vincular (no es cuota agotada). */
     val needsRelink: Boolean = false,
-    val warning: String? = null
+    /** Este móvil perdió su slot de los 3; la suscripción sigue existiendo en la cuenta. */
+    val deviceUnlinked: Boolean = false,
+    val warning: String? = null,
+    /**
+     * Momento de la última verificación del estado con `/v2` (o del vínculo verificado).
+     * El entitlement local caduca a los 7 días sin una confirmación reciente.
+     */
+    val lastStatusAtMs: Long? = null
 ) {
     val hasActiveSubscription: Boolean
         get() = sessionToken != null && subscription?.estado in setOf("ACTIVA", "EN_GRACIA", "CANCELADA_CON_ACCESO")

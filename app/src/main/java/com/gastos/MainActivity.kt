@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
@@ -195,6 +196,8 @@ class MainActivity : ComponentActivity() {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         settingsViewModel.onAppResumed()
+                        // Refresca /v2 si la sesión lleva más de 24 h sin comprobarse.
+                        this@MainActivity.accountCoordinator.onAppResumed()
                         this@MainActivity.reviveWalletCapture()
                     } else if (event == Lifecycle.Event.ON_PAUSE) {
                         settingsViewModel.onAppPaused()
@@ -250,8 +253,9 @@ class MainActivity : ComponentActivity() {
                 CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
             }
             val accountSession by aiSessionProvider.state.collectAsStateWithLifecycle()
-            val hasManagedAiSubscription =
-                accountSession.sessionToken != null && accountSession.managedAiEnabled
+            // Mismo gate que Ajustes/Premium: una sesión STALE no abre el chat gestionado;
+            // Inicio muestra el JIT para reconectar en vez de un error 401.
+            val hasManagedAiSubscription = AiSessionAccess.grantsPro(accountSession)
             GastosEIngresosTheme(
                 darkMode = uiState.settings.darkMode,
                 reformEnabled = reformEnabled
@@ -386,6 +390,9 @@ fun FinAIApp(
     var showAddMovement by rememberSaveable { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
+    var pendingProfileMode by rememberSaveable { mutableStateOf<UserProfileMode?>(null) }
+    var pendingPostOnboardingRoute by rememberSaveable { mutableStateOf<String?>(null) }
+    var skipWelcomeAfterAiChoice by rememberSaveable { mutableStateOf(false) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var restorePassword by remember { mutableStateOf("") }
 
@@ -428,12 +435,14 @@ fun FinAIApp(
         selectedProfileMode,
         currentDestination?.route,
         settingsState.settings.onboardingSeen,
+        skipWelcomeAfterAiChoice,
         dashboardState.isLoading,
         dashboardState.totalFacturas,
         dashboardState.totalIngresosCount
     ) {
         if (!welcomeShownHandled &&
             !settingsState.isLoading &&
+            !skipWelcomeAfterAiChoice &&
             selectedProfileMode != null &&
             currentDestination != null &&
             !dashboardState.isLoading &&
@@ -489,14 +498,14 @@ fun FinAIApp(
                 contentDescription = stringResource(R.string.open_ai_assistant),
                 onClick = {
                     settingsModel.markAssistantFabOnboardingSeen()
-                    if (HomeAiAccess.shouldOpenChat(
-                            byokKey = settingsState.settings.geminiApiKey,
-                            hasManagedSubscription = hasManagedAiSubscription
-                        )
-                    ) {
-                        navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
-                    } else {
-                        jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
+                    when (HomeAiAccess.entryAction(
+                        byokKey = settingsState.settings.geminiApiKey,
+                        hasManagedSubscription = hasManagedAiSubscription
+                    )) {
+                        HomeAiEntryAction.OPEN_CHAT ->
+                            navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+                        HomeAiEntryAction.SHOW_JIT ->
+                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
                     }
                 },
                 shape = CircleShape,
@@ -612,15 +621,44 @@ fun FinAIApp(
             (context as? android.app.Activity)?.intent?.getStringExtra("utm_campaign")
         }
         val campaign = attribution?.campaign?.slug ?: intentCampaign
-        com.gastos.ui.welcome.ProfileModeSelectionScreen(
-            onSelectMode = { mode ->
-                settingsModel.updateUserProfileMode(mode)
-                settingsModel.markOnboardingSeen()
-            },
-            onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
-            campaign = campaign
-        )
+        val onboardingMode = pendingProfileMode
+        if (onboardingMode == null) {
+            com.gastos.ui.welcome.ProfileModeSelectionScreen(
+                onSelectMode = { mode ->
+                    if (settingsState.isAiIncludedEnabled) {
+                        // Paso 2 opcional: no se guarda el perfil hasta elegir cómo usar la IA.
+                        pendingProfileMode = mode
+                    } else {
+                        settingsModel.updateUserProfileMode(mode)
+                        settingsModel.markOnboardingSeen()
+                    }
+                },
+                onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+                campaign = campaign
+            )
+        } else {
+            com.gastos.ui.welcome.AiModeChoiceScreen(
+                monthlyPrice = settingsState.aiPlanOffers
+                    .firstOrNull { it.basePlanId == com.gastos.feature.settings.BillingCatalog.AI_BASE_PLAN_MONTHLY }
+                    ?.priceSummary,
+                onChoose = { choice ->
+                    settingsModel.updateUserProfileMode(onboardingMode)
+                    settingsModel.markOnboardingSeen()
+                    val route = com.gastos.ui.welcome.postOnboardingRouteFor(choice)
+                    if (route != null) skipWelcomeAfterAiChoice = true
+                    pendingPostOnboardingRoute = route
+                },
+                onBack = { pendingProfileMode = null }
+            )
+        }
     } else {
+    LaunchedEffect(pendingPostOnboardingRoute) {
+        val route = pendingPostOnboardingRoute
+        if (route != null) {
+            pendingPostOnboardingRoute = null
+            navController.navigate(route) { launchSingleTop = true }
+        }
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -758,8 +796,34 @@ fun FinAIApp(
                             if (reformEnabled) Screen.Movements.route else Screen.Invoices.route
                         ) { launchSingleTop = true }
                     },
-                    onNavigateToChat = { navController.navigate(Routes.CHATBOT) },
+                    onNavigateToChat = {
+                        when (HomeAiAccess.entryAction(
+                            byokKey = settingsState.settings.geminiApiKey,
+                            hasManagedSubscription = hasManagedAiSubscription
+                        )) {
+                            HomeAiEntryAction.OPEN_CHAT ->
+                                navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+                            HomeAiEntryAction.SHOW_JIT ->
+                                jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
+                        }
+                    },
+                    onScanTicket = {
+                        when (HomeAiAccess.entryAction(
+                            byokKey = settingsState.settings.geminiApiKey,
+                            hasManagedSubscription = hasManagedAiSubscription
+                        )) {
+                            HomeAiEntryAction.OPEN_CHAT ->
+                                navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+                            HomeAiEntryAction.SHOW_JIT ->
+                                jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
+                        }
+                    },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
+                    onNavigateToAccount = {
+                        navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.ACCOUNT.name}") {
+                            launchSingleTop = true
+                        }
+                    },
                     onNavigateToBackup = {
                         navController.navigate(Routes.BACKUP) { launchSingleTop = true }
                     },
@@ -849,6 +913,18 @@ fun FinAIApp(
                     onOpenReceipt = ::openByUuid,
                     onManualEntry = { income -> navController.navigate(if (income) "edit_income/0" else "edit_invoice/0") },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
+                    isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
+                    aiMonthlyPrice = settingsState.aiPlanOffers
+                        .firstOrNull { it.basePlanId == com.gastos.feature.settings.BillingCatalog.AI_BASE_PLAN_MONTHLY }
+                        ?.priceSummary,
+                    onNavigateToAiIncluded = {
+                        navController.navigate("premium?focus=ai") { launchSingleTop = true }
+                    },
+                    onNavigateToGeminiSettings = {
+                        navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.GEMINI.name}") {
+                            launchSingleTop = true
+                        }
+                    },
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -892,6 +968,9 @@ fun FinAIApp(
                     viewModel = settingsModel,
                     page = section,
                     embeddedInShell = reformEnabled,
+                    onNavigateToPremium = {
+                        navController.navigate("premium?focus=ai") { launchSingleTop = true }
+                    },
                     onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
                     onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
                 )
@@ -904,8 +983,21 @@ fun FinAIApp(
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
-            composable(Routes.PREMIUM) {
-                PremiumScreen(onNavigateBack = { navController.popBackStack() }, viewModel = settingsModel)
+            composable(
+                route = "${Routes.PREMIUM}?focus={focus}",
+                arguments = listOf(
+                    androidx.navigation.navArgument("focus") {
+                        type = androidx.navigation.NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { entry ->
+                PremiumScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    viewModel = settingsModel,
+                    focusAiIncluded = premiumFocusAiIncluded(entry.arguments?.getString("focus"))
+                )
             }
             navigation(startDestination = Routes.BACKUP, route = "data_graph") {
                 composable(Routes.BACKUP) { entry ->
@@ -973,14 +1065,13 @@ fun FinAIApp(
                         }
                     },
                     onScanWithAi = {
-                        if (HomeAiAccess.shouldOpenChat(
-                                byokKey = settingsState.settings.geminiApiKey,
-                                hasManagedSubscription = hasManagedAiSubscription
-                            )
-                        ) {
-                            navController.navigate(Routes.CHATBOT)
-                        } else {
-                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
+                        when (HomeAiAccess.entryAction(
+                            byokKey = settingsState.settings.geminiApiKey,
+                            hasManagedSubscription = hasManagedAiSubscription
+                        )) {
+                            HomeAiEntryAction.OPEN_CHAT -> navController.navigate(Routes.CHATBOT)
+                            HomeAiEntryAction.SHOW_JIT ->
+                                jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
                         }
                     }
                 )
@@ -1189,12 +1280,15 @@ fun FinAIApp(
         com.gastos.feature.chatbot.AiJitSheet(
             trigger = trigger,
             isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
+            aiMonthlyPrice = settingsState.aiPlanOffers
+                .firstOrNull { it.basePlanId == com.gastos.feature.settings.BillingCatalog.AI_BASE_PLAN_MONTHLY }
+                ?.priceSummary,
             onUseOwnGeminiKey = {
                 navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.GEMINI.name}") { launchSingleTop = true }
             },
             onActivateAiIncluded = {
                 jitTrigger = null
-                navController.navigate(Routes.PREMIUM) { launchSingleTop = true }
+                navController.navigate("premium?focus=ai") { launchSingleTop = true }
             },
             onContinueManual = {},
             onOpenPrivacyInfo = {
@@ -1239,6 +1333,10 @@ internal fun shouldShowAssistantFabOnboarding(
     seen: Boolean
 ): Boolean = reformEnabled && onDashboard && !seen && fontScale < 1.3f
 
+/** `premium?focus=ai` abre la suscripción de IA Incluida arriba del todo. */
+internal fun premiumFocusAiIncluded(focus: String?): Boolean =
+    focus?.equals("ai", ignoreCase = true) == true
+
 /** Con bottomBar, el Scaffold ya deja el snackbar sobre la NavigationBar. */
 internal fun snackbarUsesNavigationInset(showBottomBar: Boolean): Boolean = !showBottomBar
 
@@ -1246,6 +1344,12 @@ internal fun snackbarUsesNavigationInset(showBottomBar: Boolean): Boolean = !sho
 internal fun snackbarBottomPadding(hasFloatingButton: Boolean): Dp =
     if (hasFloatingButton) 80.dp else 16.dp
 
+
+/**
+ * A 200 % la etiqueta «Ajustes» no cabe en un carril de 82 dp. Por encima de 1,5× se ocultan
+ * las cinco etiquetas; el icono conserva su `contentDescription` para TalkBack.
+ */
+internal fun bottomBarLabelsVisible(fontScale: Float): Boolean = fontScale <= 1.5f
 
 /** Barra 2.0: Inicio, Movimientos, `+`, Estadísticas/Trimestre y Ajustes en 5 carriles. */
 @Composable
@@ -1256,14 +1360,20 @@ private fun ReformBottomBar(
     onAdd: () -> Unit
 ) {
     val fontScale = LocalDensity.current.fontScale
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val alwaysShowLabel = fontScale <= 1.3f
-    val compactLabels = fontScale > 1.15f
+    val showLabels = bottomBarLabelsVisible(fontScale)
+    val compactLabels = fontScale > 1.0f || screenWidthDp < 430
     NavigationBar {
         NavigationBarItem(
             selected = currentRoute == Screen.Dashboard.route,
             onClick = { onNavigate(Screen.Dashboard.route) },
-            icon = { Icon(Icons.Filled.Dashboard, contentDescription = stringResource(R.string.dashboard_title)) },
-            label = { Text(stringResource(R.string.dashboard_title), maxLines = 1, softWrap = false) },
+            icon = { Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.dashboard_title)) },
+            label = if (showLabels) {
+                { Text(stringResource(R.string.dashboard_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+            } else {
+                null
+            },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )
@@ -1276,12 +1386,17 @@ private fun ReformBottomBar(
                     contentDescription = stringResource(R.string.movements_title)
                 )
             },
-            label = {
-                Text(
-                    stringResource(if (compactLabels) R.string.movements_title_short else R.string.movements_title),
-                    maxLines = 1,
-                    softWrap = false
-                )
+            label = if (showLabels) {
+                {
+                    Text(
+                        stringResource(if (compactLabels) R.string.movements_title_short else R.string.movements_title),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else {
+                null
             },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
@@ -1315,14 +1430,18 @@ private fun ReformBottomBar(
                     )
                 )
             },
-            label = {
-                val labelRes = when {
-                    isAutonomo && compactLabels -> R.string.quarter_title_short
-                    isAutonomo -> R.string.quarter_title
-                    compactLabels -> R.string.statistics_title_short
-                    else -> R.string.statistics_title
+            label = if (showLabels) {
+                {
+                    val labelRes = when {
+                        isAutonomo && compactLabels -> R.string.quarter_title_short
+                        isAutonomo -> R.string.quarter_title
+                        compactLabels -> R.string.statistics_title_short
+                        else -> R.string.statistics_title
+                    }
+                    Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 }
-                Text(stringResource(labelRes), maxLines = 1, softWrap = false)
+            } else {
+                null
             },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
@@ -1331,7 +1450,11 @@ private fun ReformBottomBar(
             selected = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_PAGE,
             onClick = { onNavigate(Routes.SETTINGS) },
             icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title)) },
-            label = { Text(stringResource(R.string.settings_title), maxLines = 1, softWrap = false) },
+            label = if (showLabels) {
+                { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+            } else {
+                null
+            },
             alwaysShowLabel = alwaysShowLabel,
             modifier = Modifier.weight(1f)
         )

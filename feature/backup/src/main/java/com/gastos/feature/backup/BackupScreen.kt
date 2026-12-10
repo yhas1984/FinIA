@@ -303,8 +303,8 @@ fun BackupScreen(
             if (showProDataPrompt) {
                 AlertDialog(
                     onDismissRequest = { showProDataPrompt = false },
-                    title = { Text("Pro · próximamente") },
-                    text = { Text("Google Sheets y el CSV llegarán con Pro. El PDF y la copia local son gratis.") },
+                    title = { Text("Funciones Pro") },
+                    text = { Text("Google Sheets, el libro con NIF y el CSV forman parte de Pro: pago único o IA Incluida. El PDF y la copia local son gratis.") },
                     confirmButton = {
                         Button(onClick = { showProDataPrompt = false; onNavigateToPremium() }) {
                             Text("Ver detalles")

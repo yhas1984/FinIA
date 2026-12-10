@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
@@ -57,9 +58,11 @@ fun SettingsScreen(
     onReformActivated: () -> Unit = {},
     showBack: Boolean = true,
     embeddedInShell: Boolean = false,
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
+    accountViewModel: AccountViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
@@ -120,6 +123,8 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // El IME no debe tapar el campo de instrucciones ni su botón de guardar.
+                .imePadding()
                 .verticalScroll(scrollState),
         ) {
             if (page == SettingsPage.OVERVIEW) {
@@ -169,9 +174,121 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                if (uiState.isAiIncludedEnabled) {
+                    val managedStatus = aiIncludedLinkStatus(
+                        session = accountState.session,
+                        playSubscriptionActive = accountState.playSubscriptionActive,
+                        accountDeleted = accountState.accountDeleted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_ai_managed_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_ai_recommended),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (managedStatus == AiIncludedLinkStatus.ACTIVE)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                            else
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when (managedStatus) {
+                                        AiIncludedLinkStatus.ACTIVE -> R.string.settings_ai_managed_active
+                                        AiIncludedLinkStatus.STALE -> R.string.settings_ai_managed_stale
+                                        AiIncludedLinkStatus.PENDING_LINK -> R.string.settings_ai_managed_pending
+                                        AiIncludedLinkStatus.INACTIVE -> R.string.settings_ai_managed_inactive
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = if (managedStatus == AiIncludedLinkStatus.ACTIVE)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val quota = accountState.session.quota
+                            if (managedStatus == AiIncludedLinkStatus.ACTIVE &&
+                                quota.escaneosRestantes != null && quota.consultasRestantes != null
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_ai_managed_quota,
+                                        quota.escaneosRestantes ?: 0,
+                                        quota.consultasRestantes ?: 0
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.settings_ai_managed_pro_included),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            SubscriptionTag()
+                            Button(
+                                onClick = onNavigateToPremium,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (managedStatus == AiIncludedLinkStatus.STALE) {
+                                            R.string.settings_ai_managed_reconnect
+                                        } else {
+                                            R.string.settings_ai_managed_cta
+                                        }
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    if (managedStatus == AiIncludedLinkStatus.ACTIVE && uiState.settings.geminiApiKey.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_ai_both_active),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_ai_owned_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // Estado de la API key
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     colors = CardDefaults.cardColors(
                         containerColor = if (uiState.settings.geminiApiKey.isNotEmpty())
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -189,7 +306,7 @@ fun SettingsScreen(
                             when {
                                 uiState.isApiKeyValidating -> Icons.Default.CloudSync
                                 uiState.settings.geminiApiKey.isNotEmpty() -> Icons.Default.CheckCircle
-                                else -> Icons.Default.ErrorOutline
+                                else -> Icons.Outlined.Key
                             },
                             contentDescription = null,
                             tint = if (uiState.settings.geminiApiKey.isNotEmpty())
@@ -290,18 +407,30 @@ fun SettingsScreen(
                         placeholder = { Text(stringResource(R.string.settings_assistant_instructions_placeholder)) }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+                val instructionsChanged = instructionsInput != uiState.settings.systemInstructions
+                if (!instructionsChanged) {
+                    Text(
+                        text = stringResource(R.string.settings_instructions_save_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = {
-                        instructionsInput = uiState.settings.systemInstructions
-                    }) {
+                    TextButton(
+                        onClick = {
+                            instructionsInput = uiState.settings.systemInstructions
+                        },
+                        enabled = instructionsChanged
+                    ) {
                         Text(stringResource(R.string.discard))
                     }
                     Button(
                         onClick = { viewModel.updateSystemInstructions(instructionsInput) },
-                        enabled = instructionsInput != uiState.settings.systemInstructions
+                        enabled = instructionsChanged
                     ) {
                         Text(stringResource(R.string.save_instructions))
                     }
@@ -1256,4 +1385,20 @@ private fun FiscalSetupCard(
             Text("Guardar situación fiscal")
         }
     }
+}
+
+/** Estado que Ajustes muestra para la suscripción gestionada de IA. */
+internal enum class AiIncludedLinkStatus { ACTIVE, STALE, PENDING_LINK, INACTIVE }
+
+internal fun aiIncludedLinkStatus(
+    session: com.gastos.domain.account.AccountSessionState,
+    playSubscriptionActive: Boolean,
+    accountDeleted: Boolean = false,
+    nowMs: Long = System.currentTimeMillis()
+): AiIncludedLinkStatus = when {
+    // Misma regla de frescura que BillingManager: nunca marcar activa una sesión que el gate niega.
+    aiSubscriptionLinked(session, accountDeleted, nowMs) -> AiIncludedLinkStatus.ACTIVE
+    aiSessionNeedsReverification(session, accountDeleted, nowMs) -> AiIncludedLinkStatus.STALE
+    session.needsRelink || playSubscriptionActive -> AiIncludedLinkStatus.PENDING_LINK
+    else -> AiIncludedLinkStatus.INACTIVE
 }

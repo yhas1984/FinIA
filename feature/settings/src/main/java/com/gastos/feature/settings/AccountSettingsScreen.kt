@@ -17,10 +17,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gastos.common.design.brandFilterChipColors
+import com.gastos.domain.account.SubscriptionInfo
 
 /**
  * Cuenta real Fase B: Google (Credential Manager), correo/contraseña y borrado in-app.
@@ -40,6 +42,7 @@ fun AccountSettingsSection(
     var passwordVisible by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showReauth by remember { mutableStateOf(false) }
+    var showRecoverDevice by remember { mutableStateOf(false) }
     var legalAccepted by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
 
@@ -69,7 +72,19 @@ fun AccountSettingsSection(
         )
 
         state.message?.let { Notice(it, isError = false, onDismiss = viewModel::clearMessage) }
-        state.error?.let { Notice(it, isError = true, onDismiss = viewModel::clearMessage) }
+        val linkError = state.linkError
+        (linkError ?: state.error)?.let { message ->
+            Notice(
+                text = noticeSummary(message),
+                isError = true,
+                onDismiss = {
+                    viewModel.clearMessage()
+                    viewModel.clearLinkError()
+                },
+                actionLabel = if (linkError != null) "Reintentar" else null,
+                onAction = if (linkError != null) viewModel::linkSubscription else null
+            )
+        }
 
         if (state.accountDeleted) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -212,11 +227,9 @@ fun AccountSettingsSection(
                 }
                 SubscriptionStatusCard(
                     state = state,
-                    onLink = { viewModel.linkSubscription() }
+                    onLink = { viewModel.linkSubscription() },
+                    onRecover = { showRecoverDevice = true }
                 )
-                state.linkError?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
                 TextButton(
                     onClick = { viewModel.signOut() },
                     enabled = !state.isBusy,
@@ -265,6 +278,25 @@ fun AccountSettingsSection(
             }
         )
     }
+
+    if (showRecoverDevice) {
+        AlertDialog(
+            onDismissRequest = { showRecoverDevice = false },
+            title = { Text("Recuperar este móvil") },
+            text = { Text(DEVICE_RECOVERY_DIALOG_TEXT) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRecoverDevice = false
+                        viewModel.recoverDeviceSlot()
+                    }
+                ) { Text("Recuperar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRecoverDevice = false }) { Text("Cancelar") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -293,22 +325,63 @@ private fun TermsAcceptance(
     }
 }
 
+/** Línea de estado sin exponer el SKU interno (`finai_ai_150`). */
+internal fun managedAiStatusLine(
+    subscription: SubscriptionInfo?,
+    deviceUnlinked: Boolean
+): String = when {
+    subscription == null -> "Sesión sin suscripción activa"
+    deviceUnlinked -> "Activa en tu cuenta · este móvil sin vincular"
+    else -> "IA Incluida · ${subscription.estado}"
+}
+
+/**
+ * Con el móvil desvinculado la cuota es de la cuenta, no de este móvil. El espacio duro entre
+ * número y unidad evita que a 200 % se parta «142 / escaneos».
+ */
+internal fun managedAiQuotaLine(
+    escaneos: Int?,
+    consultas: Int?,
+    deviceUnlinked: Boolean
+): String? {
+    if (!deviceUnlinked) return null
+    val parts = listOfNotNull(
+        escaneos?.let { "$it\u00A0escaneos" },
+        consultas?.let { "$it\u00A0consultas" }
+    )
+    return parts.takeIf { it.isNotEmpty() }
+        ?.joinToString(" · ", prefix = "Cuota restante de tu cuenta: ")
+}
+
 @Composable
-private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
+private fun SubscriptionStatusCard(
+    state: AccountUiState,
+    onLink: () -> Unit,
+    onRecover: () -> Unit
+) {
     val subscription = state.session.subscription
     if (subscription == null && state.session.sessionToken == null && !state.playSubscriptionActive) return
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("IA Gestionada", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                subscription?.let { "${it.productId} · ${it.estado}" } ?: "Sesión sin suscripción activa",
+                managedAiStatusLine(subscription, state.session.deviceUnlinked),
                 style = MaterialTheme.typography.bodySmall
             )
-            state.session.quota.escaneosRestantes?.let {
-                Text("Escaneos restantes: $it", style = MaterialTheme.typography.bodySmall)
-            }
-            state.session.quota.consultasRestantes?.let {
-                Text("Consultas restantes: $it", style = MaterialTheme.typography.bodySmall)
+            val unlinkedQuota = managedAiQuotaLine(
+                escaneos = state.session.quota.escaneosRestantes,
+                consultas = state.session.quota.consultasRestantes,
+                deviceUnlinked = state.session.deviceUnlinked
+            )
+            if (unlinkedQuota != null) {
+                Text(unlinkedQuota, style = MaterialTheme.typography.bodySmall)
+            } else {
+                state.session.quota.escaneosRestantes?.let {
+                    Text("Escaneos restantes: $it", style = MaterialTheme.typography.bodySmall)
+                }
+                state.session.quota.consultasRestantes?.let {
+                    Text("Consultas restantes: $it", style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (state.session.quota.aviso80) {
                 Text(
@@ -317,10 +390,19 @@ private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            state.session.warning?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (state.linkError == null) {
+                state.session.warning?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
-            if (state.playSubscriptionActive &&
+            if (state.session.deviceUnlinked) {
+                // Recuperación explícita: /session sustituye al móvil más antiguo. Nunca un
+                // reintento ciego de /status, que seguiría devolviendo el mismo 403.
+                Button(
+                    onClick = onRecover,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Recuperar este móvil", textAlign = TextAlign.Center) }
+            } else if (state.playSubscriptionActive &&
                 (state.session.sessionToken == null || state.session.needsRelink)
             ) {
                 Text(
@@ -332,25 +414,62 @@ private fun SubscriptionStatusCard(state: AccountUiState, onLink: () -> Unit) {
                     onClick = onLink,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) { Text("Vincular suscripción") }
+            } else if (state.session.needsRelink) {
+                OutlinedButton(
+                    onClick = onLink,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Reintentar vinculación") }
             }
         }
     }
 }
 
+/**
+ * El aviso superior debe caber a fontScale 200 %. El detalle largo se queda en la tarjeta;
+ * aquí solo va la causa en una línea.
+ */
+internal fun noticeSummary(message: String): String =
+    if (message.startsWith("No se pudo verificar tu suscripción de IA con Google Play")) {
+        "No pudimos verificar tu suscripción con Google Play."
+    } else {
+        message
+    }
+
 @Composable
-private fun Notice(text: String, isError: Boolean, onDismiss: () -> Unit) {
+internal fun Notice(
+    text: String,
+    isError: Boolean,
+    onDismiss: () -> Unit,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = onDismiss) { Text("Cerrar") }
+            Text(text, style = MaterialTheme.typography.bodySmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // En Material 3 la acción que confirma va la última: primero se descarta.
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Cerrar") }
+                if (actionLabel != null && onAction != null) {
+                    TextButton(
+                        onClick = onAction,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(actionLabel) }
+                }
+            }
         }
     }
 }

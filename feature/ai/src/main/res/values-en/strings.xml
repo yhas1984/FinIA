@@ -32,4 +32,5 @@
     <string name="ai_system_prompt_es">You are FinAI, a smart personal finance assistant. Reply in English only, with a friendly and professional tone.</string>
     <string name="ai_system_prompt_en">You are FinAI, a smart personal finance assistant. Reply in English only, with a friendly and professional tone.</string>
     <string name="ai_invalid_tax_percentage">The extracted tax percentage is invalid. Review the invoice.</string>
+    <string name="ai_no_method_for_documents">Set up your key or activate AI Included to read documents.</string>
 </resources>
