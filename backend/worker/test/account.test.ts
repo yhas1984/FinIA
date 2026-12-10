@@ -53,12 +53,12 @@ describe("health, account profile and account deletion", () => {
 
   it("adds CORS headers to health responses and preflight", async () => {
     const health = await handleRequest(
-      request("/healthz", { headers: { Origin: "https://finai.leadpilot.es" } }),
+      request("/healthz", { headers: { Origin: "https://finai.finkit.eu" } }),
       env,
       deps,
     );
     expect(health.status).toBe(200);
-    expect(health.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
+    expect(health.headers.get("access-control-allow-origin")).toBe("https://finai.finkit.eu");
     expect(health.headers.get("cache-control")).toBe("no-store");
     expect(await health.json()).toEqual({ status: "ok" });
 
@@ -66,7 +66,7 @@ describe("health, account profile and account deletion", () => {
       request("/healthz", {
         method: "OPTIONS",
         headers: {
-          Origin: "https://finai.leadpilot.es",
+          Origin: "https://finai.finkit.eu",
           "Access-Control-Request-Method": "GET",
         },
       }),
@@ -74,7 +74,7 @@ describe("health, account profile and account deletion", () => {
       deps,
     );
     expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("https://finai.finkit.eu");
     expect(preflight.headers.get("access-control-allow-methods")).toContain("GET");
 
     const denied = await handleRequest(
@@ -332,13 +332,13 @@ describe("health, account profile and account deletion", () => {
       request("/v2/account", {
         method: "DELETE",
         token,
-        headers: { Origin: "https://finai.leadpilot.es" },
+        headers: { Origin: "https://finai.finkit.eu" },
       }),
       env,
       deps,
     );
     expect(response.status).toBe(200);
-    expect(response.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://finai.finkit.eu");
     expect(await response.json()).toEqual({ ok: true, status: "deleted" });
 
     const tombstonePath = await deletedAccountPath("uid-del");
@@ -477,7 +477,7 @@ describe("health, account profile and account deletion", () => {
       request("/v2/account", {
         method: "OPTIONS",
         headers: {
-          Origin: "https://finai.leadpilot.es",
+          Origin: "https://finai.finkit.eu",
           "Access-Control-Request-Method": "DELETE",
         },
       }),
@@ -485,7 +485,7 @@ describe("health, account profile and account deletion", () => {
       deps,
     );
     expect(allowed.status).toBe(204);
-    expect(allowed.headers.get("access-control-allow-origin")).toBe("https://finai.leadpilot.es");
+    expect(allowed.headers.get("access-control-allow-origin")).toBe("https://finai.finkit.eu");
     expect(allowed.headers.get("access-control-allow-methods")).toContain("DELETE");
 
     const denied = await handleRequest(

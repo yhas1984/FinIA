@@ -123,8 +123,8 @@ fun AccountSettingsSection(
                 TermsAcceptance(
                     accepted = legalAccepted,
                     onAcceptedChange = { legalAccepted = it },
-                    onTerms = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/terms.html") } },
-                    onPrivacy = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/privacy.html") } }
+                    onTerms = { runCatching { uriHandler.openUri("https://finai.finkit.eu/terms.html") } },
+                    onPrivacy = { runCatching { uriHandler.openUri("https://finai.finkit.eu/privacy.html") } }
                 )
                 if (state.googleConfigured) {
                     Button(

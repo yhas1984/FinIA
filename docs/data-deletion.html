@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="finai-logo.png">
   <title>FinAI - Eliminación de Datos y Cuenta</title>
 <meta name="description" content="Elimina tu cuenta de FinAI y tus datos: solicitud por correo verificado en un máximo de 15 días, borrado desde la app y borrado directo en la web cuando esté activado.">
-<link rel="canonical" href="https://finai.leadpilot.es/data-deletion.html">
+<link rel="canonical" href="https://finai.finkit.eu/data-deletion.html">
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; color: #333; line-height: 1.6; overflow-wrap: anywhere; }
     h1, h2 { color: #6750A4; }
@@ -108,7 +108,7 @@
     si el Worker no está desplegado, la página mantiene el aviso y la vía por correo.
     Requisitos del Worker:
       1. GET /healthz y DELETE /v2/account.
-      2. CORS para https://finai.leadpilot.es, incluido GET /healthz.
+      2. CORS para https://finai.finkit.eu, incluido GET /healthz.
   -->
   <div class="panel" id="borrado-directo" hidden>
     <h3 id="panel-title" tabindex="-1">Inicia sesión para eliminar tu cuenta</h3>
@@ -223,7 +223,7 @@
     /*
       Configuración pública de la app web "FinAI Web" (Firebase, proyecto finai-501616).
       Estos valores son públicos de cliente y no incluyen secretos de servidor.
-      Ya están activados Google + Correo/contraseña y el dominio finai.leadpilot.es.
+      Ya están activados Google + Correo/contraseña y el dominio finai.finkit.eu.
       El bloque interactivo solo se muestra si GET ${apiBaseUrl}/healthz responde
       200 {"status":"ok"} con CORS. Si el Worker no está desplegado, la página
       mantiene el aviso y la vía por correo sin cargar ningún SDK.
