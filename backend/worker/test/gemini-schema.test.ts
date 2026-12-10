@@ -19,10 +19,15 @@ describe("reglas fiscales del chat", () => {
       "se calcula sobre el rendimiento neto previo (ingresos − gastos − amortizaciones), no sobre los gastos"
     );
     expect(CHAT_SYSTEM_PROMPT).toContain(
-      "en cada trimestre (casilla 13), sin prorratear"
+      "en cada trimestre, sin prorratear"
     );
+    expect(CHAT_SYSTEM_PROMPT).toContain("75 € hasta 10.000 €");
     expect(CHAT_SYSTEM_PROMPT).toContain(
-      "La casilla 19 negativa (después de la minoración) sí se arrastra a la casilla 15"
+      "La casilla 15 lleva la suma de los negativos de la casilla 19 de trimestres anteriores no deducidos"
+    );
+    expect(CHAT_SYSTEM_PROMPT).toContain("17 = 14 − 15 − 16");
+    expect(CHAT_SYSTEM_PROMPT).toContain(
+      "02 gastos + amortizaciones + difícil justificación"
     );
     expect(CHAT_SYSTEM_PROMPT).toContain("13 = 100");
     expect(CHAT_SYSTEM_PROMPT).toContain("el 2T lleva 100 a la casilla 15");
