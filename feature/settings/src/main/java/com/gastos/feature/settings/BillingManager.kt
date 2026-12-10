@@ -265,6 +265,12 @@ class BillingManager internal constructor(
     private var premiumConfirmationPending = false
     /** Anula el reintento INAPP ya programado cuando otra vía resuelve la confirmación. */
     private var premiumConfirmationToken = 0L
+    /**
+     * Generación del estado de la suscripción IA. Se eleva al aplicar un PURCHASED,
+     * al confirmar una ausencia y al borrar la cuenta. Una consulta lanzada antes
+     * de esa elevación ya no puede reabrir, desactivar ni confirmar la suscripción.
+     */
+    private var aiStateGeneration = 0L
     // La IA se inicializa antes que Premium para que el primer valor ya incluya el acceso efectivo.
     private val _isAiSubscriptionActive = MutableStateFlow(initialAiActive)
     val isAiSubscriptionActive: StateFlow<Boolean> = _isAiSubscriptionActive.asStateFlow()
@@ -824,8 +830,9 @@ class BillingManager internal constructor(
         val generation = verificationGeneration
         val client = awaitBillingClient()
             ?: return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
-        // La respuesta solo vale para la conexión en la que nació la consulta.
+        // La respuesta solo vale para la conexión y el estado en los que nació la consulta.
         val queryConnection = billingConnectionGeneration
+        val queryStateGeneration = aiStateGeneration
         val params = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
@@ -840,21 +847,23 @@ class BillingManager internal constructor(
         if (!isCallbackAllowed(generation)) {
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
+        val current = queryConnection == billingConnectionGeneration &&
+            queryStateGeneration == aiStateGeneration
         if (response == null || response.first.responseCode != BillingClient.BillingResponseCode.OK) {
-            // Una consulta fallida rompe la racha: no cuenta como vacío confirmado.
-            aiEmptyQueryStreak = 0
+            // Una consulta fallida rompe la racha, pero solo si sigue siendo la vigente:
+            // un error viejo no puede retrasar la confirmación de la conexión nueva.
+            if (current) aiEmptyQueryStreak = 0
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
         // La respuesta puede ser vieja: un positivo sigue siendo evidencia y se procesa,
-        // pero solo una conexión vigente renueva la ventana de sincronización de IA.
-        val completed = queryConnection == billingConnectionGeneration
-        if (completed) markAiSync()
-        val pending = response.second.any {
+        // pero solo una respuesta vigente renueva la ventana de sincronización de IA.
+        if (current) markAiSync()
+        val pending = queryStateGeneration == aiStateGeneration && response.second.any {
             it.products.contains(AI_SUBSCRIPTION_SKU) &&
                 it.purchaseState == Purchase.PurchaseState.PENDING
         }
-        handleSubscriptionPurchases(response.second, queryConnection)
-        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = completed, pending = pending)
+        handleSubscriptionPurchases(response.second, queryConnection, queryStateGeneration)
+        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = current, pending = pending)
     }
 
     /** Consulta las suscripciones activas; el vínculo con la cuenta lo hace `/v2`. */
@@ -864,34 +873,46 @@ class BillingManager internal constructor(
         if (!client.isReady) return
         val generation = verificationGeneration
         val queryConnection = billingConnectionGeneration
+        val queryStateGeneration = aiStateGeneration
         val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
         client.queryPurchasesAsync(params) { result, purchasesList ->
             if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
+            val current = queryConnection == billingConnectionGeneration &&
+                queryStateGeneration == aiStateGeneration
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
-                aiEmptyQueryStreak = 0
+                // Solo un error vigente rompe la racha; uno viejo no retrasa la confirmación.
+                if (current) aiEmptyQueryStreak = 0
                 return@queryPurchasesAsync
             }
-            if (queryConnection == billingConnectionGeneration) markAiSync()
-            handleSubscriptionPurchases(purchasesList, queryConnection)
+            if (current) markAiSync()
+            handleSubscriptionPurchases(purchasesList, queryConnection, queryStateGeneration)
         }
     }
 
     internal fun handleSubscriptionPurchases(
         purchasesList: List<Purchase>,
-        queryConnection: Long = billingConnectionGeneration
+        queryConnection: Long = billingConnectionGeneration,
+        queryStateGeneration: Long = aiStateGeneration
     ) {
         if (accountDeleted) return
+        // Una respuesta lanzada antes del último positivo o de la última ausencia ya no
+        // puede reabrir ni desactivar la suscripción, aunque su compra sea válida.
+        if (queryStateGeneration != aiStateGeneration) return
         val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
         val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
         when {
             purchased != null -> {
-                // Un PURCHASED de la conexión anterior sigue siendo una compra real.
+                // Un PURCHASED de una consulta vigente es evidencia real y eleva la
+                // generación para que una respuesta anterior no lo pise.
                 aiEmptyQueryStreak = 0
                 handleAiSubscription(purchased)
             }
             pending != null -> {
+                // Un PENDING anterior a la compra del mismo token no puede volver a
+                // marcar pendiente ni retirar el acceso que Play ya confirmó.
+                if (isActiveAiSubscriptionToken(pending.purchaseToken)) return
                 // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
                 aiEmptyQueryStreak = 0
                 setAiPendingPurchase(true)
@@ -918,6 +939,9 @@ class BillingManager internal constructor(
         }
     }
 
+    private fun isActiveAiSubscriptionToken(token: String): Boolean =
+        _isAiSubscriptionActive.value && _aiSubscriptionPurchase.value?.purchaseToken == token
+
     /**
      * Solo un vacío observado en una conexión distinta a la del primero confirma que
      * Play ya no tiene la suscripción. La primera ausencia programa una reconexión;
@@ -933,6 +957,8 @@ class BillingManager internal constructor(
             connection != aiEmptyQueryConnectionGeneration -> {
                 aiEmptyQueryStreak = 0
                 cancelAiEmptyQueryReconnect()
+                // La ausencia confirmada eleva el estado: un PURCHASED anterior no reabre.
+                aiStateGeneration += 1
                 setAiPendingPurchase(false)
             }
             else -> scheduleAiEmptyQueryReconnect()
@@ -976,7 +1002,10 @@ class BillingManager internal constructor(
     private fun handleAiSubscription(purchase: Purchase) {
         if (accountDeleted) return
         when (purchase.purchaseState) {
-            Purchase.PurchaseState.PENDING -> setAiPendingPurchase(true)
+            Purchase.PurchaseState.PENDING -> {
+                // Un PENDING del token ya comprado no puede volver a marcar pendiente.
+                if (!isActiveAiSubscriptionToken(purchase.purchaseToken)) setAiPendingPurchase(true)
+            }
             Purchase.PurchaseState.PURCHASED -> {
                 setAiPendingPurchase(false)
                 val basePlanId = prefs.getString(KEY_AI_BASE_PLAN, null)
@@ -998,6 +1027,8 @@ class BillingManager internal constructor(
                     )
                     retryPendingAiAcknowledgeIfDue(force = true)
                 }
+                // Una compra aplicada eleva el estado: las consultas anteriores ya no valen.
+                aiStateGeneration += 1
             }
         }
     }
@@ -1625,6 +1656,7 @@ class BillingManager internal constructor(
         _hasPendingPurchase.value = false
         _hasAiPendingPurchase.value = false
         aiEmptyQueryStreak = 0
+        aiStateGeneration += 1
         cancelAiEmptyQueryReconnect()
         _billingNotice.value = null
         return cleared && secureFileDeleted && connectionEnded && legacyMarked && prefsMarked

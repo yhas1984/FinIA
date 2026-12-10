@@ -19,6 +19,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -196,9 +197,9 @@ class BillingRestoreRegressionTest {
     private fun getField(manager: BillingManager, name: String): Any? =
         BillingManager::class.java.getDeclaredField(name).apply { isAccessible = true }.get(manager)
 
-    private fun aiPending() = mockk<Purchase> {
+    private fun aiPending(token: String = "ai-pending") = mockk<Purchase> {
         every { purchaseState } returns Purchase.PurchaseState.PENDING
-        every { purchaseToken } returns "ai-pending"
+        every { purchaseToken } returns token
         every { products } returns listOf(BillingManager.AI_SUBSCRIPTION_SKU)
     }
 
@@ -939,6 +940,171 @@ class BillingRestoreRegressionTest {
         )
         runCurrent()
         verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
+    }
+
+    @Test
+    fun `a duplicate PENDING for an active subscription does not deactivate it`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(
+            listOf(purchase("ai-token", BillingManager.AI_SUBSCRIPTION_SKU))
+        )
+        assertTrue(manager.isAiSubscriptionActive.value)
+
+        manager.handleSubscriptionPurchases(listOf(aiPending("ai-token")))
+
+        assertTrue(
+            "un PENDING del mismo token no puede retirar una suscripción ya comprada",
+            manager.isAiSubscriptionActive.value
+        )
+        assertFalse(manager.hasAiPendingPurchase.value)
+    }
+
+    @Test
+    fun `a stale subscription PENDING cannot deactivate a fresh PURCHASED`() = billingTest {
+        val manager = manager()
+        val held = mutableListOf<PurchasesResponseListener>()
+        var call = 0
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            call += 1
+            val listener = secondArg<PurchasesResponseListener>()
+            if (call == 2) {
+                held += listener
+            } else {
+                listener.onQueryPurchasesResponse(ok, emptyList())
+            }
+        }
+
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        // La compra llega antes que la respuesta PENDING de la consulta anterior.
+        manager.onPurchasesUpdated(
+            ok,
+            mutableListOf(purchase("ai-token", BillingManager.AI_SUBSCRIPTION_SKU))
+        )
+        runCurrent()
+        assertTrue(manager.isAiSubscriptionActive.value)
+
+        held[0].onQueryPurchasesResponse(ok, listOf(aiPending("ai-token")))
+
+        assertTrue(
+            "un PENDING anterior no puede retirar la IA ya comprada",
+            manager.isAiSubscriptionActive.value
+        )
+        assertFalse(manager.hasAiPendingPurchase.value)
+        assertEquals("ai-token", manager.aiSubscriptionPurchase.value?.purchaseToken)
+    }
+
+    @Test
+    fun `a stale subscription PURCHASED after a confirmed absence does not reactivate AI`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+        manager.handleSubscriptionPurchases(emptyList())
+        assertEquals(1, getField(manager, "aiEmptyQueryStreak"))
+
+        // Retiene una consulta SUBS lanzada antes de la conexión nueva.
+        val held = mutableListOf<PurchasesResponseListener>()
+        var call = 0
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            call += 1
+            val listener = secondArg<PurchasesResponseListener>()
+            if (call == 2) {
+                held += listener
+            } else {
+                listener.onQueryPurchasesResponse(ok, emptyList())
+            }
+        }
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        // La conexión nueva confirma la ausencia y eleva el estado de la suscripción.
+        setField(manager, "billingConnectionGeneration", 2L)
+        manager.handleSubscriptionPurchases(emptyList(), queryConnection = 2)
+        assertFalse(manager.hasAiPendingPurchase.value)
+        values.remove("last_ai_sync_at")
+
+        // La consulta anterior trae PURCHASED: no reabre ni renueva la ventana de 7 días.
+        held[0].onQueryPurchasesResponse(
+            ok,
+            listOf(purchase("ai-old", BillingManager.AI_SUBSCRIPTION_SKU))
+        )
+
+        assertFalse(
+            "una ausencia confirmada no se deshace con una respuesta anterior",
+            manager.isAiSubscriptionActive.value
+        )
+        assertNull(manager.aiSubscriptionPurchase.value)
+        assertNull("tampoco renueva la sincronización de IA", values["last_ai_sync_at"])
+    }
+
+    @Test
+    fun `a stale subscription error does not reset the absence streak`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+        manager.handleSubscriptionPurchases(emptyList())
+        assertEquals(1, getField(manager, "aiEmptyQueryStreak"))
+
+        val held = mutableListOf<PurchasesResponseListener>()
+        var call = 0
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            call += 1
+            val listener = secondArg<PurchasesResponseListener>()
+            if (call == 2) {
+                held += listener
+            } else {
+                listener.onQueryPurchasesResponse(ok, emptyList())
+            }
+        }
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        setField(manager, "billingConnectionGeneration", 2L)
+        val unavailable = mockk<BillingResult> {
+            every { responseCode } returns BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE
+        }
+        held[0].onQueryPurchasesResponse(unavailable, emptyList())
+
+        assertEquals(
+            "un error de una conexión anterior no puede retrasar la confirmación",
+            1,
+            getField(manager, "aiEmptyQueryStreak")
+        )
+        manager.handleSubscriptionPurchases(emptyList(), queryConnection = 2)
+        assertFalse("el vacío de la conexión nueva sí confirma", manager.hasAiPendingPurchase.value)
+    }
+
+    @Test
+    fun `a stale awaited subscription error does not reset the absence streak`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+        manager.handleSubscriptionPurchases(emptyList())
+        assertEquals(1, getField(manager, "aiEmptyQueryStreak"))
+
+        val held = mutableListOf<PurchasesResponseListener>()
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            held += secondArg<PurchasesResponseListener>()
+        }
+        val deferred = async { manager.refreshAndAwaitSubscriptionQuery(1_000L) }
+        runCurrent()
+        assertEquals(1, held.size)
+
+        setField(manager, "billingConnectionGeneration", 2L)
+        val unavailable = mockk<BillingResult> {
+            every { responseCode } returns BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE
+        }
+        held[0].onQueryPurchasesResponse(unavailable, emptyList())
+        runCurrent()
+        val result = deferred.await()
+
+        assertFalse(result.completed)
+        assertEquals(
+            "el error de la conexión anterior no reinicia la racha",
+            1,
+            getField(manager, "aiEmptyQueryStreak")
+        )
     }
 
     @Test
