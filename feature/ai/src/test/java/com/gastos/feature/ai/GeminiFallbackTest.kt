@@ -132,13 +132,13 @@ class GeminiFallbackTest {
             response(code, body)
         }, {}, { 0L }, { _, _, _ -> })
 
-    @Test fun `two transient failures use Flash fallback as the third request`() = runTest {
+    @Test fun `two transient failures use 38 Flash fallback as the third request`() = runTest {
         val calls = mutableListOf<String>()
         val client = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 200 to success("ok"))))
         assertEquals("ok", client.generateContent(request))
         assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL), calls)
     }
-    @Test fun `both Flash models failing use Flash Lite as the final fallback`() = runTest {
+    @Test fun `Hydrogen and 38 Flash failing use 35 Flash-Lite as the final fallback`() = runTest {
         val calls = mutableListOf<String>()
         val client = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 503 to "{}", 200 to success("lite"))))
         assertEquals("lite", client.generateContent(request))
@@ -176,13 +176,13 @@ class GeminiFallbackTest {
             }
         }
     }
-    @Test fun `per-model quota on both Flash models skips retries and reaches Lite`() = runTest {
+    @Test fun `per-model quota on Hydrogen and 38 Flash skips retries and reaches Lite`() = runTest {
         val quota = """{"error":{"details":[{"violations":[{"quotaId":"GenerateRequestsPerDay","quotaDimensions":{"model":"flash"}}]}]}}"""
         val calls = mutableListOf<String>()
         assertEquals("lite", client(calls, ArrayDeque(listOf(429 to quota, 429 to quota, 200 to success("lite")))).generateContent(request))
         assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL, GeminiRestClient.LITE_FALLBACK_MODEL), calls)
     }
-    @Test fun `invalid OCR from both Flash models reaches Lite and Lite must also pass validation`() = runTest {
+    @Test fun `invalid OCR from Hydrogen and 38 Flash reaches Lite and Lite must also pass validation`() = runTest {
         for (validLite in listOf(true, false)) {
             val calls = mutableListOf<String>()
             val client = client(calls, ArrayDeque(listOf(200 to success("invalid"), 200 to success("invalid"),
@@ -197,7 +197,7 @@ class GeminiFallbackTest {
             assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL, GeminiRestClient.LITE_FALLBACK_MODEL), calls)
         }
     }
-    @Test fun `nonrecoverable failure on second Flash stops before Lite`() = runTest {
+    @Test fun `nonrecoverable failure on 38 Flash stops before Lite`() = runTest {
         val globalQuota = """{"error":{"details":[{"violations":[{"quotaId":"GenerateRequestsPerDay","quotaDimensions":{}}]}]}}"""
         listOf(401 to "{}", 400 to "{}", 429 to globalQuota,
             200 to """{"promptFeedback":{"blockReason":"SAFETY"}}""").forEach { failure ->
@@ -291,6 +291,33 @@ class GeminiFallbackTest {
             .put("finishReason","STOP"))) + "\n\n"
         assertEquals(listOf("ok"),client(calls,ArrayDeque(listOf(200 to malformed,200 to "data: ${success("ok")}\n\n"))).streamGenerateContent(request).toList())
         assertEquals(2,calls.size)
+    }
+
+    @Test fun `key chain is Hydrogen, Flash 38 and Flash-Lite 35 with bounded attempts`() = runTest {
+        assertEquals("gemini-4-hydrogen", GeminiRestClient.PRIMARY_MODEL)
+        assertEquals("gemini-3.8-flash", GeminiRestClient.FALLBACK_MODEL)
+        assertEquals("gemini-3.5-flash-lite", GeminiRestClient.LITE_FALLBACK_MODEL)
+        val calls = mutableListOf<String>()
+        try { client(calls, ArrayDeque(List(4) { 503 to "{}" })).generateContent(request); fail() }
+        catch (_: GeminiApiException) { }
+        assertEquals(listOf("gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"), calls)
+        calls.clear()
+        try { client(calls, ArrayDeque(List(3) { 503 to "{}" })).generateContent(imageRequest()); fail() }
+        catch (_: GeminiApiException) { }
+        assertEquals(listOf("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"), calls)
+    }
+
+    @Test fun `structured JSON from Hydrogen is accepted without fallback`() = runTest {
+        val calls = mutableListOf<String>()
+        val payload = """{"proveedor":"Synthetic SL","total":121.0,"iva":21.0}"""
+        val client = client(calls, ArrayDeque(listOf(200 to success(payload.replace("\"", "\\\"")))))
+        val operation = request.copy(generationConfig = GeminiGenerationConfig(
+            thinkingLevel = "low",
+            responseMimeType = "application/json",
+            responseSchema = JSONObject("""{"type":"OBJECT"}""")
+        ))
+        assertEquals(payload, client.generateContent(operation) { runCatching { JSONObject(it) }.isSuccess })
+        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL), calls)
     }
 
 }

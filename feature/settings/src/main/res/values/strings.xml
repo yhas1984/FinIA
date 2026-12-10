@@ -18,7 +18,7 @@
     <string name="settings_ai_both_active">Se usa primero IA Incluida. Tu clave de Gemini queda como respaldo si se agota la cuota mensual.</string>
     <string name="settings_api_key_validating">Validando API key…</string>
     <string name="settings_api_key_not_configured">Sin configurar</string>
-    <string name="settings_api_key_configured">API key configurada (Gemini 3.8 Flash)</string>
+    <string name="settings_api_key_configured">API key configurada (Gemini 4 Hydrogen)</string>
     <string name="settings_configure_api_key">Configurar API Key</string>
     <string name="settings_change_api_key">Cambiar API Key</string>
     <string name="settings_delete_api_key">Eliminar API Key</string>
