@@ -73,7 +73,7 @@
 
 ## 🤖 Artificial Intelligence (Gemini)
 
-FinAI uses the user’s Google AI Studio key with `gemini-3.8-flash` as the primary model, `gemini-3.6-flash` as an intermediate fallback and `gemini-3.5-flash-lite` as the final fallback. The managed Worker uses `gemini-3.8-flash` for OCR with `gemini-3.5-flash-lite` as fallback, and `gemini-3.5-flash-lite` for chat. Each operation is limited to four requests and 90 seconds for chat or 180 seconds for OCR. Availability and quotas depend on Google and the user’s project; fallback does not guarantee additional free capacity. Thinking remains low for chat and queries, and medium for document OCR.
+FinAI uses the user’s Google AI Studio key with `gemini-4-hydrogen` as the primary model, `gemini-3.8-flash` as the first fallback and `gemini-3.5-flash-lite` as the final fallback. The deployed managed Worker uses `gemini-4-hydrogen` for OCR and chat, with `gemini-3.8-flash` as the fallback for both OCR and chat. Each operation is limited to four requests and 90 seconds for chat or 135 seconds for OCR. Availability and quotas depend on Google and the user’s project; fallback does not guarantee additional free capacity. Thinking remains low for chat and queries, and medium for document OCR.
 
 ### Setup
 1. Get a free API key at **[Google AI Studio](https://aistudio.google.com/apikey)**.
