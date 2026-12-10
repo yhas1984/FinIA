@@ -84,6 +84,12 @@ class BillingManager internal constructor(
          * aún no ha verificado. Caduca sola: nunca sustituye a `last_verified_at`.
          */
         private const val KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL = "unverified_play_premium_until"
+        /** Token que ya consumió su única gracia optimista: no se rearma al caducar. */
+        private const val KEY_OPTIMISTIC_GRACE_TOKEN = "optimistic_grace_token"
+        /** Token que el servidor confirmó como revocado: Play no debe volver a concederlo. */
+        private const val KEY_REVOKED_TOKEN = "revoked_purchase_token"
+        /** Token que el servidor rechazó como inválido: no recibe gracia optimista. */
+        private const val KEY_DENIED_TOKEN = "denied_purchase_token"
         /**
          * Marca local sin datos personales que impide reconectar con Play y volver a
          * guardar tokens después de borrar la cuenta, aunque el proceso se reinicie.
@@ -296,6 +302,8 @@ class BillingManager internal constructor(
     /** Checkout abierto: la reconexión de la consulta vacía debe esperar a que Play responda. */
     private var purchaseFlowActive = false
     private var purchaseFlowStartedAt = 0L
+    /** Vacíos consecutivos de la consulta de suscripciones antes de soltar el pendiente de IA. */
+    private var aiEmptyQueryStreak = 0
     private var entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var verificationGeneration = 0L
     private var verificationToken: String? = null
@@ -324,6 +332,7 @@ class BillingManager internal constructor(
             _isAiSubscriptionActive.value = false
             _hasPendingPurchase.value = false
             _hasAiPendingPurchase.value = false
+            aiEmptyQueryStreak = 0
             setAiSubscriptionPurchase(null)
             setPremiumPurchaseToken(null)
         }
@@ -359,6 +368,8 @@ class BillingManager internal constructor(
         if (accountDeleted) return
         if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
             SafeLog.d(TAG, "BillingClient conectado")
+            // Conexión nueva: la racha de vacíos de suscripciones vuelve a empezar.
+            aiEmptyQueryStreak = 0
             refreshNow(force = true)
         } else {
             _isPriceLoading.value = false
@@ -649,8 +660,26 @@ class BillingManager internal constructor(
                 _billingNotice.value = "Google Play ya tiene tu compra. Restaurando…"
                 queryPurchases()
             }
-            BillingClient.BillingResponseCode.USER_CANCELED -> _purchaseError.value = "Compra cancelada."
-            else -> _purchaseError.value = "Error en la compra (código ${billingResult.responseCode})."
+            BillingClient.BillingResponseCode.USER_CANCELED -> {
+                _purchaseError.value = "Compra cancelada."
+                recoverPurchaseStateIfUnknown()
+            }
+            else -> {
+                _purchaseError.value = "Error en la compra (código ${billingResult.responseCode})."
+                recoverPurchaseStateIfUnknown()
+            }
+        }
+    }
+
+    /**
+     * Si el reintento de la consulta vacía se saltó por un checkout, la cancelación o el
+     * error de Play dejan el estado desconocido. Se relanza la consulta para no dejar
+     * «Comprar Pro» oculto hasta que el usuario pulse Restaurar.
+     */
+    private fun recoverPurchaseStateIfUnknown() {
+        if (!_isPurchaseStateKnown.value) {
+            premiumConfirmationPending = false
+            queryPurchases()
         }
     }
 
@@ -775,6 +804,8 @@ class BillingManager internal constructor(
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
         if (response == null || response.first.responseCode != BillingClient.BillingResponseCode.OK) {
+            // Una consulta fallida rompe la racha: no cuenta como vacío confirmado.
+            aiEmptyQueryStreak = 0
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
         markAiSync()
@@ -797,6 +828,7 @@ class BillingManager internal constructor(
             if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
+                aiEmptyQueryStreak = 0
                 return@queryPurchasesAsync
             }
             markAiSync()
@@ -810,15 +842,25 @@ class BillingManager internal constructor(
         val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
         when {
-            purchased != null -> handleAiSubscription(purchased)
+            purchased != null -> {
+                aiEmptyQueryStreak = 0
+                handleAiSubscription(purchased)
+            }
             pending != null -> {
                 // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
+                aiEmptyQueryStreak = 0
                 setAiPendingPurchase(true)
                 setAiSubscriptionPurchase(null)
                 setAiSubscriptionActive(false)
             }
             else -> {
-                setAiPendingPurchase(false)
+                // Una caché fría puede devolver vacío una vez. Solo el segundo vacío
+                // consecutivo suelta el pendiente y reabre el checkout; PENDING/PURCHASED
+                // reinician la racha.
+                aiEmptyQueryStreak += 1
+                if (aiEmptyQueryStreak >= 2) {
+                    setAiPendingPurchase(false)
+                }
                 setAiSubscriptionPurchase(null)
                 setAiSubscriptionActive(false)
                 clearAiAckRetryState()
@@ -899,11 +941,18 @@ class BillingManager internal constructor(
                 // Play ya confirmó la compra: aunque el servidor tarde, no se vuelve a ofrecer comprar.
                 _hasStoredLifetimePro.value = true
                 setPremiumPurchaseToken(purchase.purchaseToken)
+                // Un token que el servidor ya revocó no recupera acceso aunque Play
+                // siga devolviéndolo por no haber propagado el reembolso.
+                if (isRevokedToken(purchase.purchaseToken)) {
+                    revokePremium()
+                    return
+                }
+                clearForeignPurchaseMarkers(purchase.purchaseToken)
                 // Play confirmó el cobro: Pro optimista acotado mientras el servidor verifica.
-                // Si el servidor está caído, el usuario que ya pagó no se queda sin acceso ni Sheets.
-                val hadAccess = playEntitled
-                setPlayEntitled(true, verified = false, optimisticGrace = !hadAccess)
-                if (!hadAccess) {
+                // La gracia es única por token y no se rearma al caducar.
+                val grantedOptimisticGrace =
+                    restoreOrGrantOptimisticAccess(purchase.purchaseToken)
+                if (grantedOptimisticGrace) {
                     _purchaseError.value = null
                     _billingNotice.value = "Pago recibido. Verificando la compra con FinAI…"
                 }
@@ -940,6 +989,9 @@ class BillingManager internal constructor(
             if (!isCurrentVerification(generation, token)) return@launch
             when (result) {
                 is EntitlementVerification.Valid -> {
+                    // El servidor validó este token: las marcas de revocado/rechazado sobran.
+                    if (isRevokedToken(token)) prefs.removeAll(setOf(KEY_REVOKED_TOKEN))
+                    if (isDeniedToken(token)) prefs.removeAll(setOf(KEY_DENIED_TOKEN))
                     prefs.putAll(
                         mapOf(
                             KEY_SIGNED_GRANT to result.token,
@@ -952,14 +1004,22 @@ class BillingManager internal constructor(
                 }
                 EntitlementVerification.Revoked -> {
                     _billingNotice.value = null
-                    revokePremium()
+                    revokePremium(revokedToken = token)
                 }
-                EntitlementVerification.Unavailable,
                 EntitlementVerification.Invalid -> {
+                    // Un 401/rechazo no es un corte de red: no reintenta ni mantiene la gracia.
+                    _billingNotice.value = null
+                    denyOptimisticAccess(token)
+                }
+                EntitlementVerification.Unavailable -> {
                     if (attempt < MAX_VERIFICATION_RETRIES) {
-                        // Solo se anuncia el cobro pendiente de verificar si no había una
-                        // verificación previa: un refresco fallido no debe parecer una compra nueva.
-                        if (prefs.getLong(KEY_LAST_VERIFIED_AT, 0L) <= 0L) {
+                        // Solo se anuncia el cobro pendiente de verificar si se concedió
+                        // una gracia para este token y sigue vigente; un refresco fallido
+                        // de un usuario ya verificado no debe parecer una compra nueva.
+                        if (prefs.getLong(KEY_LAST_VERIFIED_AT, 0L) <= 0L &&
+                            prefs.getString(KEY_OPTIMISTIC_GRACE_TOKEN, null) == token &&
+                            optimisticGraceValid()
+                        ) {
                             _billingNotice.value =
                                 "Pago recibido. No se pudo verificar aún con FinAI; se reintentará automáticamente."
                         }
@@ -1096,7 +1156,7 @@ class BillingManager internal constructor(
         }
     }
 
-    private fun revokePremium() {
+    private fun revokePremium(revokedToken: String? = null) {
         if (accountDeleted) return
         setPremiumPurchaseToken(null)
         prefs.removeAll(
@@ -1104,9 +1164,11 @@ class BillingManager internal constructor(
                 KEY_SIGNED_GRANT,
                 KEY_GRANT_SUBJECT,
                 KEY_LAST_VERIFIED_AT,
-                KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL
+                KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL,
+                KEY_OPTIMISTIC_GRACE_TOKEN
             )
         )
+        if (revokedToken != null) prefs.putAll(mapOf(KEY_REVOKED_TOKEN to revokedToken))
         invalidateVerification()
         clearAckRetryState()
         // Solo el pendiente del pago único: el de la suscripción IA se gestiona aparte.
@@ -1117,6 +1179,24 @@ class BillingManager internal constructor(
         _isPurchaseStateKnown.value = true
         setPlayEntitled(false, verified = false)
         refreshBillingNotice(hasFailure = false)
+    }
+
+    /**
+     * El servidor rechazó el token (`Invalid`). No concede ni rearma la gracia; si había
+     * un grant verificado lo conserva sin renovarlo, y si no lo había retira el Pro.
+     * La marca de token rechazado impide que la siguiente consulta de Play lo readmita.
+     */
+    private fun denyOptimisticAccess(token: String) {
+        if (accountDeleted) return
+        val hadVerifiedGrant = verifiedAccessValid()
+        prefs.removeAll(setOf(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL))
+        prefs.putAll(mapOf(KEY_DENIED_TOKEN to token))
+        if (hadVerifiedGrant) {
+            if (!playEntitled) setPlayEntitled(true, verified = false)
+            refreshBillingNotice(hasFailure = true)
+        } else {
+            revokePremium()
+        }
     }
 
     private fun invalidateVerification() {
@@ -1130,12 +1210,13 @@ class BillingManager internal constructor(
     private fun isCallbackAllowed(generation: Long): Boolean =
         !accountDeleted && verificationGeneration == generation
 
-    private fun cachedAccessValid(): Boolean {
-        val nowMs = System.currentTimeMillis()
-        // Pro optimista: Play confirmó el cobro y el servidor aún no ha verificado.
-        // La marca caduca sola y no sustituye a `last_verified_at`.
-        val optimisticUntil = prefs.getLong(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL, 0L)
-        if (optimisticUntil > nowMs && optimisticUntil - nowMs <= OPTIMISTIC_PLAY_GRACE_MS) return true
+    private fun optimisticGraceValid(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val until = prefs.getLong(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL, 0L)
+        return until > nowMs && until - nowMs <= OPTIMISTIC_PLAY_GRACE_MS
+    }
+
+    /** Grant firmado del servidor, sin contar la gracia optimista de Play. */
+    private fun verifiedAccessValid(): Boolean {
         val verifiedAt = prefs.getLong(KEY_LAST_VERIFIED_AT, 0L)
         val token = prefs.getString(KEY_SIGNED_GRANT, null)
         val expiresAt = if (token != null) {
@@ -1143,6 +1224,56 @@ class BillingManager internal constructor(
                 ?: return false
         } else null // Upgrade: a dated legacy verification keeps only its original remaining window.
         return PremiumAccessPolicy.isValid(verifiedAt, expiresAt, System.currentTimeMillis())
+    }
+
+    private fun cachedAccessValid(): Boolean =
+        optimisticGraceValid() || verifiedAccessValid()
+
+    private fun isRevokedToken(token: String): Boolean =
+        prefs.getString(KEY_REVOKED_TOKEN, null) == token
+
+    private fun isDeniedToken(token: String): Boolean =
+        prefs.getString(KEY_DENIED_TOKEN, null) == token
+
+    /** Un token nuevo tira las marcas del anterior; el mismo token las conserva. */
+    private fun clearForeignPurchaseMarkers(token: String) {
+        if (!isRevokedToken(token)) prefs.removeAll(setOf(KEY_REVOKED_TOKEN))
+        if (!isDeniedToken(token)) prefs.removeAll(setOf(KEY_DENIED_TOKEN))
+    }
+
+    /**
+     * Concede como mucho una gracia optimista por token. Si ya hay un grant verificado o
+     * una gracia vigente, conserva el acceso sin rearmar nada. Devuelve true solo cuando
+     * concede una gracia nueva, para avisar «Pago recibido» una sola vez.
+     */
+    private fun restoreOrGrantOptimisticAccess(token: String): Boolean {
+        if (accountDeleted) return false
+        if (isRevokedToken(token) || isDeniedToken(token)) {
+            // Un token revocado o rechazado no recupera Pro; un grant verificado previo
+            // no se borra por un 401 transitorio, pero tampoco se renueva.
+            if (verifiedAccessValid()) {
+                if (!playEntitled) setPlayEntitled(true, verified = false)
+            } else {
+                revokePremium(revokedToken = token.takeIf { isRevokedToken(token) })
+            }
+            return false
+        }
+        if (verifiedAccessValid() || optimisticGraceValid()) {
+            if (!playEntitled) setPlayEntitled(true, verified = false)
+            return false
+        }
+        if (prefs.getString(KEY_OPTIMISTIC_GRACE_TOKEN, null) == token) {
+            // Este token ya gastó su única gracia: no se rearma al caducar.
+            setPlayEntitled(false, verified = false)
+            return false
+        }
+        setPlayEntitled(
+            true,
+            verified = false,
+            optimisticGrace = true,
+            optimisticToken = token
+        )
+        return true
     }
 
     private fun expireCachedAccess() {
@@ -1156,7 +1287,12 @@ class BillingManager internal constructor(
         }
     }
 
-    private fun setPlayEntitled(value: Boolean, verified: Boolean, optimisticGrace: Boolean = false) {
+    private fun setPlayEntitled(
+        value: Boolean,
+        verified: Boolean,
+        optimisticGrace: Boolean = false,
+        optimisticToken: String? = null
+    ) {
         if (accountDeleted) return
         playEntitled = value
         if (value) {
@@ -1172,10 +1308,17 @@ class BillingManager internal constructor(
         } else if (value && optimisticGrace) {
             values[KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL] =
                 System.currentTimeMillis() + OPTIMISTIC_PLAY_GRACE_MS
+            if (optimisticToken != null) values[KEY_OPTIMISTIC_GRACE_TOKEN] = optimisticToken
         }
         prefs.putAll(values)
-        // La gracia optimista termina al verificar, al revocar o al caducar.
-        if (!value || verified) prefs.removeAll(setOf(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL))
+        // La gracia activa termina al verificar o al caducar. La marca de «gracia ya
+        // usada» por token se conserva hasta que el servidor valide o llegue otro token.
+        when {
+            !value -> prefs.removeAll(setOf(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL))
+            verified -> prefs.removeAll(
+                setOf(KEY_UNVERIFIED_PLAY_PREMIUM_UNTIL, KEY_OPTIMISTIC_GRACE_TOKEN)
+            )
+        }
         refreshPremiumState()
     }
 
@@ -1271,8 +1414,12 @@ class BillingManager internal constructor(
     private fun refreshBillingNotice(hasFailure: Boolean) {
         if (accountDeleted) return
         _billingNotice.value = when {
-            _hasPendingPurchase.value || _hasAiPendingPurchase.value ->
-                "Compra pendiente en Google Play. FinAI activará Premium cuando Google la confirme."
+            _hasPendingPurchase.value && _hasAiPendingPurchase.value ->
+                "Tienes una compra Pro y una suscripción de IA pendientes en Google Play. FinAI las activará cuando Google las confirme."
+            _hasPendingPurchase.value ->
+                "Compra pendiente en Google Play. FinAI activará tu compra Pro cuando Google la confirme."
+            _hasAiPendingPurchase.value ->
+                "Suscripción de IA pendiente en Google Play. FinAI la activará cuando Google la confirme."
             prefs.contains(KEY_ACK_TOKEN) -> "La compra está activa, pero Google Play aún no la ha confirmado. FinAI lo reintentará automáticamente."
             else -> buildVerificationNotice(playEntitled = playEntitled, lastVerifiedAt = lastVerifiedAt(), hasFailure = hasFailure)
         }
@@ -1370,6 +1517,7 @@ class BillingManager internal constructor(
         setPremiumPurchaseToken(null)
         _hasPendingPurchase.value = false
         _hasAiPendingPurchase.value = false
+        aiEmptyQueryStreak = 0
         _billingNotice.value = null
         return cleared && secureFileDeleted && connectionEnded && legacyMarked && prefsMarked
     }

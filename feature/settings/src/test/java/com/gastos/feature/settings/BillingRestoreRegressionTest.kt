@@ -338,9 +338,9 @@ class BillingRestoreRegressionTest {
         manager.handleSubscriptionPurchases(listOf(aiPending()))
 
         val revoke = BillingManager::class.java
-            .getDeclaredMethod("revokePremium")
+            .getDeclaredMethod("revokePremium", String::class.java)
             .apply { isAccessible = true }
-        revoke.invoke(manager)
+        revoke.invoke(manager, null as String?)
         runCurrent()
 
         assertTrue("el pendiente de IA no comparte flag con el pago único", manager.hasAiPendingPurchase.value)
@@ -419,5 +419,179 @@ class BillingRestoreRegressionTest {
         runCurrent()
 
         verify(exactly = 0) { billing.endConnection() }
+    }
+
+    @Test
+    fun `a revoked purchase never regains pro from a later Play query`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Revoked
+        val manager = manager()
+
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("revoked-token")))
+        runCurrent()
+
+        assertFalse(manager.hasLifetimePro.value)
+        assertEquals("revoked-token", values["revoked_purchase_token"])
+
+        // Play aún no propagó el reembolso y vuelve a devolver la misma compra.
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Unavailable
+        queryResponses.addLast(ok to listOf(purchase("revoked-token")))
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+
+        assertFalse("un token revocado no recupera Pro", manager.hasLifetimePro.value)
+        assertNull("tampoco recibe una gracia nueva", values["unverified_play_premium_until"])
+    }
+
+    @Test
+    fun `a server invalid never keeps pro through the optimistic grace`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Invalid
+        val manager = manager()
+
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("invalid-token")))
+        runCurrent()
+
+        assertFalse(manager.hasLifetimePro.value)
+        assertNull(values["unverified_play_premium_until"])
+        assertEquals("invalid-token", values["denied_purchase_token"])
+
+        // Repetir la consulta tampoco rearma la gracia ni devuelve el acceso.
+        queryResponses.addLast(ok to listOf(purchase("invalid-token")))
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+
+        assertFalse(manager.hasLifetimePro.value)
+        assertNull(values["unverified_play_premium_until"])
+    }
+
+    @Test
+    fun `a transient invalid does not erase an already verified grant`() = billingTest {
+        seedVerified()
+        val verifiedAt = values["last_verified_at"]
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Invalid
+        val manager = manager()
+
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("verified-token")))
+        runCurrent()
+
+        assertTrue("un 401 no borra un grant ya verificado", manager.hasLifetimePro.value)
+        assertEquals("tampoco renueva la verificación", verifiedAt, values["last_verified_at"])
+        assertNull("pero no concede ni mantiene gracia", values["unverified_play_premium_until"])
+    }
+
+    @Test
+    fun `an expired optimistic grace is not renewed for the same purchase`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Unavailable
+        val manager = manager()
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("grace-token")))
+        runCurrent()
+        assertTrue(manager.hasLifetimePro.value)
+
+        // La gracia caduca y el vigilante retira el acceso.
+        values["unverified_play_premium_until"] = System.currentTimeMillis() - 1L
+        setField(manager, "playEntitled", false)
+
+        queryResponses.addLast(ok to listOf(purchase("grace-token")))
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+
+        assertFalse("la misma compra no rearma la gracia", manager.hasLifetimePro.value)
+        assertNull(values["unverified_play_premium_until"])
+    }
+
+    @Test
+    fun `a new purchase token gets its own optimistic grace`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Unavailable
+        val manager = manager()
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("old-token")))
+        runCurrent()
+
+        values["unverified_play_premium_until"] = System.currentTimeMillis() - 1L
+        setField(manager, "playEntitled", false)
+
+        manager.onPurchasesUpdated(ok, mutableListOf(purchase("new-token")))
+        runCurrent()
+
+        assertTrue(manager.hasLifetimePro.value)
+        assertEquals("new-token", values["optimistic_grace_token"])
+        val until = values["unverified_play_premium_until"] as? Long
+        assertTrue(until != null && until > System.currentTimeMillis())
+    }
+
+    @Test
+    fun `a single empty subscription query keeps the AI pending checkout blocked`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+        assertTrue(manager.hasAiPendingPurchase.value)
+
+        manager.handleSubscriptionPurchases(emptyList())
+        assertTrue("un vacío aislado no suelta el pendiente", manager.hasAiPendingPurchase.value)
+
+        manager.launchSubscriptionFlow(
+            mockk<Activity>(relaxed = true),
+            BillingCatalog.AI_BASE_PLAN_MONTHLY
+        )
+        runCurrent()
+        verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
+
+        manager.handleSubscriptionPurchases(emptyList())
+        assertFalse("dos vacíos consecutivos sí lo sueltan", manager.hasAiPendingPurchase.value)
+    }
+
+    @Test
+    fun `cancelling a checkout after a skipped retry recovers the purchase state`() = billingTest {
+        val manager = manager()
+        setField(manager, "purchaseFlowActive", true)
+        setField(manager, "purchaseFlowStartedAt", System.currentTimeMillis())
+
+        // Primer vacío: queda pendiente de confirmar. El reintento de 3 s se salta por el checkout.
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+        assertFalse(manager.isPurchaseStateKnown.value)
+        advanceTimeBy(4_000L)
+        runCurrent()
+        verify(exactly = 0) { billing.endConnection() }
+        assertFalse(manager.isPurchaseStateKnown.value)
+
+        // Al cancelar, la consulta relanzada confirma la ausencia y recupera el botón.
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        val canceled = mockk<BillingResult> {
+            every { responseCode } returns BillingClient.BillingResponseCode.USER_CANCELED
+        }
+        manager.onPurchasesUpdated(canceled, null)
+        runCurrent()
+
+        assertTrue(manager.isPurchaseStateKnown.value)
+        assertTrue(
+            premiumBuyVisible(
+                hasLifetimePro = manager.hasLifetimePro.value,
+                hasStoredLifetimePro = manager.hasStoredLifetimePro.value,
+                isPurchaseStateKnown = manager.isPurchaseStateKnown.value,
+                isBillingConnecting = manager.isConnecting.value,
+                hasPrice = true,
+                staticFlow = false
+            )
+        )
+    }
+
+    @Test
+    fun `an AI pending purchase is announced as an AI subscription`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+
+        val notice = manager.billingNotice.value.orEmpty()
+        assertTrue(notice.contains("Suscripción de IA", ignoreCase = true))
+        assertFalse(notice.contains("Premium", ignoreCase = true))
     }
 }
