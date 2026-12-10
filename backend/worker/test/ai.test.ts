@@ -152,6 +152,9 @@ describe("managed AI proxy", () => {
     expect(body.unidades_consumidas).toBe(1);
     expect(body.paginas_detectadas).toBe(1);
     expect((body.resultado_json as Record<string, unknown>).tipo_documento).toBe("ticket");
+    // Los clientes vc47/vc48 leen `texto`; debe contener el documento, no el sobre.
+    expect(typeof body.texto).toBe("string");
+    expect((JSON.parse(body.texto as string) as Record<string, unknown>).tipo_documento).toBe("ticket");
     expect(mock.geminiCalls).toHaveLength(1);
     expect(db.docs.get(quotaPath())?.uid).toBeUndefined();
   });
