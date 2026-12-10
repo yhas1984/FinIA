@@ -34,11 +34,11 @@ El bloque fiscal es un resumen informativo. No es una autoliquidación, no susti
 - ¿Idiomas? Español e inglés.
 
 ## Enlaces
-- Web: https://finai.leadpilot.es/
+- Web: https://finai.finkit.eu/
 - Google Play: https://play.google.com/store/apps/details?id=com.gastos.ingresos
-- Privacidad: https://finai.leadpilot.es/privacy.html
-- Términos: https://finai.leadpilot.es/terms.html
-- Eliminación de datos: https://finai.leadpilot.es/data-deletion.html
+- Privacidad: https://finai.finkit.eu/privacy.html
+- Términos: https://finai.finkit.eu/terms.html
+- Eliminación de datos: https://finai.finkit.eu/data-deletion.html
 
 ## Contacto
 Desarrollador: YHAS Dev · ymiydev@gmail.com

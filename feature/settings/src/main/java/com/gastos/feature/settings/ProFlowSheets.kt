@@ -184,11 +184,11 @@ fun ProAccountSheet(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
-                        onClick = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/terms.html") } },
+                        onClick = { runCatching { uriHandler.openUri("https://finai.finkit.eu/terms.html") } },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Términos") }
                     TextButton(
-                        onClick = { runCatching { uriHandler.openUri("https://finai.leadpilot.es/privacy.html") } },
+                        onClick = { runCatching { uriHandler.openUri("https://finai.finkit.eu/privacy.html") } },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Privacidad") }
                 }

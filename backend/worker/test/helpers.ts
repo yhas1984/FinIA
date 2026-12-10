@@ -55,7 +55,7 @@ export function makeEnv(overrides: Partial<Env> = {}): Env {
     PLAY_LEGACY_INAPP_ID: "finai_premium",
     PLAY_BASE_PLAN_IDS: "mensual,anual",
     REQUIRE_PLAY_INTEGRITY: "false",
-    ALLOWED_CORS_ORIGINS: "https://finai.leadpilot.es",
+    ALLOWED_CORS_ORIGINS: "https://finai.finkit.eu",
     GEMINI_API_KEY: "test-gemini-key",
     GOOGLE_SERVICE_ACCOUNT_JSON: "",
     SESSION_TOKEN_SECRET: "test-session-secret-please-change",

@@ -1,4 +1,4 @@
-# finai.leadpilot.es
+# finai.finkit.eu
 # Buscadores y motores generativos: acceso a las páginas públicas.
 
 User-agent: GPTBot
@@ -18,4 +18,4 @@ User-agent: CCBot
 User-agent: *
 Allow: /
 
-Sitemap: https://finai.leadpilot.es/sitemap.xml
+Sitemap: https://finai.finkit.eu/sitemap.xml
