@@ -2,7 +2,12 @@ package com.gastos.feature.incomes
 
 import android.content.Context
 import com.gastos.feature.incomes.R
+import com.gastos.domain.model.DocumentEvidence
+import com.gastos.domain.model.FiscalActivity
 import com.gastos.domain.model.Income
+import com.gastos.domain.model.ScannedDocument
+import com.gastos.domain.model.TaxTreatment
+import com.gastos.domain.model.WithholdingState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -84,6 +89,35 @@ class EditIncomeViewModelTest {
                 })
             }
         }
+
+    @Test
+    fun `saveIncome persists recipient customer and fiscal flags`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.IncomeRepository>()
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val context = mockContext()
+        val original = Income(
+            id = 12L, fecha = 1L, concepto = "Factura", monto = 100.0, moneda = "EUR",
+            evidence = DocumentEvidence(ScannedDocument(kind = "factura_emitida", recipientTaxId = "B12345678")),
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            withholdingState = WithholdingState.KNOWN
+        )
+        coEvery { repo.getIncomeById(12L) } returns original
+        coEvery { repo.updateIncome(any()) } returns Unit
+        every { repo.getAllIncomes() } returns flowOf(listOf(original))
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.loadIncome(12L)
+        advanceUntilIdle()
+        vm.saveIncome()
+        advanceUntilIdle()
+        coVerify {
+            repo.updateIncome(match {
+                it.evidence?.document?.recipientTaxId == "B12345678" &&
+                    it.activityScope == FiscalActivity.BUSINESS &&
+                    it.vatTreatment == TaxTreatment.TAXABLE &&
+                    it.withholdingState == WithholdingState.KNOWN
+            })
+        }
+    }
 
     @Test
     fun `saveIncome persiste subcategoria normalizada`() =
@@ -270,5 +304,91 @@ class EditIncomeViewModelTest {
         assertEquals("Never committed",model.form.value.concepto)
         assertEquals("12.50",model.form.value.monto)
         coVerify(exactly=1) { repo.insertIncome(any()) }
+    }
+
+    @Test fun `editing Autonomo income amount in PARTICULAR mode clears stale fiscal breakdown`() = runTest(dispatcher) {
+        val context = mockContext()
+        val existing = com.gastos.domain.model.Income(
+            id = 77L,
+            fecha = 1_700_000_000_000L,
+            concepto = "Factura cliente",
+            categoria = "Servicios",
+            moneda = "EUR",
+            monto = 1000.0,
+            ivaPercent = 21.0,
+            irpfPercent = 15.0,
+            taxes = listOf(
+                com.gastos.domain.model.DocumentTax(
+                    name = "IVA",
+                    rate = 21.0,
+                    base = 1000.0,
+                    amount = 210.0,
+                    effect = com.gastos.domain.model.TaxEffect.CHARGE
+                )
+            ),
+            evidence = com.gastos.domain.model.DocumentEvidence(
+                com.gastos.domain.model.ScannedDocument(taxBase = 1000.0, vatAmount = 210.0, withholdingAmount = 150.0)
+            )
+        )
+        val repo = mockk<com.gastos.repository.IncomeRepository>(relaxed = true)
+        every { repo.getAllIncomes() } returns flowOf(listOf(existing))
+        coEvery { repo.getIncomeById(77L) } returns existing
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val modeFlow = kotlinx.coroutines.flow.MutableStateFlow<com.gastos.domain.model.UserProfileMode?>(
+            com.gastos.domain.model.UserProfileMode.PARTICULAR
+        )
+        val pref = object : com.gastos.repository.UserProfileModePreference {
+            override val userProfileMode = modeFlow
+        }
+        val model = EditIncomeViewModel(
+            context = context,
+            incomeRepository = repo,
+            sheetsSyncManager = sync,
+            userProfileModePreference = pref
+        )
+        val es = java.util.Locale.forLanguageTag("es-ES")
+        model.loadIncome(77L, es)
+        advanceUntilIdle()
+
+        model.updateMonto("1200")
+        model.saveIncome(es)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            repo.updateIncome(match {
+                it.id == 77L &&
+                    it.monto == 1200.0 &&
+                    it.taxes.isEmpty() &&
+                    it.ivaPercent == 0.0 &&
+                    it.irpfPercent == 0.0 &&
+                    it.evidence?.document?.taxBase == null &&
+                    it.evidence?.document?.vatAmount == null &&
+                    it.evidence?.document?.withholdingAmount == null
+            })
+        }
+    }
+
+    @Test
+    fun `selecting taxable income preselects 21 percent and saves it`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.IncomeRepository>()
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val context = mockContext()
+        every { repo.getAllIncomes() } returns flowOf(emptyList())
+        coEvery { repo.insertIncome(any()) } returns 1L
+        val es = java.util.Locale.forLanguageTag("es-ES")
+        val vm = EditIncomeViewModel(context, repo, sync)
+        vm.prepareDefaults()
+        advanceUntilIdle()
+        vm.updateConcepto("Factura cliente")
+        vm.updateMonto("100")
+        vm.selectVatTreatment(TaxTreatment.TAXABLE, es)
+        assertEquals("21", vm.form.value.ivaPercent)
+        vm.saveIncome(es)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertIncome(match {
+                it.vatTreatment == TaxTreatment.TAXABLE && it.ivaPercent == 21.0 && it.taxes.isEmpty()
+            })
+        }
     }
 }

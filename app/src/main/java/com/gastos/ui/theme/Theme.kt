@@ -1,50 +1,68 @@
 package com.gastos.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.dp
-import com.gastos.common.design.EssentialLayout
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.gastos.common.design.EssentialLayout
+import com.gastos.common.design.ExtendedColors
+import com.gastos.common.design.LocalExtendedColors
+import com.gastos.common.design.LocalReformEnabled
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFFCDB7F7), onPrimary = Color(0xFF2B1947),
-    primaryContainer = Color(0xFF2D243E), onPrimaryContainer = Color(0xFFEADDFF),
-    secondary = Color(0xFF8BD6B1), onSecondary = Color(0xFF003923),
-    secondaryContainer = Color(0xFF2D243E), onSecondaryContainer = Color(0xFFEADDFF),
-    tertiary = Color(0xFF8BD6B1), tertiaryContainer = Color(0xFF193B2B),
-    background = Color(0xFF10131A), onBackground = Color(0xFFEFEBF5),
-    surface = Color(0xFF1D2026), onSurface = Color(0xFFEFEBF5),
-    surfaceVariant = Color(0xFF29252F), onSurfaceVariant = Color(0xFFBCB4C8),
-    surfaceContainerLowest = Color(0xFF10131A), surfaceContainerLow = Color(0xFF1D2026),
-    surfaceContainer = Color(0xFF1D2026), surfaceContainerHigh = Color(0xFF29252F),
-    surfaceContainerHighest = Color(0xFF29252F),
-    outlineVariant = Color(0xFF36303F), error = Color(0xFFFFB4AB), errorContainer = Color(0xFF57241F)
+internal val ReformDarkColorScheme = darkColorScheme(
+    primary = FinPrimaryDark, onPrimary = FinOnPrimaryDark,
+    primaryContainer = FinPrimaryContainerDark, onPrimaryContainer = FinOnPrimaryContainerDark,
+    secondary = FinIncomeDark, onSecondary = FinOnIncomeDark,
+    secondaryContainer = FinIncomeContainerDark, onSecondaryContainer = FinOnIncomeContainerDark,
+    tertiary = FinExpenseDark, onTertiary = FinOnExpenseDark,
+    tertiaryContainer = FinExpenseContainerDark, onTertiaryContainer = FinOnExpenseContainerDark,
+    background = FinBackgroundDark, onBackground = FinOnBackgroundDark,
+    surface = FinSurfaceDark, onSurface = FinOnSurfaceDark,
+    surfaceVariant = FinSurfaceVariantDark, onSurfaceVariant = FinOnSurfaceVariantDark,
+    surfaceContainerLowest = FinBackgroundDark, surfaceContainerLow = FinSurfaceDark,
+    surfaceContainer = FinSurfaceDark, surfaceContainerHigh = FinSurfaceVariantDark,
+    surfaceContainerHighest = FinSurfaceVariantDark,
+    outline = FinOutlineDark, outlineVariant = FinOutlineVariantDark,
+    inverseSurface = FinInverseSurfaceDark, inverseOnSurface = FinInverseOnSurfaceDark,
+    inversePrimary = FinInversePrimaryDark,
+    error = FinExpenseDark, onError = FinOnExpenseDark,
+    errorContainer = FinExpenseContainerDark, onErrorContainer = FinOnExpenseContainerDark
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF6750A4), onPrimary = Color.White,
-    primaryContainer = Color(0xFFF0EAF9), onPrimaryContainer = Color(0xFF3B2469),
-    secondary = Color(0xFF247154), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF0EAF9), onSecondaryContainer = Color(0xFF3B2469),
-    tertiary = Color(0xFF247154), tertiaryContainer = Color(0xFFE5F4EB),
-    background = Color(0xFFFCFAFF), onBackground = Color(0xFF25212E),
-    surface = Color.White, onSurface = Color(0xFF25212E),
-    surfaceVariant = Color(0xFFF3F0F7), onSurfaceVariant = Color(0xFF736C7E),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFF3F0F7),
-    surfaceContainerHighest = Color.White,
-    outlineVariant = Color(0xFFECE6F1), error = Color(0xFFB3261E), errorContainer = Color(0xFFFCE9E7)
+internal val ReformLightColorScheme = lightColorScheme(
+    primary = FinPrimaryLight, onPrimary = FinOnPrimaryLight,
+    primaryContainer = FinPrimaryContainerLight, onPrimaryContainer = FinOnPrimaryContainerLight,
+    secondary = FinIncomeLight, onSecondary = FinOnIncomeLight,
+    secondaryContainer = FinIncomeContainerLight, onSecondaryContainer = FinOnIncomeContainerLight,
+    tertiary = FinExpenseLight, onTertiary = FinOnExpenseLight,
+    tertiaryContainer = FinExpenseContainerLight, onTertiaryContainer = FinOnExpenseContainerLight,
+    background = FinBackgroundLight, onBackground = FinOnBackgroundLight,
+    surface = FinSurfaceLight, onSurface = FinOnSurfaceLight,
+    surfaceVariant = FinSurfaceVariantLight, onSurfaceVariant = FinOnSurfaceVariantLight,
+    surfaceContainerLowest = FinSurfaceLight, surfaceContainerLow = FinSurfaceLight,
+    surfaceContainer = FinSurfaceLight, surfaceContainerHigh = FinSurfaceVariantLight,
+    surfaceContainerHighest = FinSurfaceLight,
+    outline = FinOutlineLight, outlineVariant = FinOutlineVariantLight,
+    inverseSurface = FinInverseSurfaceLight, inverseOnSurface = FinInverseOnSurfaceLight,
+    inversePrimary = FinInversePrimaryLight,
+    error = FinExpenseLight, onError = FinOnExpenseLight,
+    errorContainer = FinExpenseContainerLight, onErrorContainer = FinOnExpenseContainerLight
 )
 
 @Composable
 fun GastosEIngresosTheme(
     darkMode: String = "system",
+    reformEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val useDark = when (darkMode) {
@@ -53,26 +71,52 @@ fun GastosEIngresosTheme(
         else -> isSystemInDarkTheme()
     }
 
-    val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
+    val colorScheme = when {
+        reformEnabled && useDark -> ReformDarkColorScheme
+        reformEnabled -> ReformLightColorScheme
+        useDark -> LegacyDarkColorScheme
+        else -> LegacyLightColorScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
+            if (reformEnabled) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = colorScheme.background.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = colorScheme.background.toArgb()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
+            }
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !useDark
             WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !useDark
         }
     }
 
+    val extended = when {
+        reformEnabled && useDark -> ExtendedColors(FinWarningContainerDark, FinOnWarningContainerDark)
+        reformEnabled -> ExtendedColors(FinWarningContainerLight, FinOnWarningContainerLight)
+        else -> ExtendedColors(colorScheme.errorContainer, colorScheme.onErrorContainer)
+    }
+
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = Typography,
-        shapes = Shapes(
+        typography = if (reformEnabled) Typography else LegacyTypography,
+        shapes = androidx.compose.material3.Shapes(
             small = EssentialLayout.fieldShape,
             medium = EssentialLayout.cardShape,
             large = EssentialLayout.cardShape,
             extraLarge = RoundedCornerShape(24.dp)
-        ),
-        content = content
-    )
+        )
+    ) {
+        CompositionLocalProvider(
+            LocalExtendedColors provides extended,
+            LocalReformEnabled provides reformEnabled
+        ) {
+            content()
+        }
+    }
 }

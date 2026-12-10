@@ -15,7 +15,7 @@
     <string name="sign_in_google">Sign in with Google</string>
     <string name="automatic_drive_backup">Automatic Drive backup</string>
     <string name="automatic_drive_backup_description">Daily encrypted backup of data and Drive references, without photographs, with five recoverable versions.</string>
-    <string name="unlock_premium_backup">Unlock Premium backup</string>
+    <string name="unlock_premium_backup">Unlock FinAI Pro</string>
     <string name="connect_google">Connect Google</string>
     <string name="daily_backup">Daily backup</string>
     <string name="daily_backup_help">Only with network and sufficient battery</string>
@@ -68,7 +68,7 @@
     <string name="google_sign_in">Sign in with Google</string>
     <string name="drive_backup_section">Automatic Drive backup</string>
     <string name="drive_backup_description">Daily encrypted backup of data and Drive references, without photographs, with five recoverable versions.</string>
-    <string name="unlock_premium_backup_action">Unlock Premium backup</string>
+    <string name="unlock_premium_backup_action">Unlock FinAI Pro</string>
     <string name="connect_google_action">Connect Google</string>
     <string name="daily_backup_status">Daily backup</string>
     <string name="daily_backup_status_help">Only with network and sufficient battery</string>
@@ -165,6 +165,7 @@
     <string name="csv_header_date">Date</string>
     <string name="csv_header_invoice_number">Invoice number</string>
     <string name="csv_header_concept">Concept</string>
+    <string name="csv_header_supplier">Supplier</string>
     <string name="csv_header_amount">Amount</string>
     <string name="csv_header_currency">Currency</string>
     <string name="csv_header_tax_base">Tax base</string>
@@ -250,6 +251,8 @@
     <string name="fiscal_result">Difference</string>
     <string name="fiscal_result_to_pay">To pay</string>
     <string name="fiscal_result_to_offset">To offset or refund</string>
+    <string name="fiscal_result_zero">No amount due</string>
+    <string name="fiscal_result_zero_with_excluded">Result with what is recorded</string>
     <string name="fiscal_irpf_withheld">Income tax withheld from your income</string>
     <string name="fiscal_irpf_paid">Income tax withheld on your expenses</string>
     <string name="fiscal_excluded_title">Documents not included</string>
@@ -270,5 +273,8 @@
     <string name="fiscal_disclaimer_generic">Informative summary built from your documents. It is not a tax return and does not replace your own country\'s official filing: it does not apply special regimes. Check the figures with your accountant before filing.</string>
     <string name="fiscal_export_pdf">Share summary (PDF)</string>
     <string name="fiscal_export_csv">Share summary (CSV)</string>
-    <string name="fiscal_premium_required">The VAT summary is a Premium feature.</string>
+    <string name="fiscal_premium_required">CSV is part of Pro: unlock it with the one-time purchase or with AI Included. Your quarterly PDF is free.</string>
+    <string name="premium_feature_locked">With Pro</string>
+    <string name="cloud_backup_premium_inactive">Automatic backup is paused because FinAI Pro is not active. Reactivate it to resume the daily copy.</string>
+    <string name="cloud_backup_premium_unverified">FinAI Pro could not be verified with Google Play. Automatic backup will retry.</string>
 </resources>

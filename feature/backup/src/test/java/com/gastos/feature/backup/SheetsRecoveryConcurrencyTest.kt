@@ -25,7 +25,7 @@ class SheetsRecoveryConcurrencyTest {
         val coordinator = SheetsOperationCoordinator()
         val service = spyk(SheetsExportService(mockk(relaxed=true),
             mockk<PremiumStatusProvider> { every { isPremium } returns MutableStateFlow(true) },
-            mockk(relaxed=true), mockk(relaxed=true), links, coordinator))
+            mockk(relaxed=true), mockk(relaxed=true), links, coordinator, mockk(relaxed=true)))
         every { service.getLastSignedInAccount() } returns account
         coordinator.mutex.lock()
         val pending = async {

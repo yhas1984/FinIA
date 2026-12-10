@@ -25,9 +25,9 @@
 <string name="limit_repeat">Repeat every month</string>
 <string name="limit_notify">Notify when the limit is exceeded</string>
 <string name="edit_limit">Edit</string>
-<string name="wallet_description">Automatically record future Google Wallet payments without Gemini. Only supported notices with a clear amount, currency and merchant are accepted. This does not replace a receipt or include tax details.</string>
-<string name="wallet_enable">Capture Wallet payments</string>
-<string name="wallet_access_needed">Enable notification access for FinAI in Android.</string>
+<string name="wallet_description">FinAI only reads Google Wallet payment notifications to suggest an expense. It does not store the full text.</string>
+<string name="wallet_enable">Read Google Wallet alerts</string>
+<string name="wallet_access_needed">Access not granted · Open settings</string>
 <string name="wallet_consent">Android grants notification access. FinAI only processes Google Wallet payment notices on this device; other apps, codes and ambiguous notices are ignored. Original text is not stored or sent to AI. You can disable this here and revoke the permission in Android.</string>
 <string name="wallet_grant">Continue to Android</string>
 <string name="wallet_undo">Undo payment</string>
@@ -35,7 +35,7 @@
 <string name="limit_notification_body">%1$s: %2$s of %3$s</string>
 <string name="wallet_disabled">Off. Payments are not recorded from notifications.</string>
 <string name="wallet_active">On. New supported payment notices will be recorded.</string>
-<string name="wallet_notification_access">Enable notification access</string>
+<string name="wallet_notification_access">Open notification access</string>
 <string name="wallet_activate">Enable</string>
 <string name="categories_subtitle">Organize expenses and income</string>
 <string name="rules_subtitle">Assign categories by merchant</string>

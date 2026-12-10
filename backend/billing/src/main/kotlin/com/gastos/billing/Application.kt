@@ -4,7 +4,9 @@ import com.google.cloud.firestore.FirestoreOptions
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.call
+import io.ktor.server.application.log
 import io.ktor.server.application.install
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
@@ -15,6 +17,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.SerializationException
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import org.slf4j.event.Level
@@ -39,13 +42,25 @@ fun Application.module() {
         store = FirestoreEntitlementStore(firestore),
         signer = EntitlementSigner(config)
     )
-    billingModule(config, service, GoogleOidcReconcileAuthenticator(config.reconcileAudience))
+    billingModule(
+        config,
+        service,
+        GoogleOidcReconcileAuthenticator(config.reconcileAudience),
+        healthCheck = {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                firestore.collection("entitlements").limit(1).get().get()
+            }
+            true
+        }
+    )
 }
 
 fun Application.billingModule(
     config: BillingConfig,
     service: BillingService,
-    reconcileAuthenticator: ReconcileAuthenticator = ReconcileAuthenticator { false }
+    reconcileAuthenticator: ReconcileAuthenticator = ReconcileAuthenticator { false },
+    /** Comprueba una dependencia real (Firestore). Si falla, `/health` responde 503. */
+    healthCheck: suspend () -> Boolean = { true }
 ) {
     install(CallLogging) { level = Level.INFO }
     install(ContentNegotiation) { json() }
@@ -56,6 +71,29 @@ fun Application.billingModule(
         exception<PurchaseNotEntitledException> { call, _ ->
             call.respond(HttpStatusCode.Forbidden, ErrorResponse("Purchase is not entitled", "PURCHASE_NOT_ENTITLED"))
         }
+        exception<UpstreamPlayException> { call, error ->
+            // El motivo importa: «token que no vale» no es «servidor caído», y hasta ahora ambos
+            // salían como 503 indistinguible.
+            val (status, code) = when (error.upstreamStatus) {
+                400, 404, 410 -> HttpStatusCode.Forbidden to "PURCHASE_NOT_FOUND"
+                401, 403 -> HttpStatusCode.ServiceUnavailable to "UPSTREAM_AUTH_ERROR"
+                else -> HttpStatusCode.BadGateway to "UPSTREAM_PLAY_ERROR"
+            }
+            call.application.log.warn(
+                "Play respondió ${error.upstreamStatus} verificando una compra -> $code"
+            )
+            call.respond(
+                status,
+                ErrorResponse("Google Play rechazó la verificación (HTTP ${error.upstreamStatus})", code)
+            )
+        }
+        exception<BadRequestException> { call, error ->
+            // JSON mal formado o con un campo que no está en el DTO: la lista de campos es cerrada.
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse(error.message ?: "Invalid request", "INVALID_REQUEST"))
+        }
+        exception<SerializationException> { call, _ ->
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid request body", "INVALID_REQUEST"))
+        }
         exception<Throwable> { call, _ ->
             call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("Billing service unavailable", "SERVICE_UNAVAILABLE"))
         }
@@ -64,9 +102,22 @@ fun Application.billingModule(
         get("/") {
             call.respond(HealthResponse("ok"))
         }
-        get("/healthz") {
-            call.respond(HealthResponse("ok"))
+        /**
+         * `/healthz` NO existe para Cloud Run: Google Frontend se queda con esa ruta y devuelve su
+         * propia página 404 antes de que la petición llegue al contenedor (comprobado en la revisión
+         * 00007 con `/nope` como control: `/nope` llega a Ktor, `/healthz` no). La ruta que funciona
+         * en `*.run.app` es `/health`; se mantiene `/healthz` solo para uso local.
+         */
+        val health: suspend (io.ktor.server.application.ApplicationCall) -> Unit = { call ->
+            val healthy = runCatching { healthCheck() }.getOrDefault(false)
+            if (healthy) {
+                call.respond(HealthResponse("ok"))
+            } else {
+                call.respond(HttpStatusCode.ServiceUnavailable, HealthResponse("degraded"))
+            }
         }
+        get("/health") { health(call) }
+        get("/healthz") { health(call) }
         post("/v1/entitlements:verify") {
             val request = call.receive<VerifyEntitlementRequest>()
             call.respond(service.verify(request))

@@ -51,6 +51,7 @@ data class IncomesUiState(
     val defaultCurrency: String = "EUR",
     /** Tasas de cambio vigentes; se usan para convertir cada movimiento a la moneda de visualización. */
     val rates: Map<String, Double> = emptyMap(),
+    val isAutonomo: Boolean = true,
     val isLoading: Boolean = true,
     val error: String? = null
 )
@@ -67,7 +68,8 @@ class IncomesViewModel @Inject constructor(
     private val currencyPreference: CurrencyPreference,
     private val invoiceDriveService: com.gastos.feature.backup.InvoiceDriveService,
     private val invoiceImageStorage: InvoiceImageStorage,
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(IncomesUiState())
@@ -81,7 +83,16 @@ class IncomesViewModel @Inject constructor(
     private val periodStart = savedStateHandle.getStateFlow<Long?>("periodStart", null)
     private val periodEnd = savedStateHandle.getStateFlow<Long?>("periodEnd", null)
 
-    init { observeIncomes() }
+    init {
+        observeIncomes()
+        userProfileModePreference?.let { pref ->
+            viewModelScope.launch {
+                pref.userProfileMode.collect { mode ->
+                    _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                }
+            }
+        }
+    }
 
     private fun observeIncomes() {
         viewModelScope.launch {

@@ -44,7 +44,7 @@ class LiveDirectCaptureTest {
         val images: InvoiceImageStorage = InvoiceImageStorage(context)
         val store: DocumentCaptureStore = DocumentCaptureStore(context, database, images)
         val reader: AIService = AIService(context, CountryFiscalConfigRepositoryImpl(database.countryFiscalConfigDao()), GeminiRestClient(),
-            object : CurrencyPreference { override val defaultCurrency: MutableStateFlow<String> = MutableStateFlow("EUR") })
+            object : CurrencyPreference { override val defaultCurrency: MutableStateFlow<String> = MutableStateFlow("EUR") }, TestAiConsentProvider)
         val report: JSONArray = JSONArray()
         val reportFile: File = File(context.filesDir, "direct-capture-live.json")
         val savedPhotos: MutableList<String> = mutableListOf()

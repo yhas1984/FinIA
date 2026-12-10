@@ -6,6 +6,25 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+// Firebase solo se activa si el proyecto trae su google-services.json. Sin el archivo, CI y
+// builds locales compilan igual y Firebase Auth degrada a "no disponible" en runtime.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+// Una release con cuentas no puede salir sin Firebase configurado: la app prometería registro,
+// Pro y borrado in-app que no funcionarían. Debug/CI siguen compilando sin el archivo.
+val releaseRequested = gradle.startParameter.taskNames.any { name ->
+    name == "bundleRelease" || name == "assembleRelease" ||
+        name.endsWith(":bundleRelease") || name.endsWith(":assembleRelease")
+}
+if (releaseRequested && !file("google-services.json").exists()) {
+    throw GradleException(
+        "Release con cuentas exige app/google-services.json (Firebase finai-501616). " +
+            "No se commitea el archivo; cópialo solo en la máquina/CI de release."
+    )
+}
+
 android {
     sourceSets.getByName("androidTest").assets.srcDir("../core/data/schemas")
     namespace = "com.gastos"
@@ -15,8 +34,8 @@ android {
         applicationId = "com.gastos.ingresos"
         minSdk = 26
         targetSdk = 36
-        versionCode = 41
-        versionName = "1.9.11"
+        versionCode = 45
+        versionName = "1.9.15"
 
         // La app solo está traducida a español e inglés. Sin esta línea el bundle hereda los
         // idiomas que traen las librerías (pt, fr, ar, de, it, …) y Play intenta traducir
@@ -152,6 +171,12 @@ dependencies {
     implementation(project(":feature:settings"))
     implementation(project(":feature:backup"))
     implementation(project(":feature:chatbot"))
+
+    // Atribución de instalación (Play Install Referrer): mide qué instalaciones vienen de finkit.eu
+    implementation(libs.installreferrer)
+
+    // País declarado por Play Billing (BillingConfig.countryCode) para el gate 2.0.
+    implementation(libs.billing)
 
     // Testing
     testImplementation(libs.junit)

@@ -50,15 +50,28 @@ class FinancialMutationStore @Inject constructor(@ApplicationContext private val
         val catalog: CategoryCatalog = CategoryCatalog(database)
         if (before != null) {
             require(patch.currency == null || patch.currency == before.moneda || before.taxes.isEmpty() && before.baseImponible == null && before.cuotaIva == null && before.ivaPercent == null && database.productDao().getProductsByInvoiceId(before.id).first().isEmpty()) { "CURRENCY_BREAKDOWN" }
-            val assigned: Invoice = catalog.assign(before.copy(total = patch.amount ?: before.total, fecha = patch.date ?: before.fecha,
+            val amountChanged = patch.amount != null && patch.amount != before.total
+            val newTotal = patch.amount ?: before.total
+            val recalculated = if (amountChanged) recalculateInvoiceBreakdown(before, newTotal) else null
+            val assigned: Invoice = catalog.assign(before.copy(
+                total = newTotal,
+                baseImponible = if (amountChanged) recalculated?.base else before.baseImponible,
+                cuotaIva = if (amountChanged) recalculated?.quota else before.cuotaIva,
+                taxes = if (amountChanged) (recalculated?.taxes ?: emptyList()) else before.taxes,
+                fecha = patch.date ?: before.fecha,
                 proveedor = patch.merchant ?: patch.description ?: before.proveedor, categoria = patch.category ?: before.categoria,
                 subcategoria = if (patch.category != null && patch.category != before.categoria) patch.subcategory else patch.subcategory ?: before.subcategoria,
                 notas = patch.notes ?: before.notas, moneda = patch.currency ?: before.moneda,
-                manualAmountAdjusted = before.manualAmountAdjusted || patch.amount != null && patch.amount != before.total,
+                manualAmountAdjusted = before.manualAmountAdjusted || amountChanged,
                 financialRevision = revision + 1, updatedAt = now))
             val source = before.evidence?.document ?: ScannedDocument(kind = if (before.tipo == InvoiceType.GASTO) "ticket" else "income", issuer = before.proveedor, total = before.total, currency = before.moneda,
                 date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date(before.fecha)))
-            val evidence = DocumentProvenance.markManual(before.evidence ?: DocumentEvidence(source), source.copy(total = assigned.total, issuer = assigned.proveedor,
+            val evidence = DocumentProvenance.markManual(before.evidence ?: DocumentEvidence(source), source.copy(
+                total = assigned.total,
+                taxBase = assigned.baseImponible,
+                vatAmount = assigned.cuotaIva,
+                taxes = assigned.taxes,
+                issuer = assigned.proveedor,
                 date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date(assigned.fecha)), currency = assigned.moneda,
                 category = assigned.categoria, subcategory = assigned.subcategoria))
             val changed = assigned.copy(evidence = evidence)
@@ -67,16 +80,27 @@ class FinancialMutationStore @Inject constructor(@ApplicationContext private val
         } else {
             val original: Income = requireNotNull(income)
             require(patch.currency == null || patch.currency == original.moneda || original.taxes.isEmpty() && original.totalDevengado == 0.0 && original.totalNeto == 0.0) { "CURRENCY_BREAKDOWN" }
-            val assigned: Income = catalog.assign(original.copy(monto = patch.amount ?: original.monto, fecha = patch.date ?: original.fecha,
+            val amountChanged = patch.amount != null && patch.amount != original.monto
+            val newAmount = patch.amount ?: original.monto
+            val recalculated = if (amountChanged) recalculateIncomeBreakdown(original, newAmount) else null
+            val assigned: Income = catalog.assign(original.copy(
+                monto = newAmount,
+                taxes = if (amountChanged) (recalculated?.taxes ?: emptyList()) else original.taxes,
+                fecha = patch.date ?: original.fecha,
                 concepto = patch.description ?: original.concepto, fuente = patch.merchant ?: original.fuente,
                 categoria = patch.category ?: original.categoria,
                 subcategoria = if (patch.category != null && patch.category != original.categoria) patch.subcategory else patch.subcategory ?: original.subcategoria,
                 notas = patch.notes ?: original.notas, moneda = patch.currency ?: original.moneda,
-                manualAmountAdjusted = original.manualAmountAdjusted || patch.amount != null && patch.amount != original.monto,
+                manualAmountAdjusted = original.manualAmountAdjusted || amountChanged,
                 financialRevision = revision + 1, updatedAt = now))
             val source = original.evidence?.document ?: ScannedDocument(kind = "income", issuer = original.fuente ?: original.concepto, total = original.monto, currency = original.moneda,
                 date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date(original.fecha)))
-            val evidence = DocumentProvenance.markManual(original.evidence ?: DocumentEvidence(source), source.copy(total = assigned.monto, issuer = assigned.fuente ?: assigned.concepto,
+            val evidence = DocumentProvenance.markManual(original.evidence ?: DocumentEvidence(source), source.copy(
+                total = assigned.monto,
+                taxBase = if (amountChanged) recalculated?.base else source.taxBase,
+                vatAmount = if (amountChanged) recalculated?.quota else source.vatAmount,
+                taxes = assigned.taxes,
+                issuer = assigned.fuente ?: assigned.concepto,
                 date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date(assigned.fecha)), currency = assigned.moneda,
                 category = assigned.categoria, subcategory = assigned.subcategoria))
             val changed = assigned.copy(evidence = if (assigned.concepto != original.concepto) evidence.copy(fieldOrigins = evidence.fieldOrigins + ("concept" to DocumentFieldOrigin.MANUAL)) else evidence)
@@ -117,7 +141,7 @@ class FinancialMutationStore @Inject constructor(@ApplicationContext private val
         text
     }
     suspend fun enqueue(uuid: String) {
-        val preferences: android.content.SharedPreferences = context.getSharedPreferences("finai_sheets_sync", Context.MODE_PRIVATE)
+        val preferences: android.content.SharedPreferences = context.getSharedPreferences(UserLocalDataRegistry.SHEETS_SYNC_PREFERENCES, Context.MODE_PRIVATE)
         val intent: SyncIntent = SyncIntent("sync:$uuid", uuid, preferences.getString("last_account_key", null), preferences.getString("last_workbook", null))
         database.automationDao().putRecord(AutomationRecordEntity(intent.id, "SYNC", AutomationCodec.json.encodeToString(intent)))
     }
@@ -126,5 +150,48 @@ class FinancialMutationStore @Inject constructor(@ApplicationContext private val
             documentUuid = uuid, documentKind = kind.name))
         database.commandOperationDao().get(operationId)?.let { database.commandOperationDao().update(it.copy(status = "SAVED", resultKind = "UPDATE", resultUuid = uuid, resultText = text)) }
     }
+    private data class RecalculatedBreakdown(
+        val base: Double?,
+        val quota: Double?,
+        val taxes: List<DocumentTax>
+    )
+
+    private fun recalculateInvoiceBreakdown(invoice: Invoice, newTotal: Double): RecalculatedBreakdown {
+        if (invoice.irpfPercent > 0.0 || invoice.taxes.any { it.effect == TaxEffect.WITHHOLDING }) {
+            return RecalculatedBreakdown(null, null, emptyList())
+        }
+        val singleCharge = invoice.taxes.singleOrNull()?.takeIf {
+            it.effect == TaxEffect.CHARGE && it.treatment in setOf(TaxTreatment.TAXABLE, TaxTreatment.ZERO_RATED)
+        }
+        val rate = singleCharge?.rate ?: invoice.ivaPercent
+        if (invoice.taxes.size > 1 || rate == null || rate < 0.0) {
+            return RecalculatedBreakdown(null, null, emptyList())
+        }
+        val base = roundMoney(newTotal / (1.0 + rate / 100.0))
+        val quota = roundMoney(newTotal - base)
+        val updatedTaxes = singleCharge?.let { listOf(it.copy(base = base, amount = quota)) } ?: emptyList()
+        return RecalculatedBreakdown(base, quota, updatedTaxes)
+    }
+
+    private fun recalculateIncomeBreakdown(income: Income, newAmount: Double): RecalculatedBreakdown {
+        if (income.irpfPercent > 0.0 || income.taxes.any { it.effect == TaxEffect.WITHHOLDING }) {
+            return RecalculatedBreakdown(null, null, emptyList())
+        }
+        val singleCharge = income.taxes.singleOrNull()?.takeIf {
+            it.effect == TaxEffect.CHARGE && it.treatment in setOf(TaxTreatment.TAXABLE, TaxTreatment.ZERO_RATED)
+        }
+        val rate = singleCharge?.rate ?: income.ivaPercent
+        if (income.taxes.size > 1 || rate == null || rate < 0.0) {
+            return RecalculatedBreakdown(null, null, emptyList())
+        }
+        val base = roundMoney(newAmount / (1.0 + rate / 100.0))
+        val quota = roundMoney(newAmount - base)
+        val updatedTaxes = singleCharge?.let { listOf(it.copy(base = base, amount = quota)) } ?: emptyList()
+        return RecalculatedBreakdown(base, quota, updatedTaxes)
+    }
+
+    private fun roundMoney(value: Double): Double =
+        java.math.BigDecimal.valueOf(value).setScale(2, java.math.RoundingMode.HALF_UP).toDouble()
+
     companion object { const val UNDO_RETENTION: Long = 30L * 24 * 60 * 60 * 1000 }
 }

@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
@@ -24,6 +25,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.*
+import com.gastos.domain.model.fiscalCountryLabel
+import com.gastos.domain.model.label
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-enum class SettingsPage { OVERVIEW, GEMINI, PREFERENCES, HELP }
+enum class SettingsPage { OVERVIEW, GEMINI, PREFERENCES, ACCOUNT, HELP }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,20 +54,46 @@ fun SettingsScreen(
     page: SettingsPage = SettingsPage.OVERVIEW,
     onNavigateToSection: (SettingsPage) -> Unit = {},
     onNavigateToPersonalize: () -> Unit = {},
-    viewModel: SettingsViewModel = hiltViewModel()
+    onNavigateToWelcome: () -> Unit = {},
+    onReformActivated: () -> Unit = {},
+    showBack: Boolean = true,
+    embeddedInShell: Boolean = false,
+    viewModel: SettingsViewModel = hiltViewModel(),
+    accountViewModel: AccountViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     val context = LocalContext.current
     val locale = LocalLocale.current.platformLocale
 
-    // Permiso de notificaciones (Android 13+): necesario para recordatorios y avisos de Wallet.
+    // Permiso de notificaciones (Android 13+): necesario para recordatorios diarios (S12.1).
     var notificationsGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var notificationDeniedOnce by rememberSaveable { mutableStateOf(false) }
+    var showNotificationPrePrompt by rememberSaveable { mutableStateOf(false) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                notificationsGranted = hasNotificationPermission(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> notificationsGranted = granted }
+    ) { granted ->
+        notificationsGranted = granted
+        if (granted) {
+            viewModel.updateRemindersEnabled(true)
+        } else {
+            notificationDeniedOnce = true
+        }
+    }
 
     var showApiKeyDialog by rememberSaveable { mutableStateOf(false) }
+    var geminiBillingConsent by rememberSaveable { mutableStateOf(false) }
     var apiGuideStep by remember { mutableIntStateOf(0) }
     var apiKeyInput by remember { mutableStateOf(uiState.settings.geminiApiKey) }
     var showDeleteApiKeyConfirmation by remember { mutableStateOf(false) }
@@ -77,17 +106,25 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        contentWindowInsets = if (embeddedInShell) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         topBar = { EssentialHeader(stringResource(when (page) {
             SettingsPage.OVERVIEW -> com.gastos.common.R.string.essential_settings
             SettingsPage.GEMINI -> com.gastos.common.R.string.essential_gemini
             SettingsPage.PREFERENCES -> com.gastos.common.R.string.essential_preferences
+            SettingsPage.ACCOUNT -> R.string.account_title
             SettingsPage.HELP -> com.gastos.common.R.string.essential_help
-        }), onNavigateBack) }
+        }), if (showBack) onNavigateBack else null) }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                // El IME no debe tapar el campo de instrucciones ni su botón de guardar.
+                .imePadding()
                 .verticalScroll(scrollState),
         ) {
             if (page == SettingsPage.OVERVIEW) {
@@ -95,20 +132,31 @@ fun SettingsScreen(
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_organization), stringResource(com.gastos.common.R.string.essential_organization_hint), Icons.Outlined.Category, onNavigateToAutomation)
                     EssentialRow(stringResource(R.string.wallet_settings), null, Icons.Outlined.Payments, onNavigateToWallet)
                     HorizontalDivider()
-                    EssentialRow(stringResource(com.gastos.common.R.string.essential_gemini), stringResource(com.gastos.common.R.string.essential_gemini_hint), Icons.Outlined.SmartToy, { onNavigateToSection(SettingsPage.GEMINI) })
+                    EssentialRow("IA opcional", stringResource(com.gastos.common.R.string.essential_gemini_hint), Icons.Outlined.SmartToy, { onNavigateToSection(SettingsPage.GEMINI) })
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_data), stringResource(com.gastos.common.R.string.essential_data_hint), Icons.Outlined.Storage, onNavigateToBackup)
                     HorizontalDivider()
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_personalize), stringResource(com.gastos.common.R.string.essential_personalize_hint), Icons.Outlined.DashboardCustomize, onNavigateToPersonalize)
                     // Se muestran los valores actuales en la propia fila: así no hay que entrar
                     // para saber con qué país y moneda está calculando la app.
+                    val isAutonomo = uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
                     EssentialRow(
                         stringResource(com.gastos.common.R.string.essential_preferences),
-                        uiState.settings.defaultCurrency + " · " + com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry),
+                        if (isAutonomo) {
+                            uiState.settings.defaultCurrency + " · " + com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry)
+                        } else {
+                            uiState.settings.defaultCurrency + " · Particular"
+                        },
                         Icons.Outlined.Tune,
                         { onNavigateToSection(SettingsPage.PREFERENCES) }
                     )
                     HorizontalDivider()
                     EssentialRow(stringResource(R.string.settings_premium_title), if (uiState.isPremium) stringResource(R.string.settings_premium_enabled) else stringResource(R.string.settings_premium_pitch), Icons.Outlined.StarBorder, onNavigateToPremium)
+                    EssentialRow(
+                        "Cuenta y sincronización",
+                        "Cuenta, Pro y borrado",
+                        Icons.Outlined.Cloud,
+                        { onNavigateToSection(SettingsPage.ACCOUNT) }
+                    )
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_help), stringResource(com.gastos.common.R.string.essential_help_hint), Icons.Outlined.HelpOutline, { onNavigateToSection(SettingsPage.HELP) })
                 } }
             }
@@ -126,9 +174,121 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                if (uiState.isAiIncludedEnabled) {
+                    val managedStatus = aiIncludedLinkStatus(
+                        session = accountState.session,
+                        playSubscriptionActive = accountState.playSubscriptionActive,
+                        accountDeleted = accountState.accountDeleted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_ai_managed_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_ai_recommended),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (managedStatus == AiIncludedLinkStatus.ACTIVE)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                            else
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when (managedStatus) {
+                                        AiIncludedLinkStatus.ACTIVE -> R.string.settings_ai_managed_active
+                                        AiIncludedLinkStatus.STALE -> R.string.settings_ai_managed_stale
+                                        AiIncludedLinkStatus.PENDING_LINK -> R.string.settings_ai_managed_pending
+                                        AiIncludedLinkStatus.INACTIVE -> R.string.settings_ai_managed_inactive
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = if (managedStatus == AiIncludedLinkStatus.ACTIVE)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val quota = accountState.session.quota
+                            if (managedStatus == AiIncludedLinkStatus.ACTIVE &&
+                                quota.escaneosRestantes != null && quota.consultasRestantes != null
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.settings_ai_managed_quota,
+                                        quota.escaneosRestantes ?: 0,
+                                        quota.consultasRestantes ?: 0
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.settings_ai_managed_pro_included),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            SubscriptionTag()
+                            Button(
+                                onClick = onNavigateToPremium,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (managedStatus == AiIncludedLinkStatus.STALE) {
+                                            R.string.settings_ai_managed_reconnect
+                                        } else {
+                                            R.string.settings_ai_managed_cta
+                                        }
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    if (managedStatus == AiIncludedLinkStatus.ACTIVE && uiState.settings.geminiApiKey.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_ai_both_active),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                Text(
+                    text = stringResource(R.string.settings_ai_owned_title),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // Estado de la API key
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     colors = CardDefaults.cardColors(
                         containerColor = if (uiState.settings.geminiApiKey.isNotEmpty())
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -146,7 +306,7 @@ fun SettingsScreen(
                             when {
                                 uiState.isApiKeyValidating -> Icons.Default.CloudSync
                                 uiState.settings.geminiApiKey.isNotEmpty() -> Icons.Default.CheckCircle
-                                else -> Icons.Default.ErrorOutline
+                                else -> Icons.Outlined.Key
                             },
                             contentDescription = null,
                             tint = if (uiState.settings.geminiApiKey.isNotEmpty())
@@ -178,6 +338,7 @@ fun SettingsScreen(
                         apiKeyInput = uiState.settings.geminiApiKey
                         viewModel.resetApiKeyValidation()
                         apiGuideStep = if (uiState.settings.geminiApiKey.isBlank()) 0 else 2
+                        geminiBillingConsent = false
                         showApiKeyDialog = true
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -190,6 +351,27 @@ fun SettingsScreen(
                     )
                 }
 
+                if (uiState.settings.geminiApiKey.isNotEmpty() && !uiState.settings.geminiConsentV1) {
+                    Button(
+                        onClick = {
+                            apiKeyInput = uiState.settings.geminiApiKey
+                            apiGuideStep = 2
+                            geminiBillingConsent = false
+                            showApiKeyDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    ) {
+                        Text(stringResource(R.string.gemini_consent_activate))
+                    }
+                }
+                if (uiState.settings.geminiConsentV1) {
+                    TextButton(
+                        onClick = { viewModel.withdrawGeminiConsent() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.gemini_consent_withdraw), color = MaterialTheme.colorScheme.error)
+                    }
+                }
                 if (uiState.settings.geminiApiKey.isNotEmpty()) {
                     TextButton(
                         onClick = { showDeleteApiKeyConfirmation = true },
@@ -225,18 +407,30 @@ fun SettingsScreen(
                         placeholder = { Text(stringResource(R.string.settings_assistant_instructions_placeholder)) }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+                val instructionsChanged = instructionsInput != uiState.settings.systemInstructions
+                if (!instructionsChanged) {
+                    Text(
+                        text = stringResource(R.string.settings_instructions_save_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = {
-                        instructionsInput = uiState.settings.systemInstructions
-                    }) {
+                    TextButton(
+                        onClick = {
+                            instructionsInput = uiState.settings.systemInstructions
+                        },
+                        enabled = instructionsChanged
+                    ) {
                         Text(stringResource(R.string.discard))
                     }
                     Button(
                         onClick = { viewModel.updateSystemInstructions(instructionsInput) },
-                        enabled = instructionsInput != uiState.settings.systemInstructions
+                        enabled = instructionsChanged
                     ) {
                         Text(stringResource(R.string.save_instructions))
                     }
@@ -304,41 +498,44 @@ fun SettingsScreen(
                     onValueChange = { viewModel.updateDefaultCurrency(it) }
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                val isAutonomoPrefs = uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
+                if (isAutonomoPrefs) {
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                SettingsDropdown(
-                    label = stringResource(R.string.default_tax_country),
-                    value = uiState.settings.defaultCountry,
-                    options = com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES,
-                    optionLabel = { code: String -> com.gastos.domain.model.fiscalCountryLabel(code) },
-                    onValueChange = { viewModel.updateDefaultCountry(it) }
-                )
-                Text(
-                    text = stringResource(R.string.settings_country_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                    SettingsDropdown(
+                        label = stringResource(R.string.default_tax_country),
+                        value = uiState.settings.defaultCountry,
+                        options = com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES,
+                        optionLabel = { code: String -> com.gastos.domain.model.fiscalCountryLabel(code) },
+                        onValueChange = { viewModel.updateDefaultCountry(it) }
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_country_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
 
-                // Sugerencia, nunca imposición: país y moneda siguen siendo ajustes distintos.
-                val usualCurrency = com.gastos.domain.model.usualCurrencyForCountry(uiState.settings.defaultCountry)
-                if (usualCurrency != null && usualCurrency != uiState.settings.defaultCurrency) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.settings_currency_suggestion,
-                                com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry),
-                                usualCurrency
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { viewModel.updateDefaultCurrency(usualCurrency) }) {
-                            Text(stringResource(R.string.settings_currency_suggestion_apply, usualCurrency))
+                    // Sugerencia, nunca imposición: país y moneda siguen siendo ajustes distintos.
+                    val usualCurrency = com.gastos.domain.model.usualCurrencyForCountry(uiState.settings.defaultCountry)
+                    if (usualCurrency != null && usualCurrency != uiState.settings.defaultCurrency) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_currency_suggestion,
+                                    com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry),
+                                    usualCurrency
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { viewModel.updateDefaultCurrency(usualCurrency) }) {
+                                Text(stringResource(R.string.settings_currency_suggestion_apply, usualCurrency))
+                            }
                         }
                     }
                 }
@@ -408,28 +605,46 @@ fun SettingsScreen(
             }
 
             if (page == SettingsPage.PREFERENCES) {
+            val currentMode = uiState.settings.userProfileMode ?: com.gastos.domain.model.UserProfileMode.AUTONOMO
             SettingsSection(
-                title = stringResource(R.string.settings_floating_buttons_title),
-                icon = Icons.Outlined.OpenWith
+                title = "Modo de uso",
+                icon = Icons.Outlined.PersonOutline
             ) {
                 Text(
-                    text = stringResource(R.string.floating_buttons_help),
+                    text = "Particular oculta la capa fiscal (IVA, IRPF, trimestre, NIF y exportación para gestoría). Autónomo la muestra al completo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = viewModel::resetFloatingButtonPositions,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = uiState.floatingButtonPositions.isNotEmpty()
-                ) {
-                    Icon(Icons.Default.RestartAlt, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.reset_positions))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = currentMode == com.gastos.domain.model.UserProfileMode.PARTICULAR,
+                        onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.PARTICULAR) },
+                        label = { Text("Particular") },
+                        colors = brandFilterChipColors()
+                    )
+                    FilterChip(
+                        selected = currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO,
+                        onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.AUTONOMO) },
+                        label = { Text("Autónomo") },
+                        colors = brandFilterChipColors()
+                    )
                 }
             }
 
-            // Sección Recordatorios
+            if (currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO) {
+                SettingsSection(
+                    title = "Tu situación fiscal",
+                    icon = Icons.Outlined.AccountBalance
+                ) {
+                    FiscalSetupCard(
+                        setup = uiState.settings.fiscalSetup,
+                        onSave = { viewModel.saveFiscalSetup(it) }
+                    )
+                }
+            }
+
+            // Sección Recordatorios (S12.1: permiso diferido con pre-prompt)
             SettingsSection(
                 title = stringResource(R.string.settings_reminders_section),
                 icon = Icons.Outlined.Notifications
@@ -453,9 +668,10 @@ fun SettingsScreen(
                     Switch(
                         checked = uiState.settings.remindersEnabled,
                         onCheckedChange = { enabled ->
-                            viewModel.updateRemindersEnabled(enabled)
                             if (enabled && Build.VERSION.SDK_INT >= 33 && !notificationsGranted) {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                showNotificationPrePrompt = true
+                            } else {
+                                viewModel.updateRemindersEnabled(enabled)
                             }
                         }
                     )
@@ -473,12 +689,14 @@ fun SettingsScreen(
                         FilterChip(
                             selected = uiState.settings.remindersPerDay <= 1,
                             onClick = { viewModel.updateRemindersPerDay(1) },
-                            label = { Text(stringResource(R.string.settings_reminders_once)) }
+                            label = { Text(stringResource(R.string.settings_reminders_once)) },
+                            colors = brandFilterChipColors()
                         )
                         FilterChip(
                             selected = uiState.settings.remindersPerDay >= 2,
                             onClick = { viewModel.updateRemindersPerDay(2) },
-                            label = { Text(stringResource(R.string.settings_reminders_twice)) }
+                            label = { Text(stringResource(R.string.settings_reminders_twice)) },
+                            colors = brandFilterChipColors()
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -501,16 +719,25 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = stringResource(R.string.settings_reminders_permission),
+                                text = if (notificationDeniedOnce) "Notificaciones bloqueadas" else stringResource(R.string.settings_reminders_permission),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         OutlinedButton(
-                            onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                            onClick = {
+                                if (notificationDeniedOnce) {
+                                    val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                } else {
+                                    showNotificationPrePrompt = true
+                                }
+                            }
                         ) {
-                            Text(stringResource(R.string.settings_reminders_permission_button))
+                            Text(if (notificationDeniedOnce) "Abrir ajustes de Android" else stringResource(R.string.settings_reminders_permission_button))
                         }
                     }
                     if (uiState.isDebug) {
@@ -554,9 +781,20 @@ fun SettingsScreen(
                 }
             }
 
+            if (page == SettingsPage.ACCOUNT) {
+                AccountSettingsSection(onAccountDeleted = onNavigateBack)
+            }
+
             if (page == SettingsPage.HELP) {
                 SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
                     Text(stringResource(R.string.essential_help_body), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onNavigateToWelcome,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text("Ver guía de inicio")
+                    }
                 }
             // Footer
             Column(
@@ -602,7 +840,7 @@ fun SettingsScreen(
             title = { Text(stringResource(R.string.settings_api_key_dialog_title)) },
             text = {
                 Column {
-                    Text(stringResource(R.string.gemini_guide_step, apiGuideStep + 1), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.gemini_guide_step), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
                     when (apiGuideStep) {
                         0 -> Text(stringResource(R.string.gemini_guide_why))
@@ -614,9 +852,29 @@ fun SettingsScreen(
                         }
                         2 -> {
                             Text(stringResource(R.string.gemini_guide_paste))
+                            Text(
+                                stringResource(R.string.gemini_consent_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it; viewModel.resetApiKeyValidation() },
                                 label = { Text(stringResource(R.string.settings_api_key_label)) }, singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = geminiBillingConsent,
+                                    onCheckedChange = { geminiBillingConsent = it }
+                                )
+                                Text(
+                                    stringResource(R.string.gemini_billing_consent),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                     }
                     apiKeyDialogError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -666,11 +924,24 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = !uiState.isApiKeyValidating,
-                    onClick = { if (apiGuideStep < 2) apiGuideStep++ else viewModel.updateGeminiApiKey(apiKeyInput) }
+                Button(
+                    enabled = !uiState.isApiKeyValidating &&
+                        (apiGuideStep < 2 || canSaveGeminiKey(apiKeyInput, geminiBillingConsent)),
+                    onClick = {
+                        when {
+                            apiGuideStep < 2 -> apiGuideStep++
+                            canSaveGeminiKey(apiKeyInput, geminiBillingConsent) ->
+                                viewModel.activateGeminiKey(apiKeyInput)
+                        }
+                    }
                 ) {
-                    Text(if (apiGuideStep < 2) stringResource(R.string.gemini_guide_next) else if (uiState.isApiKeyValidating) stringResource(R.string.settings_api_key_validating_short) else stringResource(R.string.gemini_guide_validate))
+                    Text(
+                        when {
+                            apiGuideStep < 2 -> stringResource(R.string.gemini_guide_next)
+                            uiState.isApiKeyValidating -> stringResource(R.string.settings_api_key_validating_short)
+                            else -> stringResource(R.string.gemini_consent_activate)
+                        }
+                    )
                 }
             },
             dismissButton = {
@@ -679,7 +950,10 @@ fun SettingsScreen(
                     apiKeyDialogError = null
                     viewModel.resetApiKeyValidation()
                 }) {
-                    Text(stringResource(R.string.cancel))
+                    Text(
+                        if (apiGuideStep >= 2) stringResource(R.string.gemini_consent_manual)
+                        else stringResource(R.string.cancel)
+                    )
                 }
             }
         )
@@ -692,6 +966,20 @@ fun SettingsScreen(
                 viewModel.resetApiKeyValidation()
             }
         }
+    }
+
+    if (showNotificationPrePrompt) {
+        NotificationPrePrompt(
+            onAllow = {
+                showNotificationPrePrompt = false
+                if (Build.VERSION.SDK_INT >= 33) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    viewModel.updateRemindersEnabled(true)
+                }
+            },
+            onDismiss = { showNotificationPrePrompt = false }
+        )
     }
 
     if (showDeleteApiKeyConfirmation) {
@@ -878,4 +1166,239 @@ private fun SettingsDropdown(
             }
         }
     }
+}
+
+/**
+ * Tarjeta «Tu situación fiscal». Las respuestas nacen vacías: nada se precarga desde Play,
+ * idioma, moneda o documentos. Al guardar se marca [SpanishFiscalSetup.confirmedAt].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FiscalSetupCard(
+    setup: com.gastos.domain.model.SpanishFiscalSetup,
+    onSave: (com.gastos.domain.model.SpanishFiscalSetup) -> Unit
+) {
+    var draft by remember(setup) { mutableStateOf(setup) }
+    var previousNetText by remember(setup) {
+        mutableStateOf(
+            setup.previousYearNetIncome
+                ?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }
+                .orEmpty()
+        )
+    }
+    val territory = draft.territory
+    val sameIndirect = draft.indirectTerritory == null || draft.indirectTerritory == territory
+    Text(
+        text = "Solo con estos datos se activan el 303 y el 130. Play o el país de tus documentos no cuentan como territorio fiscal.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+
+    SettingsDropdown(
+        label = "País fiscal",
+        value = draft.country.orEmpty(),
+        options = listOf("", "ES", "OTHER"),
+        optionLabel = { when (it) { "ES" -> "España"; "OTHER" -> "Otro país"; else -> "Sin elegir" } },
+        onValueChange = { draft = draft.copy(country = it.takeIf(String::isNotBlank)) }
+    )
+    if (draft.country.equals("ES", ignoreCase = true)) {
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Territorio de IRPF",
+            value = territory?.name.orEmpty(),
+            options = com.gastos.domain.model.FiscalTerritory.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name ->
+                val selected = runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }.getOrNull()
+                draft = draft.copy(
+                    territory = selected,
+                    indirectTerritory = if (sameIndirect) selected else draft.indirectTerritory
+                )
+            }
+        )
+        if (territory != null) {
+            Spacer(Modifier.height(8.dp))
+            Text("Domicilio del IVA/IGIC/IPSI", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = sameIndirect,
+                    onClick = { draft = draft.copy(indirectTerritory = territory) },
+                    label = { Text("Mismo") }, colors = brandFilterChipColors())
+                FilterChip(selected = !sameIndirect,
+                    onClick = {
+                        draft = draft.copy(indirectTerritory =
+                            draft.indirectTerritory ?: if (territory == com.gastos.domain.model.FiscalTerritory.COMUN)
+                                com.gastos.domain.model.FiscalTerritory.CANARIAS
+                            else com.gastos.domain.model.FiscalTerritory.COMUN)
+                    },
+                    label = { Text("Otro") }, colors = brandFilterChipColors())
+            }
+            if (!sameIndirect) {
+                SettingsDropdown(
+                    label = "Territorio del IVA/IGIC/IPSI",
+                    value = draft.indirectTerritory?.name.orEmpty(),
+                    options = com.gastos.domain.model.FiscalTerritory.entries.map { it.name },
+                    optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }
+                        .map { it.label() }.getOrDefault("Sin elegir") },
+                    onValueChange = { name ->
+                        draft = draft.copy(indirectTerritory = runCatching {
+                            com.gastos.domain.model.FiscalTerritory.valueOf(name) }.getOrNull())
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Tipo de contribuyente",
+            value = draft.contributorType?.name.orEmpty(),
+            options = com.gastos.domain.model.FiscalContributorType.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalContributorType.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(contributorType = runCatching {
+                com.gastos.domain.model.FiscalContributorType.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Actividad",
+            value = draft.activity?.name.orEmpty(),
+            options = com.gastos.domain.model.FiscalActivityType.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalActivityType.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(activity = runCatching {
+                com.gastos.domain.model.FiscalActivityType.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Régimen de IRPF",
+            value = draft.irpfRegime?.name.orEmpty(),
+            options = com.gastos.domain.model.IrpfRegime.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.IrpfRegime.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(irpfRegime = runCatching {
+                com.gastos.domain.model.IrpfRegime.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        SettingsDropdown(
+            label = "Régimen de IVA/IGIC/IPSI",
+            value = draft.vatRegime?.name.orEmpty(),
+            options = com.gastos.domain.model.VatRegime.entries.map { it.name },
+            optionLabel = { name -> runCatching { com.gastos.domain.model.VatRegime.valueOf(name) }
+                .map { it.label() }.getOrDefault("Sin elegir") },
+            onValueChange = { name -> draft = draft.copy(vatRegime = runCatching {
+                com.gastos.domain.model.VatRegime.valueOf(name) }.getOrNull()) }
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("¿Al menos el 70 % de tus ingresos del año anterior tuvo retención?",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = draft.exempt130By70 == false,
+                onClick = { draft = draft.copy(exempt130By70 = false) },
+                label = { Text("No") }, colors = brandFilterChipColors())
+            FilterChip(selected = draft.exempt130By70 == true,
+                onClick = { draft = draft.copy(exempt130By70 = true) },
+                label = { Text("Sí") }, colors = brandFilterChipColors())
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Operaciones especiales (marca solo si las realizas)",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.gastos.domain.model.SpecialOperation.entries.forEach { operation ->
+                FilterChip(
+                    selected = operation in draft.specialOperations,
+                    onClick = {
+                        draft = draft.copy(specialOperations = if (operation in draft.specialOperations)
+                            draft.specialOperations - operation else draft.specialOperations + operation)
+                    },
+                    label = { Text(operation.label(), style = MaterialTheme.typography.labelSmall) },
+                    colors = brandFilterChipColors()
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Año fiscal", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(2026, 2027).forEach { year ->
+                FilterChip(selected = draft.year == year,
+                    onClick = { draft = draft.copy(year = year) },
+                    label = { Text(year.toString()) }, colors = brandFilterChipColors())
+            }
+        }
+
+        val parsedPreviousNet = previousNetText.trim().takeIf { it.isNotEmpty() }
+            ?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        val previousNetInvalid = previousNetText.isNotBlank() && parsedPreviousNet == null
+        if (draft.irpfRegime != com.gastos.domain.model.IrpfRegime.MODULOS) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = previousNetText,
+                onValueChange = { previousNetText = it },
+                label = { Text("Rendimiento neto año anterior (casilla 13) · opcional") },
+                supportingText = {
+                    Text(
+                        if (previousNetInvalid) "Introduce un importe numérico válido o déjalo vacío."
+                        else "Vacío si no lo confirmas (casilla 13 = 0). Hasta 12.000 € aplica minoración (25–100 €)."
+                    )
+                },
+                isError = previousNetInvalid,
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        val ready = draft.territory != null && draft.indirectTerritory != null &&
+            draft.contributorType != null && draft.activity != null && draft.irpfRegime != null &&
+            draft.vatRegime != null && draft.exempt130By70 != null && !previousNetInvalid
+        val previewDraft = draft.copy(previousYearNetIncome = parsedPreviousNet)
+        val warning = (if (previewDraft.confirmedAt != null) previewDraft else previewDraft.copy(confirmedAt = 1L)).modelWarning()
+        if (warning != null && draft.confirmedAt != null) {
+            Text(warning, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+        }
+        Button(onClick = { onSave(previewDraft) }, enabled = ready,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (draft.confirmedAt == null) "Guardar situación fiscal" else "Actualizar situación fiscal")
+        }
+        if (draft.confirmedAt == null) {
+            Spacer(Modifier.height(6.dp))
+            Text("Sin confirmar, el libro se genera en modo genérico sin 303/130.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    } else {
+        Spacer(Modifier.height(12.dp))
+        Text("Este libro solo calcula modelos españoles. Con otro país fiscal se genera el libro genérico.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = { onSave(draft) }, enabled = draft.country != null,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Guardar situación fiscal")
+        }
+    }
+}
+
+/** Estado que Ajustes muestra para la suscripción gestionada de IA. */
+internal enum class AiIncludedLinkStatus { ACTIVE, STALE, PENDING_LINK, INACTIVE }
+
+internal fun aiIncludedLinkStatus(
+    session: com.gastos.domain.account.AccountSessionState,
+    playSubscriptionActive: Boolean,
+    accountDeleted: Boolean = false,
+    nowMs: Long = System.currentTimeMillis()
+): AiIncludedLinkStatus = when {
+    // Misma regla de frescura que BillingManager: nunca marcar activa una sesión que el gate niega.
+    aiSubscriptionLinked(session, accountDeleted, nowMs) -> AiIncludedLinkStatus.ACTIVE
+    aiSessionNeedsReverification(session, accountDeleted, nowMs) -> AiIncludedLinkStatus.STALE
+    session.needsRelink || playSubscriptionActive -> AiIncludedLinkStatus.PENDING_LINK
+    else -> AiIncludedLinkStatus.INACTIVE
 }

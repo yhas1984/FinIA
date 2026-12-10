@@ -67,6 +67,9 @@ object DocumentTaxes {
             mapOf("rate" to tax.rate, "base" to tax.base, "amount" to tax.amount).forEach { (key, value) ->
                 if (value != null && (!value.isFinite() || value < 0)) issues.add(ReviewIssue("$field.$key", ReviewReason.INVALID))
             }
+            if (tax.rate != null && tax.rate.isFinite() && tax.rate > 100) {
+                issues.add(ReviewIssue("$field.rate", ReviewReason.INVALID))
+            }
             val rate: BigDecimal? = decimal(tax.rate)
             val base: BigDecimal? = decimal(tax.base)
             val amount: BigDecimal? = decimal(tax.amount)

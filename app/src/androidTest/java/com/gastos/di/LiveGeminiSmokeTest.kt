@@ -39,7 +39,7 @@ class LiveGeminiSmokeTest {
         assumeTrue("No Gemini key configured in FinAI Dev", key.isNotBlank())
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val reader = AIService(context, CountryFiscalConfigRepositoryImpl(database.countryFiscalConfigDao()),
-            GeminiRestClient(), object : CurrencyPreference { override val defaultCurrency = MutableStateFlow("EUR") })
+            GeminiRestClient(), object : CurrencyPreference { override val defaultCurrency = MutableStateFlow("EUR") }, TestAiConsentProvider)
         val reports = JSONArray()
         try {
             reader.configureGemini(key, "")

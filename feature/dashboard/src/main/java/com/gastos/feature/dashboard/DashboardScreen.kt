@@ -10,10 +10,13 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.gastos.common.design.EssentialHeader
+import com.gastos.common.design.LocalReformEnabled
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,11 +24,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
@@ -46,13 +53,25 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel(),
     limitsModel: MonthlyLimitsViewModel = hiltViewModel(),
     defaultCurrency: String = "EUR",
+    isAutonomo: Boolean = false,
+    quarterVatState: QuarterVatUiState? = null,
+    onSelectQuarter: (Int, Int) -> Unit = { _, _ -> },
+    onOpenVatDetail: () -> Unit = {},
+    onExportForAdvisor: () -> Unit = {},
+    onRetryVat: () -> Unit = {},
+    onRegisterExpense: () -> Unit = {},
+    onReviewExpenses: () -> Unit = {},
     onNavigateToChat: () -> Unit = {},
+    onScanTicket: () -> Unit = onNavigateToChat,
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToAccount: () -> Unit = {},
     onNavigateToBackup: () -> Unit = {},
     onOpenMovement: (isExpense: Boolean, id: Long) -> Unit = { _, _ -> },
     onOpenReference: ((com.gastos.domain.model.MovementReference) -> Unit)? = null,
     customizationOnly: Boolean = false,
-    onNavigateBack: () -> Unit = {}
+    onNavigateBack: () -> Unit = {},
+    isPro: Boolean = false,
+    onOpenPro: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(customizationOnly) { if (customizationOnly) viewModel.setEditMode(true) }
@@ -72,8 +91,13 @@ fun DashboardScreen(
         }
     }
     var showMonthPicker by rememberSaveable { mutableStateOf(false) }
+    var showQuarterPicker by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
+    val reformEnabled = LocalReformEnabled.current
+    val fontScale = LocalDensity.current.fontScale
+    val showAssistantRow = !customizationOnly && !uiState.isEditMode &&
+        shouldShowAssistantRow(reformEnabled, fontScale)
     val snackbarHostState = remember { SnackbarHostState() }
 
     val visibleWidgets = remember(uiState.widgetOrder, uiState.hiddenWidgets, hasLimits, uiState.isEditMode) {
@@ -118,11 +142,16 @@ fun DashboardScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.navigationBarsPadding()) },
         topBar = { EssentialHeader(stringResource(if (customizationOnly) com.gastos.common.R.string.essential_personalize else R.string.dashboard_header),
             if (customizationOnly) onNavigateBack else null) {
                 if (!customizationOnly) {
-                    IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    IconButton(onClick = onNavigateToAccount) {
+                        Icon(Icons.Default.AccountCircle, stringResource(R.string.account_entry))
+                    }
+                    if (!reformEnabled) {
+                        IconButton(onClick = onNavigateToSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    }
                 }
             } }
     ) { innerPadding ->
@@ -131,10 +160,12 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .testTag("dashboard_list"),
+            contentPadding = PaddingValues(bottom = if (reformEnabled) 88.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            stickyHeader {
+            item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -151,10 +182,6 @@ fun DashboardScreen(
                 }
             }
 
-            if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
-                Text(stringResource(R.string.dashboard_first_steps), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
-            }
 
             val excluded = uiState.conversions.values.flatMap { it.excluded }.distinctBy { it.id }
             if (excluded.isNotEmpty()) {
@@ -182,6 +209,30 @@ fun DashboardScreen(
                 }
             }
 
+            if (!customizationOnly && isAutonomo && quarterVatState != null) {
+                item(key = "quarter_vat_card") {
+                    QuarterVatCard(
+                        state = quarterVatState,
+                        expensesWithoutVatCount = uiState.expensesWithoutVatCount,
+                        onPickQuarter = { showQuarterPicker = true },
+                        onOpenDetail = onOpenVatDetail,
+                        onExport = onExportForAdvisor,
+                        onReviewExpenses = onReviewExpenses,
+                        onRegisterExpense = onRegisterExpense,
+                        onRetry = onRetryVat
+                    )
+                }
+            }
+
+            // El IVA/trimestre va primero en Autónomo; la ayuda de primeros pasos queda debajo
+            // para que el bloque fiscal se vea sin scroll en 360x804 y 390x844.
+            if (!customizationOnly && !uiState.isLoading && uiState.totalFacturas == 0 && uiState.totalIngresosCount == 0) item {
+                EmptyHomeActions(
+                    onScanTicket = onScanTicket,
+                    onAddExpense = onRegisterExpense
+                )
+            }
+
             items(
                 count = visibleWidgets.size,
                 key = { visibleWidgets[it] }
@@ -207,7 +258,15 @@ fun DashboardScreen(
                         viewModel.onDragEnd()
                     },
                     onLongPressEdit = { viewModel.setEditMode(true) },
-                    modifier = Modifier.animateItem()
+                    modifier = Modifier
+                        .animateItem()
+                        .then(
+                            if (reformEnabled && index == visibleWidgets.lastIndex) {
+                                Modifier.padding(end = 64.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     DashboardWidgetContent(
                         widgetId = widgetId,
@@ -248,8 +307,29 @@ fun DashboardScreen(
                 }
             }
 
-            item {
-                Spacer(modifier = Modifier.height(80.dp)) // Space for FAB
+            if (showAssistantRow) {
+                item(key = "assistant_row") {
+                    AssistantRow(
+                        onClick = onNavigateToChat,
+                        largeFont = fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE,
+                        legacyEndInset = !reformEnabled
+                    )
+                }
+            }
+
+            if (!customizationOnly && !isPro && !uiState.isEditMode) {
+                item(key = "pro_card") {
+                    HomeProCard(
+                        onOpenPro = onOpenPro,
+                        modifier = Modifier.padding(end = if (reformEnabled) 64.dp else 0.dp)
+                    )
+                }
+            }
+
+            if (!reformEnabled) {
+                item {
+                    Spacer(modifier = Modifier.height(88.dp))
+                }
             }
         }
     }
@@ -313,6 +393,24 @@ fun DashboardScreen(
         )
     }
 
+    if (showQuarterPicker && quarterVatState != null) {
+        val currentCal = Calendar.getInstance()
+        val currentYear = currentCal.get(Calendar.YEAR)
+        val currentQuarter = (currentCal.get(Calendar.MONTH) / 3) + 1
+        QuarterPickerSheet(
+            selectedYear = quarterVatState.year,
+            selectedQuarter = quarterVatState.quarter,
+            availableYears = quarterVatState.availableYears,
+            currentYear = currentYear,
+            currentQuarter = currentQuarter,
+            onSelectQuarter = { yr, q ->
+                onSelectQuarter(yr, q)
+                showQuarterPicker = false
+            },
+            onDismiss = { showQuarterPicker = false }
+        )
+    }
+
     // Detalle de movimientos del día seleccionado en el calendario.
     uiState.selectedDay?.let { day ->
         CalendarDayDetailSheet(
@@ -329,6 +427,157 @@ fun DashboardScreen(
             },
             onDismiss = viewModel::clearSelectedDay
         )
+    }
+}
+
+/** Acciones reales del Inicio vacío, sin párrafos que mencionen botones inexistentes. */
+@Composable
+private fun EmptyHomeActions(onScanTicket: () -> Unit, onAddExpense: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                "Empieza en dos toques",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+            )
+            Text(
+                "Escanea un ticket con el asistente o apunta el gasto a mano. Tus movimientos se quedan en el móvil; la IA solo envía lo que elijas.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val stacked = emptyHomeActionsStacked(LocalDensity.current.fontScale)
+            if (stacked) {
+                // A 200 % dos botones a mitad de ancho rompen «Escanear ticket» y dejan alturas
+                // distintas. A ancho completo se leen bien y conservan el mismo tamaño.
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onScanTicket,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Escanear ticket") }
+                    OutlinedButton(
+                        onClick = onAddExpense,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Añadir gasto") }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onScanTicket,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Escanear ticket") }
+                    OutlinedButton(
+                        onClick = onAddExpense,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("Añadir gasto") }
+                }
+            }
+        }
+    }
+}
+
+/** La fila se conserva en Legacy y, en 2.0, solo desde 1,3× para baja visión. */
+internal const val ASSISTANT_ROW_LARGE_FONT_SCALE = 1.3f
+
+/** A partir de 1,5× las dos acciones vacías de Inicio van apiladas a ancho completo. */
+internal fun emptyHomeActionsStacked(fontScale: Float): Boolean = fontScale > 1.5f
+
+internal fun shouldShowAssistantRow(reformEnabled: Boolean, fontScale: Float): Boolean =
+    !reformEnabled || fontScale >= ASSISTANT_ROW_LARGE_FONT_SCALE
+
+/** Fila secundaria del asistente IA, con etiqueta persistente desde 1,3×. */
+@Composable
+private fun AssistantRow(
+    onClick: () -> Unit,
+    largeFont: Boolean,
+    legacyEndInset: Boolean
+) {
+    val iconSize = if (largeFont) 48.dp else 24.dp
+    val horizontalPadding = if (largeFont) 12.dp else 16.dp
+    val gap = if (largeFont) 8.dp else 12.dp
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = if (legacyEndInset) 80.dp else 64.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (largeFont) 80.dp else 56.dp)
+                .padding(horizontal = horizontalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            Icon(
+                Icons.Rounded.AutoAwesome,
+                contentDescription = stringResource(R.string.assistant_row_description),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(iconSize)
+            )
+            Text(
+                stringResource(R.string.assistant_row_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+/** Tarjeta de entrada a FinAI Pro en el Inicio (v4.4): no promete IA ni bloquea nada. */
+@Composable
+private fun HomeProCard(onOpenPro: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "FINAI PRO · PAGO ÚNICO O CON IA INCLUIDA",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                "Lo que incluye Pro",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "CSV, libro con NIF en Sheets y copias en Drive. El registro manual y el PDF siguen gratis.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = onOpenPro,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .minimumInteractiveComponentSize()
+            ) { Text("Ver detalles") }
+        }
     }
 }
 
@@ -381,9 +630,10 @@ private fun DashboardWidgetContent(
             },
             onDayClick = onDayClick,
             onPreviousMonth = onPreviousMonth,
-            onNextMonth = onNextMonth
+            onNextMonth = onNextMonth,
+            formatAmount = fmt
         )
-        DashboardWidget.WEEKLY_CHART.id -> WeeklyChartWidget(uiState = uiState)
+        DashboardWidget.WEEKLY_CHART.id -> WeeklyChartWidget(uiState = uiState, fmt = fmt)
         DashboardWidget.WEEKLY_TOTALS.id -> WeeklyTotalsWidget(uiState = uiState, fmt = fmt)
         DashboardWidget.TODAY.id -> TodayWidget(uiState = uiState, fmt = fmt)
         DashboardWidget.CONVERSION.id -> {
@@ -424,7 +674,7 @@ private fun BalanceWidget(
 }
 
 @Composable
-private fun WeeklyChartWidget(uiState: DashboardUiState) {
+private fun WeeklyChartWidget(uiState: DashboardUiState, fmt: (Double) -> String) {
     GlassCard {
         Text(
             text = stringResource(R.string.last_7_days),
@@ -436,6 +686,26 @@ private fun WeeklyChartWidget(uiState: DashboardUiState) {
         )
         if (uiState.dailyData.isNotEmpty()) {
             WeeklyBarChart(dailyData = uiState.dailyData)
+            Spacer(modifier = Modifier.height(10.dp))
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
+            uiState.dailyData.forEach { day ->
+                if (largeFont) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(day.dayLabel, style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(fmt(day.gastos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            Text(fmt(day.ingresos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(day.dayLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        Text(fmt(day.gastos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(fmt(day.ingresos), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
         } else {
             Text(
             text = stringResource(R.string.no_data_this_week),
@@ -591,7 +861,31 @@ fun CashflowCard(totalGastos: String, totalIngresos: String) {
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
+            if (largeFont) {
+                // A 200 % se apilan etiqueta + importe para no perder el significado
+                // que antes solo daba el color (regresión de la ronda anterior).
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.expenses),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        AutoSizeMonetaryText(text = totalGastos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.income),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        AutoSizeMonetaryText(text = totalIngresos, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary), modifier = Modifier.fillMaxWidth(), minFontSize = 12.sp, textAlign = TextAlign.Start)
+                    }
+                }
+            } else Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically

@@ -14,57 +14,257 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gastos.domain.model.*
+import com.gastos.common.design.brandFilterChipColors
 import com.gastos.common.design.*
 import java.text.SimpleDateFormat
 import java.util.*
 
 private const val UNCATEGORIZED_FILTER = "__uncategorized__"
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun IncomesScreen(
     onNavigateToEdit: (Long) -> Unit,
     onOpenMovement: ((MovementReference) -> Unit)? = null,
+    onExportForAdvisor: (Long?) -> Unit = {},
+    isAutonomo: Boolean = true,
+    showHeader: Boolean = true,
     viewModel: IncomesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val language = LocalLocale.current.platformLocale.language
+    val moneyLocale = LocalLocale.current.platformLocale
     val listState = rememberLazyListState()
-    Scaffold(topBar = { EssentialHeader(stringResource(R.string.incomes_title)) }) { padding ->
+    var showSearch by rememberSaveable { mutableStateOf(uiState.query.isNotBlank()) }
+    var showFiltersSheet by rememberSaveable { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var requestSearchFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(requestSearchFocus) {
+        if (requestSearchFocus) {
+            // El campo vive dentro del LazyColumn: si la lista está desplazada
+            // todavía no está compuesto y el foco no abriría el teclado.
+            listState.scrollToItem(0)
+        }
+    }
+
+    val periodTitle = remember(uiState.periodStart, moneyLocale) {
+        if (uiState.periodStart == null) {
+            "Total de todos los periodos"
+        } else {
+            val cal = Calendar.getInstance(moneyLocale).apply { timeInMillis = uiState.periodStart!! }
+            val month = SimpleDateFormat("MMMM", moneyLocale).format(cal.time).lowercase(moneyLocale)
+            "Total de $month"
+        }
+    }
+    val hasActiveFilters = uiState.query.isNotBlank() || uiState.selectedCategoryFilter != null || uiState.selectedSubcategoryFilter != null
+    val activeFilterCount = listOfNotNull(
+        uiState.selectedCategoryFilter,
+        uiState.selectedSubcategoryFilter
+    ).size
+
+    Scaffold(
+        contentWindowInsets = if (showHeader) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
+        topBar = {
+            if (showHeader) EssentialHeader(stringResource(R.string.incomes_title)) {
+                IconButton(onClick = {
+                    val open = !showSearch
+                    showSearch = open
+                    requestSearchFocus = open
+                }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Search, contentDescription = "Buscar")
+                }
+                if (isAutonomo && uiState.isAutonomo) {
+                    IconButton(onClick = { onExportForAdvisor(uiState.periodStart) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                    }
+                }
+                IconButton(onClick = { onNavigateToEdit(0L) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = "Nuevo ingreso")
+                }
+            }
+        }
+    ) { padding ->
         if (uiState.isLoading) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
-            LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
-                item { MovementListHeader(stringResource(R.string.total_incomes), uiState.totalIngresosConvertido, uiState.defaultCurrency, uiState.conversion, viewModel::refreshRates, uiState.query, viewModel::search) }
+            LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (!showHeader) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    val open = !showSearch
+                                    showSearch = open
+                                    requestSearchFocus = open
+                                },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Default.Search, contentDescription = "Buscar")
+                            }
+                            if (isAutonomo && uiState.isAutonomo) {
+                                IconButton(
+                                    onClick = { onExportForAdvisor(uiState.periodStart) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = "Exportar para gestoría")
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    MoneySummary(periodTitle, uiState.totalIngresosConvertido, uiState.defaultCurrency, uiState.conversion, viewModel::refreshRates)
+                }
+                if (hasActiveFilters) {
+                    item {
+                        val filteredSum = uiState.incomes.sumOf {
+                            convertWithRates(it.amount, it.currency, uiState.defaultCurrency, uiState.rates) ?: it.amount
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${uiState.matchingCount} movimientos · ${formatMoney(filteredSum, uiState.defaultCurrency, moneyLocale)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        showSearch = false
+                                        viewModel.clearFilters()
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Quitar filtros")
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showSearch || uiState.query.isNotBlank()) {
+                    item {
+                        LaunchedEffect(requestSearchFocus) {
+                            if (requestSearchFocus) {
+                                // Dentro del item el nodo ya está adjunto: el foco
+                                // y el teclado se piden cuando el campo existe.
+                                searchFocus.requestFocus()
+                                keyboard?.show()
+                                requestSearchFocus = false
+                            }
+                        }
+                        OutlinedTextField(
+                            value = uiState.query,
+                            onValueChange = viewModel::search,
+                            singleLine = true,
+                            label = { Text("Buscar…") },
+                            supportingText = { Text("Comercio, concepto, número o notas") },
+                            shape = EssentialLayout.fieldShape,
+                            colors = essentialFieldColors(),
+                            leadingIcon = { Icon(Icons.Default.Search, null) },
+                            trailingIcon = {
+                                IconButton(onClick = { viewModel.search(""); showSearch = false }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Cerrar búsqueda")
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocus)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 item { PeriodSelector(uiState.periodStart, uiState.periodEnd, viewModel::filterByPeriod) }
                 item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(uiState.selectedCategoryFilter == null, { viewModel.filterByCategory(null) }, label = { Text(stringResource(R.string.all_items)) })
-                        FilterChip(uiState.selectedCategoryFilter == UNCATEGORIZED_FILTER, { viewModel.filterByCategory(UNCATEGORIZED_FILTER) }, label = { Text(TransactionCategories.currentUncategorizedLabel(language)) })
-                        uiState.availableCategories.forEach { category ->
-                            FilterChip(uiState.selectedCategoryFilter == category, { viewModel.filterByCategory(category) }, label = { Text(TransactionCategories.displayCategory(category, language)) })
+                    val primaryCategory = uiState.availableCategories.firstOrNull()
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = uiState.selectedCategoryFilter == null,
+                            onClick = { viewModel.filterByCategory(null) },
+                            label = { Text("Todas") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
+                        )
+                        if (primaryCategory != null) {
+                            FilterChip(
+                                selected = uiState.selectedCategoryFilter == primaryCategory,
+                                onClick = { viewModel.filterByCategory(primaryCategory) },
+                                label = { Text(TransactionCategories.displayCategory(primaryCategory, language)) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
+                            )
+                        }
+                        FilterChip(
+                            selected = activeFilterCount > 0 && uiState.selectedCategoryFilter != primaryCategory,
+                            onClick = { showFiltersSheet = true },
+                            label = { Text(if (activeFilterCount > 0) "Filtros ($activeFilterCount)" else "Filtros") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
+                        )
+                    }
+                }
+                uiState.error?.let { error ->
+                    item {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("No pudimos cargar los movimientos.", color = MaterialTheme.colorScheme.error)
+                            Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                if (uiState.availableSubcategories.isNotEmpty()) item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(uiState.selectedSubcategoryFilter == null, { viewModel.filterBySubcategory(null) }, label = { Text(stringResource(R.string.all_items)) })
-                        uiState.availableSubcategories.forEach { sub ->
-                            FilterChip(uiState.selectedSubcategoryFilter == sub, { viewModel.filterBySubcategory(sub) }, label = { Text(TransactionCategories.displayCategory(sub, language)) })
-                        }
-                    }
-                }
-                uiState.error?.let { error -> item { Text(error, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) } }
                 if (uiState.incomes.isEmpty()) item {
-                    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(if (uiState.hasAnyIncomes) com.gastos.common.R.string.movements_no_results else R.string.no_incomes), style = MaterialTheme.typography.titleMedium)
-                        if (!uiState.hasAnyIncomes) Text(stringResource(R.string.add_first_income), style = MaterialTheme.typography.bodyMedium)
-                        else TextButton(onClick = viewModel::clearFilters) { Text(stringResource(R.string.view_all)) }
+                    Column(
+                        Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = if (uiState.hasAnyIncomes) "No hay resultados." else "Aún no hay ingresos.",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (!uiState.hasAnyIncomes) {
+                            Button(
+                                onClick = { onNavigateToEdit(0L) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("Registrar ingreso") }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    showSearch = false
+                                    viewModel.clearFilters()
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("Quitar filtros") }
+                        }
                     }
                 }
                 items(uiState.incomes, key = { it.documentUuid }) { record ->
@@ -80,6 +280,67 @@ fun IncomesScreen(
             }
         }
     }
+
+    if (showFiltersSheet) {
+        ModalBottomSheet(onDismissRequest = { showFiltersSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Filtros de categoría", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(
+                        selected = uiState.selectedCategoryFilter == null,
+                        onClick = { viewModel.filterByCategory(null); showFiltersSheet = false },
+                        label = { Text("Todas") },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
+                    )
+                    FilterChip(
+                        selected = uiState.selectedCategoryFilter == UNCATEGORIZED_FILTER,
+                        onClick = { viewModel.filterByCategory(UNCATEGORIZED_FILTER); showFiltersSheet = false },
+                        label = { Text(TransactionCategories.currentUncategorizedLabel(language)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        colors = brandFilterChipColors()
+                    )
+                    uiState.availableCategories.forEach { category ->
+                        FilterChip(
+                            selected = uiState.selectedCategoryFilter == category,
+                            onClick = { viewModel.filterByCategory(category); showFiltersSheet = false },
+                            label = { Text(TransactionCategories.displayCategory(category, language)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
+                        )
+                    }
+                }
+                if (uiState.availableSubcategories.isNotEmpty()) {
+                    Text("Subcategoría", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(
+                            selected = uiState.selectedSubcategoryFilter == null,
+                            onClick = { viewModel.filterBySubcategory(null); showFiltersSheet = false },
+                            label = { Text("Todas") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            colors = brandFilterChipColors()
+                        )
+                        uiState.availableSubcategories.forEach { sub ->
+                            FilterChip(
+                                selected = uiState.selectedSubcategoryFilter == sub,
+                                onClick = { viewModel.filterBySubcategory(sub); showFiltersSheet = false },
+                                label = { Text(TransactionCategories.displayCategory(sub, language)) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                colors = brandFilterChipColors()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -89,7 +350,8 @@ fun IncomeDetailContent(
     dateFormat: SimpleDateFormat,
     onDelete: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    isAutonomo: Boolean = true
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var deleteRemoteImage by remember { mutableStateOf(false) }
@@ -108,7 +370,7 @@ fun IncomeDetailContent(
 
             if (income.manualAmountAdjusted) Text(stringResource(com.gastos.data.R.string.amount_manually_adjusted), style = MaterialTheme.typography.bodySmall)
             if (income.origin.startsWith("WALLET")) Text("Google Wallet", style = MaterialTheme.typography.labelSmall)
-            com.gastos.common.TaxBreakdownSummary(income.taxes, income.moneda)
+            if (isAutonomo) com.gastos.common.TaxBreakdownSummary(income.taxes, income.moneda)
             if (income.evidence?.document?.payroll?.dateBasis == com.gastos.domain.model.PayrollDateBasis.PERIOD_END) {
                 Text(stringResource(com.gastos.data.R.string.document_chat_period_date),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

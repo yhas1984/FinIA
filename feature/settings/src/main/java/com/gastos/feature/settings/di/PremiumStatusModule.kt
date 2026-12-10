@@ -28,4 +28,21 @@ object PremiumStatusModule {
     fun provideFiscalCountryPreference(repo: SettingsRepository): com.gastos.repository.FiscalCountryPreference = repo
     @Provides
     fun provideManualEntryDefaults(repo: SettingsRepository): com.gastos.repository.ManualEntryDefaultsProvider = repo
+
+    @Provides
+    fun provideUserProfileModePreference(repo: SettingsRepository): com.gastos.repository.UserProfileModePreference = repo
+
+    @Provides
+    fun provideFiscalProfilePreference(repo: SettingsRepository): com.gastos.repository.FiscalProfilePreference = repo
+
+    @Provides
+    fun provideAiConsentProvider(repo: SettingsRepository): com.gastos.repository.AiConsentProvider = repo
+
+    @Provides
+    fun provideAccountPurchaseProvider(billingManager: BillingManager): com.gastos.repository.AccountPurchaseProvider =
+        billingManager
+
+    @Provides
+    fun provideAiIncludedFeatureFlag(): com.gastos.domain.onboarding.AiIncludedFeatureFlag =
+        com.gastos.domain.onboarding.DefaultAiIncludedFeatureFlag
 }

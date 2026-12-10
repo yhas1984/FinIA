@@ -1,17 +1,30 @@
 <resources>
+    <string name="account_title">Account</string>
     <string name="settings_title">Settings</string>
     <string name="back">Back</string>
-    <string name="settings_ai_section">Artificial Intelligence</string>
-    <string name="settings_ai_description">FinAI uses Gemini 3.6 Flash through Google AI Studio’s free API.</string>
+    <string name="settings_ai_section">AI settings</string>
+    <string name="settings_ai_description">AI is optional. You can use FinAI’s managed service (AI Included, no keys to set up), connect your own Google AI account with a Gemini key, or stay in manual mode and offline without either one.</string>
+    <string name="settings_ai_managed_title">FinAI service (AI Included)</string>
+    <string name="settings_ai_recommended">Recommended</string>
+    <string name="settings_ai_managed_active">Active and linked</string>
+    <string name="settings_ai_managed_stale">Reconnect to verify your subscription</string>
+    <string name="settings_ai_managed_reconnect">View subscription</string>
+    <string name="settings_ai_managed_pending">Waiting to be linked</string>
+    <string name="settings_ai_managed_inactive">Not active</string>
+    <string name="settings_ai_managed_quota">%1$d scans · %2$d queries left</string>
+    <string name="settings_ai_managed_pro_included">Includes every Pro benefit: backup and photos in your Google Drive, Google Sheets, tax-ID invoice ledger in Sheets, VAT summary CSV and 6 turns in AI Included (10 with your key and Pro).</string>
+    <string name="settings_ai_managed_cta">Activate or manage AI Included</string>
+    <string name="settings_ai_owned_title">Your own Google AI account (Gemini key)</string>
+    <string name="settings_ai_both_active">AI Included is used first. Your Gemini key is the backup if the monthly quota runs out.</string>
     <string name="settings_api_key_validating">Validating API key…</string>
-    <string name="settings_api_key_not_configured">API key not configured</string>
-    <string name="settings_api_key_configured">API key configured (Gemini 3.6 Flash)</string>
+    <string name="settings_api_key_not_configured">Not set up</string>
+    <string name="settings_api_key_configured">API key configured (Gemini 3.8 Flash)</string>
     <string name="settings_configure_api_key">Configure API Key</string>
     <string name="settings_change_api_key">Change API Key</string>
     <string name="settings_delete_api_key">Delete API Key</string>
     <string name="settings_assistant_instructions">Assistant instructions</string>
     <string name="settings_assistant_instructions_help">Customize how FinAI behaves. For example: tone, currency, what to avoid, etc.</string>
-    <string name="settings_assistant_instructions_placeholder">E.g. Reply briefly. Always use MXN as currency.</string>
+    <string name="settings_assistant_instructions_placeholder">E.g. Reply briefly. Always use EUR as currency.</string>
     <string name="discard">Discard</string>
     <string name="save_instructions">Save instructions</string>
     <string name="settings_appearance">Appearance</string>
@@ -34,7 +47,11 @@
     <string name="premium">Premium</string>
     <string name="pro">Pro</string>
     <string name="premium_active">Premium features enabled ✓</string>
-    <string name="premium_pitch">Unlock your data out: Sheets, Drive, automatic backup and AI chat with memory.</string>
+    <string name="premium_pitch">Lifetime Pro or with your AI Included subscription: tax-ID ledger in Sheets, Drive backup and 10 turns with your key.</string>
+    <string name="premium_purchase_model_badge">ONE-TIME</string>
+    <string name="premium_price_note">one time · does not renew</string>
+    <string name="premium_purchase_disclaimer">Pay once. No subscription, no auto-renewal, no ads. Includes the current Premium features, with no expiry date.</string>
+    <string name="premium_cta_unlock">Unlock Premium</string>
     <string name="see_premium">See Premium</string>
     <string name="floating_buttons">Floating buttons</string>
     <string name="floating_buttons_help">Long-press a floating button to move it. Each screen remembers its position.</string>
@@ -48,10 +65,14 @@
     <string name="app_name">FinAI</string>
     <string name="version">Version %1$s</string>
     <string name="gemini_api_key">Gemini API Key</string>
-    <string name="api_key_help_title">How to get your free API key:</string>
-    <string name="api_key_help_steps">1. Open Google AI Studio (button below)\n2. Sign in with your Google account\n3. Tap &quot;Create API key&quot;\n4. Copy the key and paste it here</string>
+    <string name="gemini_billing_consent">I confirm that my Gemini key has active billing and that I will not send personal data with a free key.</string>
+    <string name="api_key_help_title">How to get your Gemini API key:</string>
+    <string name="api_key_help_steps">1. Open Google AI Studio (button below)
+2. Sign in with your Google account
+3. Create a project with billing enabled and tap “Create API key”
+4. Copy the key and paste it here</string>
     <string name="open_google_ai_studio">Open Google AI Studio</string>
-    <string name="gemini_note">💡 Gemini 3.6 Flash has a free plan that is enough for personal use (about 10 requests/min and 1500/day). Check exact limits in AI Studio.</string>
+    <string name="gemini_note">💡 In the European Economic Area, Switzerland and the United Kingdom, Google’s terms require a key with active billing. With a free key, Google may use the content to improve its services and human reviewers may read it: do not send invoices, payslips or tax data.</string>
     <string name="api_key_label">API Key</string>
     <string name="api_key_valid">API key valid</string>
     <string name="api_key_saving">Validating…</string>
@@ -64,7 +85,7 @@
     <string name="invalid_link">The requested link is not valid or is no longer safe to open.</string>
     <string name="could_not_open_link">Could not open the requested link.</string>
     <string name="premium_features_vat_title">VAT summary for your accountant</string>
-    <string name="premium_features_vat_desc">Base, tax and difference per quarter, as PDF or CSV, ready to send to your accountant.</string>
+    <string name="premium_features_vat_desc">Base, tax and difference per quarter. PDF is free; CSV is part of Pro.</string>
     <string name="premium_features_sheets_title">Google Sheets export</string>
     <string name="premium_features_sheets_desc">Export and sync your data with a Google Sheet organized by tabs.</string>
     <string name="premium_features_drive_title">Invoice photos in Drive</string>
@@ -81,19 +102,22 @@
     <string name="settings_exchange_rates_loading">Updating…</string>
     <string name="settings_exchange_rates_status">%1$d currencies · updated %2$s</string>
     <string name="settings_exchange_rates_empty">No rates yet. Tap to download.</string>
-    <string name="settings_premium_title">Premium</string>
+    <string name="settings_premium_title">FinAI Pro</string>
     <string name="settings_premium_chip">Pro</string>
     <string name="settings_premium_enabled">Premium features enabled ✓</string>
-    <string name="settings_premium_pitch">Unlock your data out: Sheets, Drive, automatic backup and AI chat with memory.</string>
+    <string name="settings_premium_pitch">Lifetime Pro or with your AI Included subscription: tax-ID ledger in Sheets, Drive backup and 10 turns with your key.</string>
     <string name="settings_floating_buttons_title">Floating buttons</string>
     <string name="settings_data_title">Data</string>
     <string name="settings_debug_title">Debug</string>
     <string name="settings_version_prefix">Version %1$s</string>
     <string name="settings_api_key_dialog_title">Gemini API Key</string>
-    <string name="settings_api_key_help_title">How to get your free API key:</string>
-    <string name="settings_api_key_help_steps">1. Open Google AI Studio (button below)\n2. Sign in with your Google account\n3. Tap &quot;Create API key&quot;\n4. Copy the key and paste it here</string>
+    <string name="settings_api_key_help_title">How to get your Gemini API key:</string>
+    <string name="settings_api_key_help_steps">1. Open Google AI Studio (button below)
+2. Sign in with your Google account
+3. Create a project with billing enabled and tap “Create API key”
+4. Copy the key and paste it here</string>
     <string name="settings_open_google_ai_studio">Open Google AI Studio</string>
-    <string name="settings_gemini_note">💡 Gemini 3.6 Flash has a free plan that is enough for personal use (about 10 requests/min and 1500/day). Check exact limits in AI Studio.</string>
+    <string name="settings_gemini_note">💡 In the European Economic Area, Switzerland and the United Kingdom, Google’s terms require a key with active billing. With a free key, Google may use the content to improve its services and human reviewers may read it: do not send invoices, payslips or tax data.</string>
     <string name="settings_api_key_label">API Key</string>
     <string name="settings_api_key_valid">API key valid</string>
     <string name="settings_api_key_validating_short">Validating...</string>
@@ -107,4 +131,17 @@
     <string name="settings_unlock_premium">Unlock Premium · %1$s</string>
     <string name="settings_connecting_google_play">Connecting to Google Play...</string>
     <string name="premium_verification_unavailable">Premium could not be verified. Previously verified access remains available until its expiry, up to 7 days.</string>
+    <string name="gemini_consent_body">You will send to Google, with your key, only the text or document you choose. FinAI does not receive your invoices.\n\nIn the European Economic Area, Switzerland and the United Kingdom, Google’s terms require a key with active billing. With free quota, Google may use the content to improve its services and human reviewers may read it.</string>
+    <string name="gemini_consent_activate">Enable AI with my key</string>
+    <string name="gemini_consent_manual">Continue manually · €0</string>
+    <string name="gemini_consent_footer">You can withdraw this consent and delete the key in Settings → Optional AI.</string>
+    <string name="gemini_consent_withdraw">Withdraw consent</string>
+    <string name="gemini_consent_active">AI with my key · Enabled</string>
+    <string name="settings_retry_ai_price">Retry AI Included price</string>
+    <string name="settings_retry_pro_price">Retry lifetime Pro price</string>
+    <string name="settings_see_plans">See plans</string>
+    <string name="settings_instructions_save_hint">Write an instruction to save</string>
+    <string name="premium_ai_session_stale_title">Subscription pending verification</string>
+    <string name="premium_ai_session_stale_body">More than 7 days have passed since the last check. Reconnect to confirm your subscription is still active; Pro benefits will return once it is verified.</string>
+    <string name="premium_ai_session_reconnect">Reconnect and verify</string>
 </resources>

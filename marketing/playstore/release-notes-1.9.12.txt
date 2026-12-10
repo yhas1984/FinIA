@@ -1,0 +1,15 @@
+<es-ES>
+• Corregido: al añadir un impuesto a una factura con IRPF, el desglose fiscal ya no se pierde.
+• El desglose se conserva al volver a abrir la factura.
+• El total y el neto a cobrar quedan separados y cuadran aunque edites las filas.
+</es-ES>
+<en-US>
+• Fixed: adding a tax to an invoice with IRPF no longer loses the tax breakdown.
+• The breakdown is preserved when you reopen the invoice.
+• The invoice total and the net amount to be paid stay separate and add up even if you edit the rows.
+</en-US>
+<es-419>
+• Corregido: al agregar un impuesto a una factura con IRPF, el desglose fiscal ya no se pierde.
+• El desglose se conserva al volver a abrir la factura.
+• El total y el neto a cobrar quedan separados y cuadran aunque edites las filas.
+</es-419>

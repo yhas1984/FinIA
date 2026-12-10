@@ -51,7 +51,7 @@ class AutomationIntegrationTest {
             val db = database.openHelper.writableDatabase
             for (table in before.keys) db.query("SELECT * FROM $table").use { cursor ->
                 cursor.moveToFirst()
-                assertEquals(before[table], cursor.columnNames.filter { it !in setOf("categoryId","subcategoryId","sourceMimeType","sourceName","origin","manualAmountAdjusted","financialRevision") }.map { "$it=${cursor.getString(cursor.getColumnIndexOrThrow(it))}" })
+                assertEquals(before[table], cursor.columnNames.filter { it !in setOf("categoryId","subcategoryId","sourceMimeType","sourceName","origin","manualAmountAdjusted","financialRevision","activityScope","vatTreatment","withholdingState","vatDeductible","documentKind","vatDeductiblePct","irpfDeductiblePct","needsBaseReview") }.map { "$it=${cursor.getString(cursor.getColumnIndexOrThrow(it))}" })
             }
             val expense = database.invoiceDao().documentRecords().single()
             val income = database.incomeDao().documentRecords().single()
@@ -124,7 +124,7 @@ class AutomationIntegrationTest {
             val changed = db.invoiceDao().getInvoiceById(id)!!.toDomain()
             assertEquals(120.0, changed.total, 0.0)
             assertTrue(changed.manualAmountAdjusted)
-            assertEquals(taxes, changed.taxes)
+            assertEquals(listOf(DocumentTax("IVA", 10.0, 109.09, 10.91, TaxTreatment.TAXABLE)), changed.taxes)
             assertEquals(1, db.chatMessageDao().getAllMessages().size)
             assertEquals(1, db.automationDao().records("SYNC").size)
             store.undo("qa-undo", "qa-op")

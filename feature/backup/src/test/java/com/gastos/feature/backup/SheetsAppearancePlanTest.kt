@@ -22,7 +22,7 @@ class SheetsAppearancePlanTest {
         }
         return Spreadsheet().setSpreadsheetId("same-book").setProperties(SpreadsheetProperties().setLocale("es_ES")).setSheets(tables+remaining)
     }
-    private fun mark(book: Spreadsheet, chart: Int = 41, version: Int = 1) = book.setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataId(7)
+    private fun mark(book: Spreadsheet, chart: Int = 41, version: Int = SheetsAppearancePlan.VERSION) = book.setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataId(7)
         .setMetadataKey(SheetsAppearancePlan.METADATA_KEY).setMetadataValue("$version:$chart")))
 
     @Test fun `style targets mapped columns and preserves personal columns filters values and formulas`() {
@@ -47,9 +47,21 @@ class SheetsAppearancePlanTest {
             assertTrue(hidden.none { it.range.sheetId == 0 && it.range.startIndex in setOf(16,17,18,19,20) })
         }
     }
+    @Test fun `downgrade appearance accepts a personal legacy total alias`() {
+        val source = book()
+        val fiscal = SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            .toMutableList().apply { add("Total antes de retención") }
+        source.sheets[0].data = listOf(GridData().setRowData(listOf(RowData().setValues(fiscal.map { value ->
+            CellData().setUserEnteredValue(ExtendedValue().setStringValue(value.toString()))
+        }))))
+        val requests = SheetsAppearancePlan.requests(source, SheetsSchema.LocaleCode.ES, force = true,
+            profile = SheetsFiscalProfile.GENERIC, preferFiscalAliases = true)
+        assertTrue(requests.isNotEmpty())
+    }
+
     @Test fun `appearance is skipped after application and never overwrites a newer visual version`() {
         assertTrue(SheetsAppearancePlan.requests(mark(book()),SheetsSchema.LocaleCode.ES).isEmpty())
-        assertTrue(runCatching { SheetsAppearancePlan.requests(mark(book(),version=2),SheetsSchema.LocaleCode.ES,true) }.isFailure)
+        assertTrue(runCatching { SheetsAppearancePlan.requests(mark(book(),version=SheetsAppearancePlan.VERSION + 1),SheetsSchema.LocaleCode.ES,true) }.isFailure)
     }
     @Test fun `existing personal notes and formulas prevent the guide and move new chart below occupied area`() {
         val source = book()
@@ -59,6 +71,16 @@ class SheetsAppearancePlanTest {
         assertTrue(requests.none { it.updateCells != null })
         assertTrue(requests.single { it.addChart != null }.addChart.chart.position.overlayPosition.anchorCell.rowIndex >= 12)
     }
+    @Test fun `renamed managed tab is styled through metadata without needing its old title`() {
+        val source = book()
+        source.sheets[0].properties.title = "Gastos 2026"
+        source.sheets[0].setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY)
+            .setMetadataValue(SheetMetadata.EXPENSES).setVisibility("DOCUMENT")))
+        val requests = SheetsAppearancePlan.requests(source,SheetsSchema.LocaleCode.ES)
+        assertTrue(requests.filter { it.repeatCell?.range?.sheetId == 0 }.isNotEmpty())
+        assertTrue(requests.none { it.updateSheetProperties?.properties?.title == "Facturas Recibidas" })
+    }
+
     @Test fun `reset updates only owned chart and preserves foreign chart and custom conditional rule`() {
         val source = mark(book())
         source.sheets[4].charts = listOf(EmbeddedChart().setChartId(41),EmbeddedChart().setChartId(99))
@@ -86,6 +108,23 @@ class SheetsAppearancePlanTest {
         assertEquals(1,backups)
         assertEquals(1,batches.size)
     }
+    @Test fun `downgrade appearance updater accepts a personal legacy total alias`() = runTest {
+        val api = mockk<Sheets>(relaxed = true)
+        val source = book()
+        val fiscal = SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+            .toMutableList().apply { add("Total antes de retención") }
+        source.sheets[0].data = listOf(GridData().setRowData(listOf(RowData().setValues(fiscal.map { value ->
+            CellData().setUserEnteredValue(ExtendedValue().setStringValue(value.toString()))
+        }))))
+        every { api.spreadsheets().get("same-book").setIncludeGridData(false).execute() } returns source
+        every { api.spreadsheets().get("same-book").setIncludeGridData(true).setFields(any()).execute() } returns source
+        val batches = mutableListOf<BatchUpdateSpreadsheetRequest>()
+        every { api.spreadsheets().batchUpdate("same-book", capture(batches)).execute() } returns BatchUpdateSpreadsheetResponse()
+        SheetsAppearanceUpdater(api, "same-book", {}, {}).apply(SheetsSchema.LocaleCode.ES,
+            force = true, profile = SheetsFiscalProfile.GENERIC, preferFiscalAliases = true)
+        assertEquals(1, batches.size)
+    }
+
     @Test fun `unverified backup or changed writer prevents style commit`() = runTest {
         for (failBackup in listOf(true,false)) {
             val api = mockk<Sheets>(relaxed=true)

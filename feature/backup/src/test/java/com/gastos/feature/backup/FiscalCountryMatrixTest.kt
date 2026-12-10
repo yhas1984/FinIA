@@ -228,12 +228,12 @@ class FiscalCountryMatrixTest {
     @Test
     fun `las etiquetas del periodo no desbordan el año`() {
         assertEquals("12/2026", VatPeriodCalculator.month(year, 12, madrid).label())
-        assertEquals("4T 2026", VatPeriodCalculator.quarter(year, 4, madrid).label())
-        assertEquals("1T 2026", VatPeriodCalculator.quarter(year, 1, madrid).label())
+        assertEquals("T4 2026", VatPeriodCalculator.quarter(year, 4, madrid).label())
+        assertEquals("T1 2026", VatPeriodCalculator.quarter(year, 1, madrid).label())
         assertEquals("2026", VatPeriodCalculator.yearOf(year, madrid).label())
-        // El último instante del 4T sigue siendo 4T y del mismo año.
+        // El último instante del T4 sigue siendo T4 y del mismo año.
         val ultimo = VatPeriodCalculator.quarter(year, 4, madrid).endExclusive - 1
-        assertEquals("4T 2026", VatPeriodCalculator.quarterOf(ultimo, madrid).label())
+        assertEquals("T4 2026", VatPeriodCalculator.quarterOf(ultimo, madrid).label())
     }
 
     @Test
@@ -487,6 +487,8 @@ class FiscalCountryMatrixTest {
         result = "Resultado",
         resultToPay = "A ingresar",
         resultToOffset = "A compensar o devolver",
+        resultZero = "Sin cuota",
+        resultZeroWithExcluded = "Resultado con lo registrado",
         irpfWithheld = "Retención",
         irpfPaid = "Pagado",
         excludedTitle = "Documentos no incluidos en el cálculo",

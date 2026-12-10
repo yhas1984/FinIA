@@ -15,22 +15,59 @@ internal object SheetsRecoveryPlan {
     fun signature(book: Spreadsheet): String = MessageDigest.getInstance("SHA-256")
         .digest(GsonFactory.getDefaultInstance().toString(book).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
-    fun build(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode): Plan {
+    /**
+     * The saved snapshot does not carry Drive appProperties. If the current profile is GENERIC but
+     * the saved headers still contain the complete fiscal set, the previous profile was ES and the
+     * generic plan must prefer the managed fiscal canonical columns.
+     */
+    fun preferFiscalAliases(saved: Spreadsheet, locale: SheetsSchema.LocaleCode,
+        currentProfile: SheetsFiscalProfile): Boolean {
+        if (currentProfile != SheetsFiscalProfile.GENERIC) return false
+        val fiscalDefinitions = managedSheetDefinitions(locale, SheetsFiscalProfile.ES_AUTONOMO)
+        val genericDefinitions = managedSheetDefinitions(locale, SheetsFiscalProfile.GENERIC)
+        val headers = saved.sheets.orEmpty().mapNotNull { rows(it).firstOrNull()?.map { value -> value.toString() } }
+        return fiscalDefinitions.zip(genericDefinitions).any { (fiscal, generic) ->
+            val markers = fiscal.headers.drop(generic.headers.size).map { it.toString() }.toSet()
+            markers.isNotEmpty() && headers.any { row -> markers.all { it in row } }
+        }
+    }
+
+    fun buildResolvingProfile(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode,
+        profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC): Plan =
+        build(saved, current, locale, profile, preferFiscalAliases(saved, locale, profile))
+
+    fun build(saved: Spreadsheet, current: Spreadsheet, locale: SheetsSchema.LocaleCode,
+        profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
+        preferFiscalAliases: Boolean = false): Plan {
         check(saved.spreadsheetId == current.spreadsheetId) { "SHEETS_RECOVERY_WRONG_BOOK" }
         val requests = mutableListOf<Request>()
         var restored = 0
         var removed = 0
-        for (definition in managedSheetDefinitions(locale)) {
-            val before = saved.sheets.orEmpty().singleOrNull { it.properties.title == definition.title }
-                ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
-            val now = current.sheets.orEmpty().singleOrNull { it.properties.title == definition.title }
-                ?: error("SHEETS_RECOVERY_INCOMPATIBLE")
-            val sourceRows = rows(before)
-            val targetRows = rows(now)
-            val source = SheetsWorkbookPlan(definition, snapshot(before, sourceRows))
-            check(source.columns.all { it < sourceRows.firstOrNull().orEmpty().size }) { "SHEETS_RECOVERY_INCOMPATIBLE" }
-            val target = SheetsWorkbookPlan(definition, snapshot(now, targetRows))
-            check(target.columns.all { it < targetRows.firstOrNull().orEmpty().size }) { "SHEETS_RECOVERY_INCOMPATIBLE" }
+        for (definition in managedSheetDefinitions(locale, profile)) {
+            val beforeSheet = SheetMetadata.find(saved, definition.key, definition.title, definition.headers,
+                legacyHeaderSets = definition.legacyHeaderSets) {
+                rows(it).firstOrNull()
+            }
+            if (beforeSheet == null) {
+                if (definition.key == SheetMetadata.TRIMESTRES || definition.key == SheetMetadata.NOTAS) continue
+                error("SHEETS_RECOVERY_INCOMPATIBLE")
+            }
+            val nowSheet = SheetMetadata.find(current, definition.key, definition.title, definition.headers,
+                legacyHeaderSets = definition.legacyHeaderSets) {
+                rows(it).firstOrNull()
+            }
+            if (nowSheet == null) {
+                if (definition.key == SheetMetadata.TRIMESTRES || definition.key == SheetMetadata.NOTAS) continue
+                error("SHEETS_RECOVERY_INCOMPATIBLE")
+            }
+            val beforeDefinition = if (definition.key.isBlank()) definition else definition.copy(title = beforeSheet.properties.title)
+            val nowDefinition = if (definition.key.isBlank()) definition else definition.copy(title = nowSheet.properties.title)
+            val sourceRows = rows(beforeSheet)
+            val targetRows = rows(nowSheet)
+            val source = SheetsWorkbookPlan(beforeDefinition, snapshot(beforeSheet, sourceRows), preferFiscalAliases)
+            check(sourceRows.isNotEmpty()) { "SHEETS_RECOVERY_INCOMPATIBLE" }
+            val target = SheetsWorkbookPlan(nowDefinition, snapshot(nowSheet, targetRows), preferFiscalAliases)
+            check(targetRows.isNotEmpty()) { "SHEETS_RECOVERY_INCOMPATIBLE" }
             val keys = mutableSetOf<String>()
             sourceRows.drop(1).forEach { raw ->
                 val row = source.columns.map { raw.getOrNull(it) ?: "" }

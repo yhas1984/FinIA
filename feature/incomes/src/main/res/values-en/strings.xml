@@ -52,4 +52,26 @@
     <string name="total_partial">Partial total</string>
     <string name="partial_charts_notice">Balances, charts and comparisons only include transactions with available exchange rates. Excluded:</string>
     <string name="refresh_exchange_rates">Refresh exchange rates</string>
+    <string name="tax_base_without_vat">Tax base (excl. VAT)</string>
+    <string name="collected_amount_review_base">Collected amount (review base)</string>
+    <string name="currency_change_action">%1$s · Change</string>
+    <string name="needs_base_review_notice">Older income without a declared tax base: review the base. The ledger excludes it from 303/130 until confirmed.</string>
+    <string name="income_client_label">Client</string>
+    <string name="income_company_label">Company</string>
+    <string name="income_activity_section">Activity</string>
+    <string name="income_scope_business">Business</string>
+    <string name="income_scope_personal">Personal</string>
+    <string name="income_scope_unknown">Unclassified</string>
+    <string name="income_irpf_section">IRPF</string>
+    <string name="income_unidentified">Unidentified</string>
+    <string name="income_no_withholding">No withholding</string>
+    <string name="income_withholding_amount">Withholding −%1$s</string>
+    <string name="income_kind_general">General income</string>
+    <string name="income_kind_collected_invoice">Collected invoice</string>
+    <string name="income_internal_record_notice">Internal record. FinAI does not issue invoices.</string>
+    <string name="income_client_tax_id">Client tax ID</string>
+    <string name="income_vat_treatment_section">VAT treatment</string>
+    <string name="income_vat_zero_donation">0 % donation</string>
+    <string name="income_vat_exempt_art20">Exempt art. 20</string>
+    <string name="income_vat_outside_spain">Client outside Spain</string>
 </resources>

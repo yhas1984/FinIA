@@ -109,6 +109,16 @@ object DocumentValidator {
         return format.parse(value, position)?.takeIf { position.index == value.length }?.time
     }
 
+    fun isBlocking(issue: ReviewIssue): Boolean =
+        issue.reason == ReviewReason.INVALID && (
+            issue.field in setOf("total", "net", "currency", "vatPercent", "withholdingPercent") ||
+                issue.field.endsWith(".vatPercent") ||
+                issue.field.endsWith(".rate")
+            )
+
+    fun blockingIssues(input: ScannedDocument): List<ReviewIssue> =
+        validate(input).issues.filter(::isBlocking)
+
     fun validate(input: ScannedDocument): ValidatedDocument {
         if (input.kind == "nomina") return PayrollValidator.validate(input)
         val issues: MutableList<ReviewIssue> = mutableListOf()

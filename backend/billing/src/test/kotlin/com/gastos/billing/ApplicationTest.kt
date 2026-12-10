@@ -95,6 +95,55 @@ class ApplicationTest {
         } }
     }
 
+    @Test
+    fun `a rejected Play call is distinguishable from an outage`() {
+        listOf(
+            Triple(404, HttpStatusCode.Forbidden, "PURCHASE_NOT_FOUND"),
+            Triple(410, HttpStatusCode.Forbidden, "PURCHASE_NOT_FOUND"),
+            Triple(401, HttpStatusCode.ServiceUnavailable, "UPSTREAM_AUTH_ERROR"),
+            Triple(403, HttpStatusCode.ServiceUnavailable, "UPSTREAM_AUTH_ERROR"),
+            Triple(500, HttpStatusCode.BadGateway, "UPSTREAM_PLAY_ERROR")
+        ).forEach { (upstream, status, code) -> testApplication {
+            val config = testConfig()
+            val failure = UpstreamPlayException(upstream, "synthetic $upstream")
+            application { billingModule(config, BillingService(config, FakePlayApi(failure), FakeStore(), FakeSigner())) }
+            client = createClient { install(ContentNegotiation) { json() } }
+            val response = client.post("/v1/entitlements:verify") {
+                header("Content-Type", ContentType.Application.Json.toString())
+                setBody(VerifyEntitlementRequest("com.gastos.ingresos", "finai_premium", "synthetic-token"))
+            }
+            assertEquals(status, response.status, "Play HTTP $upstream")
+            val body = response.body<ErrorResponse>()
+            assertEquals(code, body.code, "Play HTTP $upstream")
+            assertTrue(body.error.contains(upstream.toString()), "el mensaje debe citar el HTTP de Play")
+        } }
+    }
+
+    @Test
+    fun `health refleja la dependencia en vez de mentir`() {
+        val healthy: suspend () -> Boolean = { true }
+        val unhealthy: suspend () -> Boolean = { false }
+        val broken: suspend () -> Boolean = { throw java.io.IOException("firestore caido") }
+        listOf(
+            Triple(healthy, HttpStatusCode.OK, "ok"),
+            Triple(unhealthy, HttpStatusCode.ServiceUnavailable, "degraded"),
+            Triple(broken, HttpStatusCode.ServiceUnavailable, "degraded")
+        ).forEach { (probe, status, body) -> testApplication {
+            val config = testConfig()
+            application {
+                billingModule(
+                    config,
+                    BillingService(config, FakePlayApi(), FakeStore(), FakeSigner()),
+                    healthCheck = probe
+                )
+            }
+            client = createClient { install(ContentNegotiation) { json() } }
+            val response = client.get("/health")
+            assertEquals(status, response.status)
+            assertEquals(body, response.body<HealthResponse>().status)
+        } }
+    }
+
     private fun testConfig() = BillingConfig(
         projectId = "finai-501616",
         firestoreDatabaseId = "finai",

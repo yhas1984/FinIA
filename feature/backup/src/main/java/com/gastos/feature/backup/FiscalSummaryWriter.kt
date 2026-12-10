@@ -31,7 +31,7 @@ class FiscalSummaryWriter @Inject constructor(
         format: ReportFormat,
         fiscalConfig: CountryFiscalConfig? = null
     ): File = withContext(Dispatchers.IO) {
-        val folder = File(context.cacheDir, "fiscal_exports").apply { mkdirs() }
+        val folder = File(context.cacheDir, com.gastos.storage.UserLocalDataRegistry.CACHE_FISCAL_EXPORTS).apply { mkdirs() }
         val name = "finai_iva_${summary.period.year}_${summary.period.quarter ?: summary.period.month}_${UUID.randomUUID()}"
         val file = File(folder, "$name.${format.extension}")
         // El descargo nombra el formulario español solo cuando el país es España; en el resto se
@@ -108,7 +108,7 @@ class FiscalSummaryWriter @Inject constructor(
             fun drawHeader() {
                 canvas.drawRect(0f, 0f, 595f, 96f, accent)
                 canvas.drawText(labels.title, margin, 44f, header)
-                val deadline = summary.period.deadlineHint(fiscalConfig)
+                val deadline = FiscalSummaryText.deadline(summary.period, fiscalConfig)
                 val sub = summary.period.label() + if (deadline != null) "   ·   " + labels.deadline + ": " + deadline else ""
                 canvas.drawText(sub, margin, 66f, headerSub)
                 val meta = (if (summary.countryCode.isNotBlank()) labels.country + ": " + summary.countryCode + "   ·   " else "") +
@@ -193,7 +193,7 @@ class FiscalSummaryWriter @Inject constructor(
 
             // Caja del resultado
             ensureRoom(110f)
-            val resultText = if (summary.isPayable) labels.resultToPay else labels.resultToOffset
+            val resultText = summaryResultLabel(summary, labels)
             canvas.drawRect(margin, y, right, y + 78f, fill)
             canvas.drawRect(margin, y, margin + 5f, y + 78f, accent)
             canvas.drawText(resultText, margin + 20f, y + 30f, resultLabel)
@@ -209,6 +209,56 @@ class FiscalSummaryWriter @Inject constructor(
                 canvas.drawText(t, right - 16f - muted.measureText(t), noteY, muted)
             }
             y += 96f
+
+            summary.quarter?.let { quarter ->
+                if (quarter.supports303) {
+                    ensureRoom(40f)
+                    canvas.drawText("303 estimado · ${quarter.period.label()}", margin, y, section)
+                    y += 16f
+                    quarter.v303.lines.forEach { line ->
+                        paragraph("Casillas ${line.baseBox}/${line.rateBox}/${line.quotaBox} · ${FiscalSummaryText.rate(line.rate)} · " +
+                            "Base ${FiscalSummaryText.money(line.base, quarter.currency)} · " +
+                            "Cuota ${FiscalSummaryText.money(line.quota, quarter.currency)}", cell, top = 0f)
+                    }
+                    paragraph("Exenta art. 20 ${FiscalSummaryText.money(quarter.v303.exemptBase, quarter.currency)} · " +
+                        "No sujeta ${FiscalSummaryText.money(quarter.v303.outOfScopeBase, quarter.currency)}", muted, top = 2f)
+                    paragraph("27 ${FiscalSummaryText.money(quarter.v303.outputQuota, quarter.currency)} · " +
+                        "45 ${FiscalSummaryText.money(quarter.v303.inputTotal, quarter.currency)} · " +
+                        "46 ${FiscalSummaryText.money(quarter.v303.result46, quarter.currency)} · " +
+                        "64 ${FiscalSummaryText.money(quarter.v303.boxes["64"] ?: java.math.BigDecimal.ZERO, quarter.currency)}", cell, top = 2f)
+                    paragraph("110 ${FiscalSummaryText.money(quarter.v303.compensation110, quarter.currency)} · " +
+                        "78 ${FiscalSummaryText.money(quarter.v303.applied78, quarter.currency)} · " +
+                        "87 ${FiscalSummaryText.money(quarter.v303.pending87, quarter.currency)} · " +
+                        "69 ${FiscalSummaryText.money(quarter.v303.result69, quarter.currency)} · " +
+                        "71 ${FiscalSummaryText.money(quarter.v303.result71, quarter.currency)}", cellBold, top = 2f)
+                }
+                if (quarter.supports130) {
+                    ensureRoom(40f)
+                    canvas.drawText("130 estimado · acumulado ${quarter.period.label()}", margin, y, section)
+                    y += 16f
+                    paragraph("01 ${FiscalSummaryText.money(quarter.v130.income01, quarter.currency)} · " +
+                        "03 ${FiscalSummaryText.money(quarter.v130.net03, quarter.currency)} · " +
+                        "04 (${quarter.v130.ratePercent.stripTrailingZeros().toPlainString()} %) ${FiscalSummaryText.money(quarter.v130.rate04, quarter.currency)}", cell, top = 0f)
+                    paragraph("05 ${FiscalSummaryText.money(quarter.v130.previous05, quarter.currency)} · " +
+                        "06 ${FiscalSummaryText.money(quarter.v130.withholdings06, quarter.currency)} · " +
+                        "07 ${FiscalSummaryText.money(quarter.v130.result07, quarter.currency)}", cellBold, top = 2f)
+                    paragraph("12 ${FiscalSummaryText.money(quarter.v130.box12, quarter.currency)} · " +
+                        "13 ${FiscalSummaryText.money(quarter.v130.minoracion13, quarter.currency)} · " +
+                        "14 ${FiscalSummaryText.money(quarter.v130.box14, quarter.currency)} · " +
+                        "15 ${FiscalSummaryText.money(quarter.v130.previousNegatives15, quarter.currency)} · " +
+                        "19 ${FiscalSummaryText.money(quarter.v130.result19, quarter.currency)}", cellBold, top = 2f)
+                }
+                quarter.parametersNote?.let { paragraph(it, muted, top = 2f, lineGap = 12f) }
+                quarter.setupWarning?.let { paragraph(it, cell, top = 2f, lineGap = 12f) }
+                quarter.warnings.forEach { paragraph("Aviso: $it", muted, top = 2f, lineGap = 12f) }
+                ensureRoom(30f)
+                canvas.drawText("No incluye", margin, y, section)
+                y += 14f
+                quarter.notIncluded.forEach { item ->
+                    paragraph("· $item", muted, top = 0f, lineGap = 12f)
+                }
+                y += 6f
+            }
 
             if (summary.excluded.isNotEmpty()) {
                 ensureRoom(60f)
@@ -263,6 +313,8 @@ class FiscalSummaryWriter @Inject constructor(
             result = context.getString(R.string.fiscal_result),
             resultToPay = context.getString(R.string.fiscal_result_to_pay),
             resultToOffset = context.getString(R.string.fiscal_result_to_offset),
+            resultZero = context.getString(R.string.fiscal_result_zero),
+            resultZeroWithExcluded = context.getString(R.string.fiscal_result_zero_with_excluded),
             irpfWithheld = context.getString(R.string.fiscal_irpf_withheld),
             irpfPaid = context.getString(R.string.fiscal_irpf_paid),
             excludedTitle = context.getString(R.string.fiscal_excluded_title),

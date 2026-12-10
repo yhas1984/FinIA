@@ -15,12 +15,19 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.gastos.extension.SafeLog
+import com.gastos.domain.account.AccountSessionState
+import com.gastos.domain.account.AiSessionAccess
+import com.gastos.domain.account.SubscriptionPurchase
+import com.gastos.repository.AccountPurchaseProvider
+import com.gastos.repository.AccountSessionStore
 import com.gastos.repository.PremiumStatusProvider
+import com.gastos.repository.PremiumVerification
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -32,14 +39,36 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class BillingManager @Inject constructor(
+class BillingManager internal constructor(
     @ApplicationContext private val context: Context,
     private val acknowledgeScheduler: BillingAcknowledgeScheduler,
-    private val entitlementClient: BillingEntitlementClient
-) : PurchasesUpdatedListener, BillingClientStateListener, PremiumStatusProvider {
+    private val entitlementClient: BillingEntitlementClient,
+    private val prefs: BillingPreferences,
+    /** Sesión IA verificada en este móvil: concede Pro aunque Play no tenga la compra local. */
+    private val accountSessionStore: AccountSessionStore? = null
+) : PurchasesUpdatedListener, BillingClientStateListener, PremiumStatusProvider, AccountPurchaseProvider {
+
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        acknowledgeScheduler: BillingAcknowledgeScheduler,
+        entitlementClient: BillingEntitlementClient,
+        accountSessionStore: AccountSessionStore
+    ) : this(
+        context,
+        acknowledgeScheduler,
+        entitlementClient,
+        openBillingPreferences(
+            openEncrypted = { createEncryptedBillingPreferences(context) },
+            legacy = SharedPreferencesBillingPreferences(
+                context.getSharedPreferences(LEGACY_BILLING_PREFS, Context.MODE_PRIVATE)
+            ),
+            fallback = ::InMemoryBillingPreferences
+        ),
+        accountSessionStore
+    )
+
     companion object {
         private const val TAG = "BillingManager"
-        private const val PREFS_NAME = "finai_billing"
         private const val KEY_IS_PREMIUM = "is_premium"
         private const val KEY_PLAY_PREMIUM = "play_premium"
         private const val KEY_DEBUG_PREMIUM = "debug_premium"
@@ -48,16 +77,95 @@ class BillingManager @Inject constructor(
         private const val KEY_LAST_VERIFIED_AT = "last_verified_at"
         private const val KEY_LAST_SYNC_AT = "last_sync_at"
         private const val KEY_HAS_PENDING_PURCHASE = "has_pending_purchase"
+        /**
+         * Marca local sin datos personales que impide reconectar con Play y volver a
+         * guardar tokens después de borrar la cuenta, aunque el proceso se reinicie.
+         */
+        private const val KEY_ACCOUNT_DELETED = ACCOUNT_DELETED_PREF
         private const val KEY_ACK_TOKEN = "ack_token"
         private const val KEY_ACK_ATTEMPT = "ack_attempt"
         private const val KEY_ACK_NEXT_AT = "ack_next_at"
+        private const val KEY_AI_ACTIVE = "ai_subscription_active"
+        private const val KEY_AI_LAST_SYNC_AT = "last_ai_sync_at"
+        private const val KEY_AI_BASE_PLAN = "ai_subscription_base_plan"
+        private const val KEY_AI_ACK_TOKEN = "ai_ack_token"
+        private const val KEY_AI_ACK_ATTEMPT = "ai_ack_attempt"
+        private const val KEY_AI_ACK_NEXT_AT = "ai_ack_next_at"
         private const val AUTO_REFRESH_DEBOUNCE_MS = 5_000L
         private const val STALE_VERIFICATION_MS = 24L * 60L * 60L * 1000L
-        const val PREMIUM_SKU = "finai_premium"
+        private const val QUERY_PURCHASES_TIMEOUT_MS = 10_000L
+        internal const val AI_CACHE_TTL_MS = AiSessionAccess.CACHE_TTL_MS
+        const val PREMIUM_SKU = BillingCatalog.PREMIUM_PRODUCT_ID
+        const val AI_SUBSCRIPTION_SKU = BillingCatalog.AI_SUBSCRIPTION_PRODUCT_ID
 
-        internal fun resolvePremium(isDebugBuild: Boolean, playEntitled: Boolean, debugOverride: Boolean): Boolean {
-            return playEntitled || (isDebugBuild && debugOverride)
+        internal fun resolvePremium(
+            isDebugBuild: Boolean,
+            playEntitled: Boolean,
+            debugOverride: Boolean,
+            aiSubscriptionActive: Boolean = false,
+            sessionEntitled: Boolean = false
+        ): Boolean {
+            return playEntitled || aiSubscriptionActive || sessionEntitled ||
+                (isDebugBuild && debugOverride)
         }
+
+        /**
+         * Fuente única de entitlement de la sesión IA: token verificado, sin relink pendiente,
+         * con suscripción activa o modo gestionado heredado y con el estado reverificado dentro
+         * de la ventana de 7 días. Un `account_deleted` lo anula todo.
+         *
+         * La caducidad del JWT de sesión (24 h) **no** limita Pro: solo obliga a renovar el token
+         * para llamar a los endpoints `/v2/ai`. La vigencia real la marcan `finPeriodoPlay` (fin del periodo
+         * pagado que devuelve el servidor) y la frescura de `lastStatusAtMs`. Un reloj hacia atrás
+         * (timestamp futuro) nunca concede Pro.
+         */
+        internal fun sessionGrantsPro(
+            session: AccountSessionState,
+            accountDeleted: Boolean,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean = AiSessionAccess.grantsPro(session, accountDeleted, nowMs)
+
+        /**
+         * La sesión tiene forma de suscripción vigente pero le falta una comprobación fresca
+         * (sin timestamp, con más de 7 días o con reloj hacia atrás). La UI debe pedir reconexión,
+         * no afirmar «activa y vinculada». Un periodo ya vencido no es «pendiente», es inactivo.
+         */
+        internal fun sessionNeedsReverification(
+            session: AccountSessionState,
+            accountDeleted: Boolean,
+            nowMs: Long = System.currentTimeMillis()
+        ): Boolean = AiSessionAccess.needsReverification(session, accountDeleted, nowMs)
+
+        internal fun playPeriodEnded(raw: String?, nowMs: Long): Boolean =
+            AiSessionAccess.playPeriodEnded(raw, nowMs)
+
+        /**
+         * Traduce el resultado de la comprobación fresca: si el estado local ya concede Pro, o
+         * Play confirmó una compra, es ACTIVE; si Play respondió sin compra, INACTIVE; si no hubo
+         * respuesta (timeout, sin cliente, cuenta sellada), UNVERIFIED.
+         */
+        internal fun resolvePremiumVerification(
+            isPremium: Boolean,
+            queryCompleted: Boolean
+        ): PremiumVerification = when {
+            isPremium -> PremiumVerification.ACTIVE
+            queryCompleted -> PremiumVerification.INACTIVE
+            else -> PremiumVerification.UNVERIFIED
+        }
+
+        /**
+         * El flag local `ai_subscription_active` solo concede Pro durante 7 días desde la última
+         * consulta **exitosa** de suscripciones a Play. Una consulta fallida no renueva la ventana.
+         */
+        internal fun aiCacheFresh(lastSyncAtMs: Long, nowMs: Long): Boolean =
+            lastSyncAtMs > 0L && nowMs >= lastSyncAtMs &&
+                nowMs - lastSyncAtMs <= AI_CACHE_TTL_MS
+
+        internal fun resolveLifetimePro(
+            isDebugBuild: Boolean,
+            playEntitled: Boolean,
+            debugOverride: Boolean
+        ): Boolean = playEntitled || (isDebugBuild && debugOverride)
 
         internal fun nextAckDelayMillis(attempt: Int): Long = when (attempt.coerceAtLeast(0)) {
             0 -> 60_000L
@@ -79,18 +187,59 @@ class BillingManager @Inject constructor(
         }
     }
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    /** Resultado de una consulta explícita a Play; [completed] separa «sin compra» de «sin respuesta». */
+    data class AiSubscriptionQuery(
+        val purchase: SubscriptionPurchase?,
+        val completed: Boolean,
+        val pending: Boolean = false
+    )
+
     val isDebugBuild: Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    /**
+     * Se lee de ambos almacenes: el cifrado puede no estar disponible (Keystore caído)
+     * y el wipe local borra el heredado, así que el sello debe sobrevivir en el otro.
+     */
+    @Volatile private var accountDeleted: Boolean =
+        prefs.getBoolean(KEY_ACCOUNT_DELETED, false) ||
+            legacyPreferences().getBoolean(KEY_ACCOUNT_DELETED, false)
     private val legacyPremium = prefs.getBoolean(KEY_IS_PREMIUM, false)
     private var playEntitled: Boolean = prefs.getBoolean(KEY_PLAY_PREMIUM, legacyPremium) &&
         (!entitlementClient.isRequired || entitlementClient.isEnabled) && cachedAccessValid()
     private var debugOverride: Boolean = prefs.getBoolean(KEY_DEBUG_PREMIUM, if (isDebugBuild) legacyPremium else false)
     private var isStartingConnection: Boolean = false
     private var lastAutomaticRefreshAt: Long = 0L
-    private val _isPremium = MutableStateFlow(resolvePremium(isDebugBuild, playEntitled, debugOverride))
+    private val initialAiActive = !accountDeleted &&
+        prefs.getBoolean(KEY_AI_ACTIVE, false) &&
+        aiCacheFresh(prefs.getLong(KEY_AI_LAST_SYNC_AT, 0L), System.currentTimeMillis())
+    private val _hasLifetimePro = MutableStateFlow(
+        !accountDeleted && resolveLifetimePro(isDebugBuild, playEntitled, debugOverride)
+    )
+    /** Pro de por vida: pago único o override de debug. No incluye la suscripción IA. */
+    val hasLifetimePro: StateFlow<Boolean> = _hasLifetimePro.asStateFlow()
+    // La IA se inicializa antes que Premium para que el primer valor ya incluya el acceso efectivo.
+    private val _isAiSubscriptionActive = MutableStateFlow(initialAiActive)
+    val isAiSubscriptionActive: StateFlow<Boolean> = _isAiSubscriptionActive.asStateFlow()
+    private val _isPremium = MutableStateFlow(
+        if (accountDeleted) false else resolvePremium(
+            isDebugBuild = isDebugBuild,
+            playEntitled = playEntitled,
+            debugOverride = debugOverride,
+            aiSubscriptionActive = initialAiActive,
+            sessionEntitled = sessionGrantsProNow()
+        )
+    )
     override val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
+    private val _isPriceLoading = MutableStateFlow(true)
+    val isPriceLoading: StateFlow<Boolean> = _isPriceLoading.asStateFlow()
     private val _productDetails = MutableStateFlow<ProductDetails?>(null)
     val productDetails: StateFlow<ProductDetails?> = _productDetails.asStateFlow()
+    private val _aiProductDetails = MutableStateFlow<ProductDetails?>(null)
+    private val _aiPlanOffers = MutableStateFlow<List<AiPlanOffer>>(emptyList())
+    val aiPlanOffers: StateFlow<List<AiPlanOffer>> = _aiPlanOffers.asStateFlow()
+    private val _aiSubscriptionPurchase = MutableStateFlow<SubscriptionPurchase?>(null)
+    override val aiSubscriptionPurchase: StateFlow<SubscriptionPurchase?> = _aiSubscriptionPurchase.asStateFlow()
+    private val _premiumPurchaseToken = MutableStateFlow<String?>(null)
+    override val premiumPurchaseToken: StateFlow<String?> = _premiumPurchaseToken.asStateFlow()
     private val _isConnecting = MutableStateFlow(false)
     val isConnecting: StateFlow<Boolean> = _isConnecting.asStateFlow()
     private val _purchaseError = MutableStateFlow<String?>(null)
@@ -100,25 +249,45 @@ class BillingManager @Inject constructor(
     private val _billingNotice = MutableStateFlow<String?>(null)
     val billingNotice: StateFlow<String?> = _billingNotice.asStateFlow()
     private var billingClient: BillingClient? = null
-    private val entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var verificationGeneration = 0L
     private var verificationToken: String? = null
 
     init {
-        refreshBillingNotice(hasFailure = false)
+        // Una cuenta borrada no debe reconectar, repoblar tokens ni mantener el
+        // vigilante de expiración hasta que se rearme con un inicio de sesión.
+        if (!accountDeleted) {
+            startEntitlementWatch()
+            observeAccountSession()
+            refreshBillingNotice(hasFailure = false)
+            startConnection()
+            prefs.getString(KEY_ACK_TOKEN, null)?.let {
+                acknowledgeScheduler.schedule(prefs.getLong(KEY_ACK_NEXT_AT, 0L) - System.currentTimeMillis())
+            }
+        } else {
+            // Aunque queden claves antiguas, una cuenta sellada no expone Premium ni IA.
+            playEntitled = false
+            debugOverride = false
+            _hasLifetimePro.value = false
+            _isPremium.value = false
+            _isAiSubscriptionActive.value = false
+            _hasPendingPurchase.value = false
+            setAiSubscriptionPurchase(null)
+            setPremiumPurchaseToken(null)
+        }
+    }
+
+    private fun startEntitlementWatch() {
         entitlementScope.launch {
             while (true) {
                 expireCachedAccess()
                 delay(30_000L)
             }
         }
-        startConnection()
-        prefs.getString(KEY_ACK_TOKEN, null)?.let {
-            acknowledgeScheduler.schedule(prefs.getLong(KEY_ACK_NEXT_AT, 0L) - System.currentTimeMillis())
-        }
     }
 
     fun startConnection() {
+        if (accountDeleted) return
         if (billingClient == null) {
             billingClient = BillingClient.newBuilder(context)
                 .setListener(this)
@@ -135,10 +304,12 @@ class BillingManager @Inject constructor(
     override fun onBillingSetupFinished(billingResult: BillingResult) {
         isStartingConnection = false
         _isConnecting.value = false
+        if (accountDeleted) return
         if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
             SafeLog.d(TAG, "BillingClient conectado")
             refreshNow(force = true)
         } else {
+            _isPriceLoading.value = false
             SafeLog.e(TAG, "Error conectando billing: ${billingResult.responseCode}")
             _purchaseError.value = "No se pudo conectar con Google Play (código ${billingResult.responseCode})."
             refreshBillingNotice(hasFailure = playEntitled)
@@ -149,10 +320,11 @@ class BillingManager @Inject constructor(
         SafeLog.w(TAG, "BillingClient desconectado")
         isStartingConnection = false
         _isConnecting.value = false
-        refreshBillingNotice(hasFailure = playEntitled)
+        if (!accountDeleted) refreshBillingNotice(hasFailure = playEntitled)
     }
 
     fun refreshNow(force: Boolean = false) {
+        if (accountDeleted) return
         val now = System.currentTimeMillis()
         if (!force && now - lastAutomaticRefreshAt < AUTO_REFRESH_DEBOUNCE_MS) return
         if (!force) lastAutomaticRefreshAt = now
@@ -164,36 +336,136 @@ class BillingManager @Inject constructor(
         queryProductDetails()
         queryPurchases()
         retryPendingAcknowledgeIfDue(force = force)
+        retryPendingAiAcknowledgeIfDue(force = force)
     }
 
     fun onAppResumed() {
+        if (accountDeleted) return
         expireCachedAccess()
         refreshNow(force = false)
     }
 
     fun queryProductDetails() {
-        val client = billingClient ?: return
-        val params = QueryProductDetailsParams.newBuilder()
-            .setProductList(
-                listOf(
-                    QueryProductDetailsParams.Product.newBuilder()
-                        .setProductId(PREMIUM_SKU)
-                        .setProductType(BillingClient.ProductType.INAPP)
-                        .build()
+        if (accountDeleted) return
+        val client = billingClient ?: run {
+            _isPriceLoading.value = false
+            return
+        }
+        // Play Billing rechaza mezclar INAPP y SUBS en una sola petición.
+        val groups = BillingCatalog.productQueryGroups().filterValues { it.isNotEmpty() }
+        if (groups.isEmpty()) {
+            _isPriceLoading.value = false
+            return
+        }
+        _isPriceLoading.value = true
+        val remaining = java.util.concurrent.atomic.AtomicInteger(groups.size)
+        groups.forEach { (kind, productIds) ->
+            val productType = when (kind) {
+                BillingProductKind.INAPP -> BillingClient.ProductType.INAPP
+                BillingProductKind.SUBS -> BillingClient.ProductType.SUBS
+            }
+            val params = QueryProductDetailsParams.newBuilder()
+                .setProductList(
+                    productIds.map { productId ->
+                        QueryProductDetailsParams.Product.newBuilder()
+                            .setProductId(productId)
+                            .setProductType(productType)
+                            .build()
+                    }
                 )
-            )
-            .build()
-        client.queryProductDetailsAsync(params) { result, queryResult ->
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                _productDetails.value = queryResult.productDetailsList.firstOrNull { it.productId == PREMIUM_SKU }
-                if (_productDetails.value == null) {
-                    SafeLog.w(TAG, "Producto $PREMIUM_SKU no encontrado en Play Console")
+                .build()
+            client.queryProductDetailsAsync(params) { result, queryResult ->
+                try {
+                    if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                        SafeLog.e(TAG, "Error consultando $productType: ${result.responseCode}")
+                        return@queryProductDetailsAsync
+                    }
+                    val details = queryResult.productDetailsList
+                    when (kind) {
+                        BillingProductKind.INAPP -> {
+                            _productDetails.value = details.firstOrNull { it.productId == PREMIUM_SKU }
+                            if (_productDetails.value == null) {
+                                SafeLog.w(TAG, "Producto $PREMIUM_SKU no encontrado en Play Console")
+                            }
+                        }
+                        BillingProductKind.SUBS -> {
+                            _aiProductDetails.value = details.firstOrNull { it.productId == AI_SUBSCRIPTION_SKU }
+                            _aiPlanOffers.value = _aiProductDetails.value?.let(::planOffersFrom).orEmpty()
+                            if (_aiPlanOffers.value.isEmpty()) {
+                                SafeLog.w(TAG, "Suscripción $AI_SUBSCRIPTION_SKU sin planes base en Play Console")
+                            }
+                        }
+                    }
+                } finally {
+                    if (remaining.decrementAndGet() == 0) _isPriceLoading.value = false
                 }
-            } else {
-                SafeLog.e(TAG, "Error consultando producto: ${result.responseCode}")
             }
         }
     }
+
+    /** Convierte las ofertas de Play en planes base con su `offerToken` para el checkout. */
+    private fun planOffersFrom(details: ProductDetails): List<AiPlanOffer> =
+        details.subscriptionOfferDetails.orEmpty()
+            .filter { BillingCatalog.isValidBasePlan(it.basePlanId) }
+            .groupBy { it.basePlanId }
+            .mapNotNull { (basePlanId, offers) ->
+                // Preferimos la oferta de lanzamiento si Play la devuelve; nunca inventamos precio.
+                val offer = offers.firstOrNull { offer ->
+                    offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
+                        offer.offerId?.equals("lanzamiento", ignoreCase = true) == true
+                } ?: offers.firstOrNull() ?: return@mapNotNull null
+                val phases = offer.pricingPhases.pricingPhaseList.map { phase ->
+                    AiPricePhase(
+                        formattedPrice = phase.formattedPrice,
+                        billingPeriod = phase.billingPeriod,
+                        billingCycleCount = phase.billingCycleCount
+                    )
+                }
+                AiPlanOffer(
+                    basePlanId = basePlanId,
+                    offerToken = offer.offerToken,
+                    priceSummary = buildPriceSummary(phases),
+                    formattedPrice = phases.firstOrNull()?.formattedPrice,
+                    offerId = offer.offerId,
+                    isLaunchOffer = offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
+                        offer.offerId?.equals("lanzamiento", ignoreCase = true) == true,
+                    pricingPhases = phases
+                )
+            }
+
+    fun launchSubscriptionFlow(activity: Activity, basePlanId: String) {
+        val client = billingClient
+        if (client == null || !client.isReady) {
+            _purchaseError.value = "Play Billing no está listo. Inténtalo de nuevo."
+            startConnection()
+            return
+        }
+        val offer = _aiPlanOffers.value.firstOrNull { it.basePlanId == basePlanId }
+        if (offer == null) {
+            _purchaseError.value = "No se pudo cargar el plan de IA. Verifica tu conexión."
+            queryProductDetails()
+            return
+        }
+        val details = queryAiProductDetails() ?: run {
+            _purchaseError.value = "No se pudo cargar la suscripción de IA."
+            queryProductDetails()
+            return
+        }
+        prefs.putAll(mapOf(KEY_AI_BASE_PLAN to basePlanId))
+        val params = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(details)
+            .setOfferToken(offer.offerToken)
+            .build()
+        val flowParams = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(params))
+            .build()
+        val result = client.launchBillingFlow(activity, flowParams)
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+            _purchaseError.value = "No se pudo iniciar la suscripción (código ${result.responseCode})."
+        }
+    }
+
+    private fun queryAiProductDetails(): ProductDetails? = _aiProductDetails.value
 
     fun launchBillingFlow(activity: Activity) {
         val client = billingClient
@@ -225,12 +497,26 @@ class BillingManager @Inject constructor(
     }
 
     override fun onPurchasesUpdated(billingResult: BillingResult, purchases: MutableList<Purchase>?) {
+        if (accountDeleted) {
+            // Solo una compra confirmada por Play puede levantar el sello; abrir el
+            // flujo de compra no es prueba de nada.
+            val confirmed = billingResult.responseCode == BillingClient.BillingResponseCode.OK &&
+                purchases?.any { it.purchaseState == Purchase.PurchaseState.PURCHASED } == true
+            if (!confirmed || !rearmAfterAccountDeletion()) return
+            startConnection()
+        }
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
                 if (purchases.isNullOrEmpty()) {
                     queryPurchases()
                 } else {
-                    purchases.forEach(::handlePurchase)
+                    purchases.forEach { purchase ->
+                        if (purchase.products.contains(AI_SUBSCRIPTION_SKU)) {
+                            handleAiSubscription(purchase)
+                        } else {
+                            handlePurchase(purchase)
+                        }
+                    }
                 }
             }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> queryPurchases()
@@ -240,15 +526,19 @@ class BillingManager @Inject constructor(
     }
 
     fun queryPurchases() {
+        if (accountDeleted) return
         val client = billingClient ?: return
         if (!client.isReady) return
+        val generation = verificationGeneration
         val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
         client.queryPurchasesAsync(params) { result, purchasesList ->
+            if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 SafeLog.w(TAG, "No se pudieron consultar compras: ${result.responseCode}")
                 _purchaseError.value = null
                 updateLastSyncAt()
                 refreshBillingNotice(hasFailure = true)
+                querySubscriptionPurchases()
                 return@queryPurchasesAsync
             }
             _purchaseError.value = null
@@ -261,10 +551,153 @@ class BillingManager @Inject constructor(
                 pending != null -> setPendingPurchase(true)
                 else -> revokePremium()
             }
+            querySubscriptionPurchases()
         }
     }
 
+    /**
+     * Consulta Play y espera la respuesta para que «Vincular» no compita con el refresco
+     * automático: con Play cargando, `retryLink` leía una compra todavía nula.
+     */
+    suspend fun refreshAndAwaitPurchase(timeoutMillis: Long = 10_000L): SubscriptionPurchase? =
+        refreshAndAwaitSubscriptionQuery(timeoutMillis).purchase
+
+    /**
+     * Igual que [refreshAndAwaitPurchase], pero distingue «Play no tiene suscripción» de
+     * «no se pudo consultar Play». El arranque no debe borrar una sesión válida por un
+     * corte transitorio de red o de servicio.
+     */
+    suspend fun refreshAndAwaitSubscriptionQuery(timeoutMillis: Long = 10_000L): AiSubscriptionQuery {
+        if (accountDeleted) {
+            return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
+        }
+        val generation = verificationGeneration
+        val client = awaitBillingClient()
+            ?: return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+        val response = withTimeoutOrNull(timeoutMillis) {
+            suspendCancellableCoroutine<Pair<BillingResult, List<Purchase>>> { continuation ->
+                client.queryPurchasesAsync(params) { result, purchases ->
+                    if (continuation.isActive) continuation.resume(result to purchases)
+                }
+                continuation.invokeOnCancellation { }
+            }
+        }
+        if (!isCallbackAllowed(generation)) {
+            return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
+        }
+        if (response == null || response.first.responseCode != BillingClient.BillingResponseCode.OK) {
+            return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
+        }
+        markAiSync()
+        val pending = response.second.any {
+            it.products.contains(AI_SUBSCRIPTION_SKU) &&
+                it.purchaseState == Purchase.PurchaseState.PENDING
+        }
+        handleSubscriptionPurchases(response.second)
+        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = true, pending = pending)
+    }
+
+    /** Consulta las suscripciones activas; el vínculo con la cuenta lo hace `/v2`. */
+    private fun querySubscriptionPurchases() {
+        if (accountDeleted) return
+        val client = billingClient ?: return
+        if (!client.isReady) return
+        val generation = verificationGeneration
+        val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
+        client.queryPurchasesAsync(params) { result, purchasesList ->
+            if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
+                return@queryPurchasesAsync
+            }
+            markAiSync()
+            handleSubscriptionPurchases(purchasesList)
+        }
+    }
+
+    internal fun handleSubscriptionPurchases(purchasesList: List<Purchase>) {
+        if (accountDeleted) return
+        val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
+        val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+        val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
+        when {
+            purchased != null -> handleAiSubscription(purchased)
+            pending != null -> {
+                // Compra PENDING: se muestra como pendiente y no como activa/vinculada.
+                setPendingPurchase(true)
+                setAiSubscriptionPurchase(null)
+                setAiSubscriptionActive(false)
+            }
+            else -> {
+                setAiSubscriptionPurchase(null)
+                setAiSubscriptionActive(false)
+                clearAiAckRetryState()
+            }
+        }
+    }
+
+    private fun handleAiSubscription(purchase: Purchase) {
+        if (accountDeleted) return
+        when (purchase.purchaseState) {
+            Purchase.PurchaseState.PENDING -> setPendingPurchase(true)
+            Purchase.PurchaseState.PURCHASED -> {
+                setPendingPurchase(false)
+                val basePlanId = prefs.getString(KEY_AI_BASE_PLAN, null)
+                    ?.takeIf(BillingCatalog::isValidBasePlan)
+                setAiSubscriptionActive(true)
+                setAiSubscriptionPurchase(
+                    SubscriptionPurchase(
+                        purchaseToken = purchase.purchaseToken,
+                        productId = AI_SUBSCRIPTION_SKU,
+                        basePlanId = basePlanId
+                    )
+                )
+                if (!purchase.isAcknowledged) {
+                    // El Worker también hace ack; esto evita el reembolso a los 3 días si falla.
+                    scheduleAiAckRetry(
+                        purchase.purchaseToken,
+                        attempt = 0,
+                        nextAt = System.currentTimeMillis()
+                    )
+                    retryPendingAiAcknowledgeIfDue(force = true)
+                }
+            }
+        }
+    }
+
+    private fun setAiSubscriptionActive(active: Boolean) {
+        if (accountDeleted) return
+        if (active) markAiSync()
+        prefs.putAll(mapOf(KEY_AI_ACTIVE to active))
+        _isAiSubscriptionActive.value = active
+        refreshPremiumState()
+    }
+
+    /** Solo una consulta de suscripciones con respuesta OK puede renovar la ventana de 7 días. */
+    private fun markAiSync(nowMs: Long = System.currentTimeMillis()) {
+        if (accountDeleted) return
+        prefs.putAll(mapOf(KEY_AI_LAST_SYNC_AT to nowMs))
+    }
+
+    /**
+     * Los callbacks de Play pueden llegar mientras el borrado corre en otro hilo.
+     * Un valor no nulo nunca repuebla estado tras el sello; los resets a null sí pasan.
+     */
+    private fun setAiSubscriptionPurchase(value: SubscriptionPurchase?) {
+        if (accountDeleted && value != null) return
+        _aiSubscriptionPurchase.value = value
+    }
+
+    private fun setPremiumPurchaseToken(value: String?) {
+        if (accountDeleted && value != null) return
+        _premiumPurchaseToken.value = value
+    }
+
     private fun handlePurchase(purchase: Purchase) {
+        if (accountDeleted) return
         when (purchase.purchaseState) {
             Purchase.PurchaseState.PENDING -> {
                 invalidateVerification()
@@ -273,6 +706,7 @@ class BillingManager @Inject constructor(
             }
             Purchase.PurchaseState.PURCHASED -> {
                 setPendingPurchase(false)
+                setPremiumPurchaseToken(purchase.purchaseToken)
                 val generation = ++verificationGeneration
                 verificationToken = purchase.purchaseToken
                 if (entitlementClient.isEnabled) {
@@ -282,8 +716,12 @@ class BillingManager @Inject constructor(
                         if (!isCurrentVerification(generation, purchase.purchaseToken)) return@launch
                         when (result) {
                             is EntitlementVerification.Valid -> {
-                                prefs.edit().putString(KEY_SIGNED_GRANT, result.token)
-                                    .putString(KEY_GRANT_SUBJECT, result.purchaseHash).apply()
+                                prefs.putAll(
+                                    mapOf(
+                                        KEY_SIGNED_GRANT to result.token,
+                                        KEY_GRANT_SUBJECT to result.purchaseHash
+                                    )
+                                )
                                 setPlayEntitled(true, verified = true)
                             }
                             EntitlementVerification.Revoked -> revokePremium()
@@ -312,14 +750,17 @@ class BillingManager @Inject constructor(
     }
 
     private fun retryPendingAcknowledgeIfDue(force: Boolean) {
+        if (accountDeleted) return
         val client = billingClient ?: return
         if (!client.isReady) return
         val token = prefs.getString(KEY_ACK_TOKEN, null) ?: return
         val attempt = prefs.getInt(KEY_ACK_ATTEMPT, 0)
         val nextAt = prefs.getLong(KEY_ACK_NEXT_AT, 0L)
         if (!force && System.currentTimeMillis() < nextAt) return
+        val generation = verificationGeneration
         val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
         client.acknowledgePurchase(params) { result ->
+            if (!isCallbackAllowed(generation)) return@acknowledgePurchase
             when (result.responseCode) {
                 BillingClient.BillingResponseCode.OK -> {
                     clearAckRetryState()
@@ -346,8 +787,93 @@ class BillingManager @Inject constructor(
         }
     }
 
+    private fun retryPendingAiAcknowledgeIfDue(force: Boolean) {
+        if (accountDeleted) return
+        val client = billingClient ?: return
+        if (!client.isReady) return
+        val token = prefs.getString(KEY_AI_ACK_TOKEN, null) ?: return
+        val attempt = prefs.getInt(KEY_AI_ACK_ATTEMPT, 0)
+        val nextAt = prefs.getLong(KEY_AI_ACK_NEXT_AT, 0L)
+        if (!force && System.currentTimeMillis() < nextAt) return
+        val generation = verificationGeneration
+        val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
+        client.acknowledgePurchase(params) { result ->
+            if (!isCallbackAllowed(generation)) return@acknowledgePurchase
+            when (result.responseCode) {
+                BillingClient.BillingResponseCode.OK -> {
+                    clearAiAckRetryState()
+                }
+                BillingClient.BillingResponseCode.ITEM_NOT_OWNED -> {
+                    clearAiAckRetryState()
+                    querySubscriptionPurchases()
+                }
+                else -> {
+                    val nextAttempt = attempt + 1
+                    scheduleAiAckRetry(
+                        token,
+                        nextAttempt,
+                        System.currentTimeMillis() + nextAckDelayMillis(attempt)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scheduleAiAckRetry(token: String, attempt: Int, nextAt: Long) {
+        if (accountDeleted) return
+        prefs.putAll(
+            mapOf(
+                KEY_AI_ACK_TOKEN to token,
+                KEY_AI_ACK_ATTEMPT to attempt,
+                KEY_AI_ACK_NEXT_AT to nextAt
+            )
+        )
+        acknowledgeScheduler.schedule(nextAt - System.currentTimeMillis())
+    }
+
+    private fun clearAiAckRetryState() {
+        if (accountDeleted) return
+        prefs.removeAll(setOf(KEY_AI_ACK_TOKEN, KEY_AI_ACK_ATTEMPT, KEY_AI_ACK_NEXT_AT))
+    }
+
+    private suspend fun processPendingAiAcknowledge() {
+        if (accountDeleted) return
+        val token = prefs.getString(KEY_AI_ACK_TOKEN, null) ?: return
+        val generation = verificationGeneration
+        val client = awaitBillingClient()
+        if (!isCallbackAllowed(generation)) return
+        if (client == null) {
+            val attempt = prefs.getInt(KEY_AI_ACK_ATTEMPT, 0)
+            scheduleAiAckRetry(token, attempt + 1, System.currentTimeMillis() + nextAckDelayMillis(attempt))
+            return
+        }
+        val result = withTimeoutOrNull(20_000L) {
+            suspendCancellableCoroutine<BillingResult> { continuation ->
+                client.acknowledgePurchase(
+                    AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build()
+                ) { billingResult ->
+                    if (continuation.isActive) continuation.resume(billingResult)
+                }
+                continuation.invokeOnCancellation { }
+            }
+        }
+        if (!isCallbackAllowed(generation)) return
+        if (result == null || result.responseCode != BillingClient.BillingResponseCode.OK) {
+            if (result?.responseCode == BillingClient.BillingResponseCode.ITEM_NOT_OWNED) {
+                clearAiAckRetryState()
+                return
+            }
+            val attempt = prefs.getInt(KEY_AI_ACK_ATTEMPT, 0)
+            scheduleAiAckRetry(token, attempt + 1, System.currentTimeMillis() + nextAckDelayMillis(attempt))
+        } else {
+            clearAiAckRetryState()
+        }
+    }
+
     private fun revokePremium() {
-        prefs.edit().remove(KEY_SIGNED_GRANT).remove(KEY_GRANT_SUBJECT).remove(KEY_LAST_VERIFIED_AT).apply()
+        if (accountDeleted) return
+        setPremiumPurchaseToken(null)
+        prefs.removeAll(setOf(KEY_SIGNED_GRANT, KEY_GRANT_SUBJECT, KEY_LAST_VERIFIED_AT))
         invalidateVerification()
         clearAckRetryState()
         setPendingPurchase(false)
@@ -363,6 +889,9 @@ class BillingManager @Inject constructor(
     private fun isCurrentVerification(generation: Long, purchaseToken: String): Boolean =
         verificationGeneration == generation && verificationToken == purchaseToken
 
+    private fun isCallbackAllowed(generation: Long): Boolean =
+        !accountDeleted && verificationGeneration == generation
+
     private fun cachedAccessValid(): Boolean {
         val verifiedAt = prefs.getLong(KEY_LAST_VERIFIED_AT, 0L)
         val token = prefs.getString(KEY_SIGNED_GRANT, null)
@@ -375,43 +904,61 @@ class BillingManager @Inject constructor(
 
     private fun expireCachedAccess() {
         if (playEntitled && !cachedAccessValid()) setPlayEntitled(false, verified = false)
+        val nowMs = System.currentTimeMillis()
+        if (prefs.getBoolean(KEY_AI_ACTIVE, false) &&
+            !aiCacheFresh(prefs.getLong(KEY_AI_LAST_SYNC_AT, 0L), nowMs)
+        ) {
+            // Sin confirmación reciente de Play, el flag local deja de conceder Pro.
+            setAiSubscriptionActive(false)
+        }
     }
 
     private fun setPlayEntitled(value: Boolean, verified: Boolean) {
+        if (accountDeleted) return
         playEntitled = value
-        val editor = prefs.edit()
-            .putBoolean(KEY_PLAY_PREMIUM, value)
-            .putBoolean(KEY_IS_PREMIUM, value)
+        val values = mutableMapOf<String, Any>(
+            KEY_PLAY_PREMIUM to value,
+            KEY_IS_PREMIUM to value
+        )
         if (verified && value) {
-            editor.putLong(KEY_LAST_VERIFIED_AT, System.currentTimeMillis())
+            values[KEY_LAST_VERIFIED_AT] = System.currentTimeMillis()
         }
-        editor.apply()
+        prefs.putAll(values)
         refreshPremiumState()
     }
 
     private fun setPendingPurchase(value: Boolean) {
-        prefs.edit().putBoolean(KEY_HAS_PENDING_PURCHASE, value).apply()
+        if (accountDeleted) return
+        prefs.putAll(mapOf(KEY_HAS_PENDING_PURCHASE to value))
         _hasPendingPurchase.value = value
         refreshBillingNotice(hasFailure = false)
     }
 
     private fun scheduleAckRetry(token: String, attempt: Int, nextAt: Long) {
-        prefs.edit()
-            .putString(KEY_ACK_TOKEN, token)
-            .putInt(KEY_ACK_ATTEMPT, attempt)
-            .putLong(KEY_ACK_NEXT_AT, nextAt)
-            .apply()
+        if (accountDeleted) return
+        prefs.putAll(
+            mapOf(
+                KEY_ACK_TOKEN to token,
+                KEY_ACK_ATTEMPT to attempt,
+                KEY_ACK_NEXT_AT to nextAt
+            )
+        )
         _billingNotice.value = "La compra está activa, pero Google Play aún no la ha confirmado. FinAI lo reintentará automáticamente."
         acknowledgeScheduler.schedule(nextAt - System.currentTimeMillis())
     }
 
     internal suspend fun processPendingAcknowledge() {
+        if (accountDeleted) return
+        processPendingAiAcknowledge()
         val token = prefs.getString(KEY_ACK_TOKEN, null) ?: return
+        val generation = verificationGeneration
         val client = awaitBillingClient() ?: run {
+            if (!isCallbackAllowed(generation)) return
             val attempt = prefs.getInt(KEY_ACK_ATTEMPT, 0)
             scheduleAckRetry(token, attempt + 1, System.currentTimeMillis() + nextAckDelayMillis(attempt))
             return
         }
+        if (!isCallbackAllowed(generation)) return
         val result = withTimeoutOrNull(20_000L) {
             suspendCancellableCoroutine<BillingResult> { continuation ->
                 client.acknowledgePurchase(
@@ -422,10 +969,12 @@ class BillingManager @Inject constructor(
                 continuation.invokeOnCancellation { }
             }
         } ?: run {
+            if (!isCallbackAllowed(generation)) return
             val attempt = prefs.getInt(KEY_ACK_ATTEMPT, 0)
             scheduleAckRetry(token, attempt + 1, System.currentTimeMillis() + nextAckDelayMillis(attempt))
             return
         }
+        if (!isCallbackAllowed(generation)) return
         when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
                 clearAckRetryState()
@@ -443,9 +992,11 @@ class BillingManager @Inject constructor(
     }
 
     private suspend fun awaitBillingClient(): BillingClient? {
+        if (accountDeleted) return null
         if (billingClient?.isReady == true) return billingClient
         startConnection()
         repeat(30) {
+            if (accountDeleted) return null
             if (billingClient?.isReady == true) return billingClient
             delay(500L)
         }
@@ -453,14 +1004,12 @@ class BillingManager @Inject constructor(
     }
 
     private fun clearAckRetryState() {
-        prefs.edit()
-            .remove(KEY_ACK_TOKEN)
-            .remove(KEY_ACK_ATTEMPT)
-            .remove(KEY_ACK_NEXT_AT)
-            .apply()
+        if (accountDeleted) return
+        prefs.removeAll(setOf(KEY_ACK_TOKEN, KEY_ACK_ATTEMPT, KEY_ACK_NEXT_AT))
     }
 
     private fun refreshBillingNotice(hasFailure: Boolean) {
+        if (accountDeleted) return
         _billingNotice.value = when {
             _hasPendingPurchase.value -> "Compra pendiente en Google Play. FinAI activará Premium cuando Google la confirme."
             prefs.contains(KEY_ACK_TOKEN) -> "La compra está activa, pero Google Play aún no la ha confirmado. FinAI lo reintentará automáticamente."
@@ -469,24 +1018,171 @@ class BillingManager @Inject constructor(
     }
 
     private fun updateLastSyncAt() {
-        prefs.edit().putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis()).apply()
+        if (accountDeleted) return
+        prefs.putAll(mapOf(KEY_LAST_SYNC_AT to System.currentTimeMillis()))
     }
 
     private fun lastVerifiedAt(): Long? = prefs.getLong(KEY_LAST_VERIFIED_AT, 0L).takeIf { it > 0L }
 
     private fun setDebugOverride(value: Boolean) {
+        if (accountDeleted) return
         debugOverride = value
-        prefs.edit().putBoolean(KEY_DEBUG_PREMIUM, value).apply()
+        prefs.putAll(mapOf(KEY_DEBUG_PREMIUM to value))
         refreshPremiumState()
     }
 
     private fun refreshPremiumState() {
-        _isPremium.value = resolvePremium(isDebugBuild, playEntitled, debugOverride)
+        if (accountDeleted) {
+            _hasLifetimePro.value = false
+            _isPremium.value = false
+            return
+        }
+        _hasLifetimePro.value = resolveLifetimePro(isDebugBuild, playEntitled, debugOverride)
+        _isPremium.value = resolvePremium(
+            isDebugBuild = isDebugBuild,
+            playEntitled = playEntitled,
+            debugOverride = debugOverride,
+            aiSubscriptionActive = _isAiSubscriptionActive.value,
+            sessionEntitled = sessionGrantsProNow()
+        )
     }
 
+    private fun sessionGrantsProNow(): Boolean = accountSessionStore?.let { store ->
+        sessionGrantsPro(store.state.value, accountDeleted)
+    } ?: false
+
     fun debugSetPremium(value: Boolean) {
-        if (!isDebugBuild) return
+        if (!isDebugBuild || accountDeleted) return
         setDebugOverride(value)
+    }
+
+    private fun legacyPreferences(): BillingPreferences = SharedPreferencesBillingPreferences(
+        context.getSharedPreferences(LEGACY_BILLING_PREFS, Context.MODE_PRIVATE)
+    )
+
+    /**
+     * Sellado local tras borrar la cuenta. [KEY_ACCOUNT_DELETED] es un booleano sin
+     * datos personales que sobrevive al proceso: un reinicio no vuelve a consultar
+     * Play ni repuebla tokens. Se limpia en [onAccountSignedIn] o con una compra
+     * confirmada, nunca al abrir el flujo de pago.
+     */
+    fun clearForAccountDeletion(): Boolean {
+        accountDeleted = true
+        invalidateVerification()
+        entitlementScope.cancel()
+        val legacy = legacyPreferences()
+        val marker = mapOf(KEY_ACCOUNT_DELETED to true)
+        var cleared = false
+        var legacyMarked = false
+        var prefsMarked = false
+        try {
+            cleared = clearBillingState(prefs, legacy)
+        } catch (_: Exception) {
+            cleared = false
+        } finally {
+            // El sello se escribe aunque el borrado falle: sin él, un reinicio podría
+            // volver a consultar Play y repoblar ack_token/signed_grant.
+            legacyMarked = runCatching { legacy.putAll(marker) }.getOrDefault(false)
+            prefsMarked = runCatching { prefs.putAll(marker) }.getOrDefault(false)
+        }
+        val inMemory = prefs is InMemoryBillingPreferences
+        val secureFileDeleted = if (inMemory) deleteEncryptedBillingPreferences(context) else true
+        // Detiene consultas posteriores que podrían repoblar ack_token/signed_grant.
+        val connectionEnded = runCatching {
+            billingClient?.endConnection()
+            true
+        }.getOrDefault(false)
+        billingClient = null
+        isStartingConnection = false
+        _isConnecting.value = false
+        _purchaseError.value = null
+        playEntitled = false
+        debugOverride = false
+        _hasLifetimePro.value = false
+        _isPremium.value = false
+        _isAiSubscriptionActive.value = false
+        setAiSubscriptionPurchase(null)
+        setPremiumPurchaseToken(null)
+        _hasPendingPurchase.value = false
+        _billingNotice.value = null
+        return cleared && secureFileDeleted && connectionEnded && legacyMarked && prefsMarked
+    }
+
+    /** Rearma Billing solo tras un inicio de sesión explícito o una compra confirmada. */
+    fun onAccountSignedIn() {
+        if (!rearmAfterAccountDeletion()) return
+        startConnection()
+        refreshNow(force = true)
+    }
+
+    private fun rearmAfterAccountDeletion(): Boolean {
+        if (!accountDeleted) return false
+        val encryptedMarkerCleared = runCatching {
+            prefs.removeAll(setOf(KEY_ACCOUNT_DELETED))
+        }.getOrDefault(false)
+        val legacyMarkerCleared = runCatching {
+            legacyPreferences().removeAll(setOf(KEY_ACCOUNT_DELETED))
+        }.getOrDefault(false)
+        // Si el Keystore cayó y el estado vive en memoria, el archivo cifrado puede
+        // conservar el sello anterior; se borra antes de reabrir.
+        val secureFileDeleted = if (prefs is InMemoryBillingPreferences) {
+            deleteEncryptedBillingPreferences(context)
+        } else {
+            true
+        }
+        if (!encryptedMarkerCleared || !legacyMarkerCleared || !secureFileDeleted) {
+            accountDeleted = true
+            // Si falló el borrado de algún marcador, se reescribe para que el próximo
+            // arranque siga sellado aunque uno de los dos almacenes se haya limpiado.
+            runCatching { prefs.putAll(mapOf(KEY_ACCOUNT_DELETED to true)) }
+            runCatching { legacyPreferences().putAll(mapOf(KEY_ACCOUNT_DELETED to true)) }
+            SafeLog.w(TAG, "No se pudo quitar la marca de cuenta eliminada; Billing sigue sellado")
+            return false
+        }
+        accountDeleted = false
+        invalidateVerification()
+        entitlementScope.cancel()
+        entitlementScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        startEntitlementWatch()
+        // El colector anterior murió con el scope: sin reengancharlo, una sesión vinculada
+        // tras volver a iniciar sesión no recalcularía Premium hasta reiniciar la app.
+        observeAccountSession()
+        return true
+    }
+
+    /**
+     * Mantiene Premium sincronizado con la sesión IA mientras el scope de entitlement esté vivo.
+     * Se invoca al construir el manager y al rearmarlo tras un borrado de cuenta.
+     */
+    private fun observeAccountSession() {
+        accountSessionStore?.let { store ->
+            entitlementScope.launch {
+                store.state.collect { refreshPremiumState() }
+            }
+        }
+    }
+
+    /**
+     * Espera una consulta fresca de suscripciones cuando el estado local no concede Pro.
+     * El backup diario la usa para no saltarse una copia por un flag de 7 días caducado.
+     *
+     * Si hay una sesión vinculada con forma activa y Play no tiene compra local, no se puede
+     * afirmar «inactivo»: la suscripción puede seguir vigente en el servidor. El worker refresca
+     * `/v2` antes de llamar aquí; si aun así no hay confirmación, se devuelve UNVERIFIED para
+     * reintentar y dejar un error visible, nunca un falso negativo silencioso.
+     */
+    override suspend fun verifyFreshPremium(timeoutMs: Long): PremiumVerification {
+        if (isPremium.value || sessionGrantsProNow()) return PremiumVerification.ACTIVE
+        val linkedSessionActive = accountSessionStore?.state?.value?.let { session ->
+            session.sessionToken != null && !session.needsRelink &&
+                (session.hasActiveSubscription || (session.subscription == null && session.managedAiEnabled))
+        } == true
+        val query = refreshAndAwaitSubscriptionQuery(timeoutMs)
+        // El worker pudo refrescar /v2 justo antes: el store ya concede Pro aunque el colector
+        // reactivo aún no haya publicado el nuevo valor.
+        if (isPremium.value || sessionGrantsProNow()) return PremiumVerification.ACTIVE
+        if (linkedSessionActive) return PremiumVerification.UNVERIFIED
+        return resolvePremiumVerification(isPremium.value, query.completed)
     }
 
     fun clearError() {

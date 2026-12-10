@@ -46,13 +46,13 @@ YOUR FINANCIAL ACTIVITY IN ONE PLACE
 • Correct individual transactions in chat and undo eligible corrections.
 
 GOOGLE DRIVE AND GOOGLE SHEETS
-With Premium, sync from FinAI to one Google Sheets workbook: expenses, income, products, taxes and summary, with month and year filters and space for your own analysis. Personal sheets and columns are preserved. Automatically store expense and income original images and PDFs in Drive. Encrypted automatic backups contain data and references; photos sync separately.
+With Premium, sync one Google Sheets workbook: Received Invoices, Income, Products, Taxes, Summary and Personal analysis. Spanish self-employed setups (common territory, direct estimation and general VAT, confirmed in Settings) add Trimestres and Notas: Form 303 (boxes 01–09/150–152/27/45/46/69/71) and full Form 130 (01–19). Informational summary: it is not a tax return, does not replace an adviser, and FinAI does not file models. Excludes the Canary Islands/IGIC, Ceuta/Melilla/IPSI, foral regimes, equivalence surcharge, modules, simplified VAT, REAGP, cash-basis VAT, intra-community/export/ISP/OSS operations, pro-rata, capital goods, and foreign currency (excluded with a warning). Personal sheets and columns are preserved; Drive stores originals and encrypted backups.
 
 OPTIONAL WALLET CAPTURE
-With explicit Android notification access, record supported future Google Wallet payment notices on this device. Notices require a clear amount, currency and merchant. Original notification text is not saved or sent to AI. Receipt matching requires confirmation; taxes are not inferred from a payment. You can turn this off at any time.
+With notification access, record supported future Wallet payment notices. Notices need amount, currency, merchant; original text is not saved or sent to AI. Taxes are not inferred from a payment. Disable anytime.
 
 ENCRYPTED, RECOVERABLE BACKUPS
-Export a password-protected .finai file. Choose a data-only backup or a complete copy with original documents. Backups preserve records, products, history, tax settings, and the identifiers needed to retrieve linked images.
+Export a password-protected .finai file, data-only or with original documents; backups preserve records, products, history, tax settings and image links.
 
 PRIVACY AND CONTROL
 Your records and history are stored on your device. AI features send the text, document and context needed for your request to Gemini, using the API key you configure. Drive and Sheets are used only when you connect your Google account and authorize those features.

@@ -114,6 +114,10 @@ internal data class InvoiceDto(
     val cuotaIva: Double? = null,
     val ivaPercent: Double?,
     val irpfPercent: Double,
+    val activityScope: com.gastos.domain.model.FiscalActivity = com.gastos.domain.model.FiscalActivity.UNKNOWN,
+    val vatTreatment: com.gastos.domain.model.TaxTreatment = com.gastos.domain.model.TaxTreatment.UNKNOWN,
+    val withholdingState: com.gastos.domain.model.WithholdingState = com.gastos.domain.model.WithholdingState.UNKNOWN,
+    val vatDeductible: com.gastos.domain.model.VatDeductible = com.gastos.domain.model.VatDeductible.UNKNOWN,
     val paisCodigo: String,
     val nifEmisor: String?,
     val nifReceptor: String?,
@@ -146,6 +150,10 @@ internal data class InvoiceDto(
         total = total,
         ivaPercent = ivaPercent,
         irpfPercent = irpfPercent,
+        activityScope = activityScope,
+        vatTreatment = vatTreatment,
+        withholdingState = withholdingState,
+        vatDeductible = vatDeductible,
         paisCodigo = paisCodigo,
         nifEmisor = nifEmisor,
         nifReceptor = nifReceptor,
@@ -218,6 +226,9 @@ internal data class IncomeDto(
     val subcategoria: String? = null,
     val ivaPercent: Double?,
     val irpfPercent: Double,
+    val activityScope: com.gastos.domain.model.FiscalActivity = com.gastos.domain.model.FiscalActivity.UNKNOWN,
+    val vatTreatment: com.gastos.domain.model.TaxTreatment = com.gastos.domain.model.TaxTreatment.UNKNOWN,
+    val withholdingState: com.gastos.domain.model.WithholdingState = com.gastos.domain.model.WithholdingState.UNKNOWN,
     val imageFileName: String?,
     val notas: String?,
     val createdAt: Long,
@@ -248,6 +259,9 @@ internal data class IncomeDto(
         subcategoria = subcategoria,
         ivaPercent = ivaPercent,
         irpfPercent = irpfPercent,
+        activityScope = activityScope,
+        vatTreatment = vatTreatment,
+        withholdingState = withholdingState,
         imagenUri = imageFileName?.let(images::get),
         notas = notas,
         createdAt = createdAt,
@@ -325,18 +339,23 @@ internal data class RestorableSettingsDto(
     val darkMode: String,
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),
-    val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap()
+    val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
+    /** Ausente en backups antiguos: false para no activar la reforma por sorpresa. */
+    val defaultCountryChosen: Boolean? = false,
+    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup()
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
         defaultCurrency = defaultCurrency,
         defaultCountry = defaultCountry,
+        defaultCountryChosen = defaultCountryChosen,
         darkMode = darkMode,
         dashboardWidgetOrder = dashboardWidgetOrder,
         dashboardHiddenWidgets = dashboardHiddenWidgets,
         floatingButtonPositions = floatingButtonPositions.mapNotNull { (id, position) ->
             position.toDomain()?.let { id to it }
-        }.toMap()
+        }.toMap(),
+        fiscalSetup = fiscalSetup
     )
 }
 
@@ -370,6 +389,10 @@ internal fun BackupDataset.toDto(
             total = invoice.total,
             ivaPercent = invoice.ivaPercent,
             irpfPercent = invoice.irpfPercent,
+            activityScope = invoice.activityScope,
+            vatTreatment = invoice.vatTreatment,
+            withholdingState = invoice.withholdingState,
+            vatDeductible = invoice.vatDeductible,
             paisCodigo = invoice.paisCodigo,
             nifEmisor = invoice.nifEmisor,
             nifReceptor = invoice.nifReceptor,
@@ -428,6 +451,9 @@ internal fun BackupDataset.toDto(
             subcategoria = income.subcategoria,
             ivaPercent = income.ivaPercent,
             irpfPercent = income.irpfPercent,
+            activityScope = income.activityScope,
+            vatTreatment = income.vatTreatment,
+            withholdingState = income.withholdingState,
             imageFileName = if (mode == BackupMode.COMPLETE) imageStorage.managedFile(income.imagenUri)?.name else null,
             notas = income.notas,
             createdAt = income.createdAt,
@@ -462,11 +488,13 @@ internal fun BackupDataset.toDto(
         systemInstructions = settings.systemInstructions,
         defaultCurrency = settings.defaultCurrency,
         defaultCountry = settings.defaultCountry,
+        defaultCountryChosen = settings.defaultCountryChosen,
         darkMode = settings.darkMode,
         dashboardWidgetOrder = settings.dashboardWidgetOrder,
         dashboardHiddenWidgets = settings.dashboardHiddenWidgets,
         floatingButtonPositions = settings.floatingButtonPositions.mapValues { (_, position) ->
             FloatingButtonPositionDto.from(position)
-        }
+        },
+        fiscalSetup = settings.fiscalSetup
     )
 )

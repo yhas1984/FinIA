@@ -52,4 +52,26 @@
     <string name="total_partial">Total parcial</string>
     <string name="partial_charts_notice">Los balances, gráficos y comparaciones solo incluyen movimientos con tasa disponible. Excluidos:</string>
     <string name="refresh_exchange_rates">Actualizar tasas</string>
+    <string name="tax_base_without_vat">Base imponible (sin IVA)</string>
+    <string name="collected_amount_review_base">Importe cobrado (revisar base)</string>
+    <string name="currency_change_action">%1$s · Cambiar</string>
+    <string name="needs_base_review_notice">Ingreso antiguo sin base fiscal declarada: revisa la base. El libro lo excluye del 303/130 hasta que lo confirmes.</string>
+    <string name="income_client_label">Cliente</string>
+    <string name="income_company_label">Empresa</string>
+    <string name="income_activity_section">Actividad</string>
+    <string name="income_scope_business">Actividad</string>
+    <string name="income_scope_personal">Personal</string>
+    <string name="income_scope_unknown">Sin clasificar</string>
+    <string name="income_irpf_section">IRPF</string>
+    <string name="income_unidentified">Sin identificar</string>
+    <string name="income_no_withholding">Sin retención</string>
+    <string name="income_withholding_amount">Retención −%1$s</string>
+    <string name="income_kind_general">Ingreso general</string>
+    <string name="income_kind_collected_invoice">Factura cobrada</string>
+    <string name="income_internal_record_notice">Registro interno. FinAI no emite facturas.</string>
+    <string name="income_client_tax_id">NIF del cliente</string>
+    <string name="income_vat_treatment_section">Tratamiento IVA</string>
+    <string name="income_vat_zero_donation">0 % donativo</string>
+    <string name="income_vat_exempt_art20">Exenta art. 20</string>
+    <string name="income_vat_outside_spain">Cliente fuera de España</string>
 </resources>

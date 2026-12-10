@@ -3,6 +3,7 @@ package com.gastos.feature.ai
 import android.content.Context
 import android.graphics.Matrix
 import android.media.ExifInterface
+import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.model.*
 import android.graphics.Canvas
 import android.graphics.Bitmap
@@ -25,7 +26,15 @@ import com.gastos.domain.model.SUPPORTED_CURRENCIES
 import com.gastos.domain.model.TransactionCategories
 import com.gastos.extension.SafeLog
 import com.gastos.repository.CountryFiscalConfigRepository
+import com.gastos.repository.AiConsentProvider
+import com.gastos.repository.AiSessionProvider
+import com.gastos.repository.ApiResult
 import com.gastos.repository.CurrencyPreference
+import com.gastos.repository.FinAiApiClient
+import com.gastos.repository.AiChatRequest
+import com.gastos.repository.AiChatMessage
+import com.gastos.repository.AiFile
+import com.gastos.repository.AiProxyResponse
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,10 +82,16 @@ class AIService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val fiscalConfigRepository: CountryFiscalConfigRepository,
     private val geminiRestClient: GeminiRestClient,
-    private val currencyPreference: CurrencyPreference
+    private val currencyPreference: CurrencyPreference,
+    private val aiConsentProvider: AiConsentProvider,
+    private val finAiApiClient: FinAiApiClient,
+    private val aiSessionProvider: AiSessionProvider
 ) {
     @Volatile
     private var currentApiKey: String = ""
+    /** Modo IA Gestionada (suscripción). Solo se usa si además hay sesión válida. */
+    @Volatile
+    private var managedAiPreferred: Boolean = false
     private var systemInstructions: String = ""
     private val chatMutex = Mutex()
     @Volatile
@@ -87,6 +102,23 @@ class AIService @Inject constructor(
     private var cachedFiscalCountryForConfig: String? = null
     private val chatHistory: MutableList<GeminiContent> = mutableListOf()
     private var maxHistoryTurns: Int = FREE_MAX_HISTORY_TURNS
+
+    /** Constructor de compatibilidad para tests/llamadas BYOK sin proxy gestionado. */
+    constructor(
+        context: Context,
+        fiscalConfigRepository: CountryFiscalConfigRepository,
+        geminiRestClient: GeminiRestClient,
+        currencyPreference: CurrencyPreference,
+        aiConsentProvider: AiConsentProvider
+    ) : this(
+        context,
+        fiscalConfigRepository,
+        geminiRestClient,
+        currencyPreference,
+        aiConsentProvider,
+        InactiveFinAiApiClient,
+        InactiveAiSessionProvider
+    )
 
     suspend fun setFiscalCountry(countryCode: String) {
         val code = countryCode.uppercase()
@@ -132,7 +164,7 @@ class AIService @Inject constructor(
     suspend fun replaceChatHistory(messages: List<ChatMessageRecord>) {
         chatMutex.withLock {
             chatHistory.clear()
-            buildChatContents(messages, maxHistoryTurns).forEach(chatHistory::add)
+            buildChatContents(messages, effectiveHistoryTurns()).forEach(chatHistory::add)
         }
     }
 
@@ -145,15 +177,40 @@ class AIService @Inject constructor(
         }
     }
 
+    /**
+     * La IA gestionada conserva 6 turnos aunque el usuario no tenga Pro: su contrato con
+     * `/v2` permite 12 mensajes y no debe heredar el recorte de 3 del modo gratuito BYOK.
+     */
+    private fun effectiveHistoryTurns(): Int =
+        if (hasManagedSession()) maxOf(maxHistoryTurns, MANAGED_MAX_HISTORY_TURNS) else maxHistoryTurns
+
     private fun trimHistory() {
-        while (chatHistory.size > maxHistoryTurns * 2) {
+        val limit = effectiveHistoryTurns() * 2
+        while (chatHistory.size > limit) {
             chatHistory.removeAt(0)
         }
     }
 
-    fun isConfigured(): Boolean = currentApiKey.isNotBlank()
+    fun isConfigured(): Boolean = currentApiKey.isNotBlank() || managedAvailable()
+
+    /** La UI activa la IA Gestionada al confirmar una suscripción o al elegirla. */
+    fun setManagedAiEnabled(enabled: Boolean) {
+        managedAiPreferred = enabled
+    }
+
+    private fun byokConfigured(): Boolean = currentApiKey.isNotBlank()
+
+    private fun hasManagedSession(): Boolean {
+        val session = aiSessionProvider.state.value
+        return AiSessionAccess.grantsPro(session)
+    }
+
+    private fun managedAvailable(): Boolean = managedAiPreferred && hasManagedSession()
 
     suspend fun validateApiKey(apiKey: String): GeminiKeyValidation = withContext(Dispatchers.IO) {
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return@withContext GeminiKeyValidation.Rejected(GeminiConsentGate.BLOCK_MESSAGE)
+        }
         if (apiKey.isBlank()) return@withContext GeminiKeyValidation.Rejected(context.getString(R.string.ai_api_key_empty))
         try {
             geminiRestClient.generateContent(
@@ -174,7 +231,22 @@ class AIService @Inject constructor(
 
     suspend fun processCommand(command: String): AIResult {
         return chatMutex.withLock {
-            if (!isConfigured()) return@withLock notConfiguredResult()
+            if (managedAvailable()) {
+                val managed = managedChat("chat", command)
+                if (managed is ApiResult.Success) {
+                    recordTurn(command, managed.value.text)
+                    return@withLock parseCommandResponse(managed.value.text, command)
+                }
+                val failure = (managed as ApiResult.Failure)
+                if (!(byokConfigured() && canFallbackToByok(failure))) {
+                    return@withLock AIResult(success = false, message = managedFailureMessage(failure))
+                }
+            }
+            // El consentimiento BYOK solo hace falta si esta llamada acaba en `geminiRestClient`.
+            if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                return@withLock AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
+            }
+            if (!byokConfigured()) return@withLock notConfiguredResult()
             try {
                 val responseText = geminiRestClient.generateContent(
                     buildRequest(listOf(GeminiContent(role = ROLE_USER, textParts = listOf(GeminiTextPart(command)))))
@@ -194,7 +266,22 @@ class AIService @Inject constructor(
         val userMsg = command
         return flow {
             chatMutex.withLock {
-                if (!isConfigured()) throw IllegalStateException(context.getString(R.string.ai_no_api_key))
+                if (managedAvailable()) {
+                    val managed = managedChat("chat", userMsg)
+                    if (managed is ApiResult.Success) {
+                        recordTurn(userMsg, managed.value.text)
+                        emit(managed.value.text)
+                        return@withLock
+                    }
+                    val failure = managed as ApiResult.Failure
+                    if (!(byokConfigured() && canFallbackToByok(failure))) {
+                        throw IllegalStateException(managedFailureMessage(failure))
+                    }
+                }
+                if (!GeminiConsentGate.allows(aiConsentProvider)) {
+                    throw IllegalStateException(GeminiConsentGate.BLOCK_MESSAGE)
+                }
+                if (!byokConfigured()) throw IllegalStateException(context.getString(R.string.ai_no_api_key))
                 val collected = StringBuilder()
                 geminiRestClient.streamGenerateContent(
                     buildRequest(listOf(GeminiContent(role = ROLE_USER, textParts = listOf(GeminiTextPart(userMsg)))))
@@ -228,7 +315,17 @@ class AIService @Inject constructor(
         parseCommandResponse(responseText, originalCommand)
 
     suspend fun readDocument(imageUri: Uri, profile: OcrProfile = OcrProfile.FAST): DocumentReadResult {
-        if (!isConfigured()) return DocumentReadResult.Failure(context.getString(R.string.ai_no_api_key))
+        if (managedAvailable()) {
+            readDocumentManaged(imageUri, profile)?.let { return it }
+        }
+        // Sin clave propia ni sesión gestionada no hay nada que consentir: el usuario debe
+        // configurar un método. El aviso de condiciones solo aplica cuando ya hay clave BYOK.
+        if (!byokConfigured()) {
+            return DocumentReadResult.Failure(context.getString(R.string.ai_no_method_for_documents))
+        }
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return DocumentReadResult.Failure(GeminiConsentGate.BLOCK_MESSAGE)
+        }
         return try {
             val preparationStartedAt = SystemClock.elapsedRealtime()
             val isPdf: Boolean = context.contentResolver.getType(imageUri) == "application/pdf"
@@ -306,8 +403,14 @@ class AIService @Inject constructor(
     }
 
     suspend fun queryData(query: String): AIResult {
-        if (!isConfigured()) return notConfiguredResult()
+        if (!byokConfigured() && !managedAvailable()) return notConfiguredResult()
         val hoy = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date())
+        if (managedAvailable()) {
+            queryManaged(query, hoy)?.let { return it }
+        }
+        if (!GeminiConsentGate.allows(aiConsentProvider)) {
+            return AIResult(success = false, message = GeminiConsentGate.BLOCK_MESSAGE)
+        }
         return try {
             var responseText = pedirConsulta(query, hoy)
             check(responseText.isNotBlank()) { "Gemini devolvió una respuesta vacía." }
@@ -315,7 +418,7 @@ class AIService @Inject constructor(
             // UNA vez para que la corrija (mejor eso que contestar con el periodo equivocado).
             val errores = QuerySpecValidator.validate(responseText, hoy)
             if (errores.isNotEmpty()) {
-                SafeLog.w(TAG, "Consulta inválida (" + errores.joinToString() + "); se pide corrección")
+                SafeLog.d(TAG, "Consulta inválida (" + errores.joinToString() + "); se pide corrección")
                 val corregida = pedirConsulta(query, hoy, errores)
                 if (corregida.isNotBlank() && QuerySpecValidator.validate(corregida, hoy).isEmpty()) {
                     responseText = corregida
@@ -397,6 +500,190 @@ class AIService @Inject constructor(
             }
         }
         return context.getString(R.string.ai_friendly_api_generic)
+    }
+
+    // ---------------- IA gestionada por suscripción (/v2) ----------------
+
+    private suspend fun managedChat(
+        modo: String,
+        currentMessage: String
+    ): ApiResult<AiProxyResponse> {
+        var token = aiSessionProvider.sessionToken()
+            ?: aiSessionProvider.sessionToken(forceRefresh = true)
+            ?: return ApiResult.Failure(401, "TOKEN_INVALIDO", "No hay una sesión de IA activa.")
+        val request = AiChatRequest(
+            modo = modo,
+            paisFiscal = currentFiscalCountry,
+            monedaDefecto = getDefaultCurrency(),
+            mensajes = buildManagedChatMessages(
+                history = chatHistory.mapNotNull { content ->
+                    val text = content.textParts.joinToString(" ") { it.text }.trim().takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    AiChatMessage(
+                        rol = if (content.role == ROLE_MODEL) "model" else "user",
+                        texto = text.take(MANAGED_MAX_CHARS_PER_MESSAGE)
+                    )
+                },
+                currentMessage = currentMessage
+            ),
+            // La misma clave en el reintento tras TOKEN_INVALIDO evita duplicar la operación.
+            idempotencyKey = java.util.UUID.randomUUID().toString()
+        )
+        var result = finAiApiClient.chat(token, request)
+        if (result is ApiResult.Failure && result.code == "TOKEN_INVALIDO") {
+            token = aiSessionProvider.sessionToken(forceRefresh = true)
+                ?: return trackManagedProxy(result)
+            result = finAiApiClient.chat(token, request)
+        }
+        return trackManagedProxy(result)
+    }
+
+    private suspend fun queryManaged(query: String, hoy: String): AIResult? {
+        val first = managedChat("query", query)
+        if (first is ApiResult.Failure) {
+            return if (byokConfigured() && canFallbackToByok(first)) {
+                null
+            } else {
+                AIResult(success = false, message = managedFailureMessage(first))
+            }
+        }
+        var responseText = (first as ApiResult.Success).value.text
+        val errores = QuerySpecValidator.validate(responseText, hoy)
+        if (errores.isNotEmpty()) {
+            val corrected = managedChat(
+                "query",
+                query + "\n\nLa respuesta anterior no es válida: " + errores.joinToString() +
+                    "\nDevuelve SOLO el JSON corregido."
+            )
+            if (corrected is ApiResult.Success &&
+                QuerySpecValidator.validate(corrected.value.text, hoy).isEmpty()
+            ) {
+                responseText = corrected.value.text
+            }
+        }
+        return AIResult(
+            success = true,
+            message = context.getString(R.string.ai_query_processed),
+            queryResult = responseText
+        )
+    }
+
+    private suspend fun readDocumentManaged(
+        imageUri: Uri,
+        profile: OcrProfile
+    ): DocumentReadResult? {
+        val isPdf = context.contentResolver.getType(imageUri) == "application/pdf"
+        val file = proxyFile(imageUri, isPdf)
+            ?: return DocumentReadResult.Failure(context.getString(R.string.ai_image_load_error))
+        val metadata = JSONObject()
+            .put("pais_fiscal", currentFiscalCountry)
+            .put("moneda_defecto", getDefaultCurrency())
+            .put("tipo_documento", "auto")
+            .put("perfil_ocr", profile.name.lowercase(Locale.ROOT))
+            .toString()
+        var token = aiSessionProvider.sessionToken()
+            ?: aiSessionProvider.sessionToken(forceRefresh = true)
+            ?: return DocumentReadResult.Failure(
+                managedFailureMessage(ApiResult.Failure(401, "TOKEN_INVALIDO", "No hay una sesión de IA activa."))
+            )
+        val idempotencyKey = java.util.UUID.randomUUID().toString()
+        var result = finAiApiClient.ocr(token, file, metadata, idempotencyKey)
+        if (result is ApiResult.Failure && result.code == "TOKEN_INVALIDO") {
+            val refreshedToken = aiSessionProvider.sessionToken(forceRefresh = true)
+            if (refreshedToken != null) result = finAiApiClient.ocr(refreshedToken, file, metadata, idempotencyKey)
+        }
+        result = trackManagedProxy(result)
+        if (result is ApiResult.Failure) {
+            return if (byokConfigured() && canFallbackToByok(result)) {
+                null
+            } else {
+                DocumentReadResult.Failure(managedFailureMessage(result))
+            }
+        }
+        val raw = (result as ApiResult.Success).value.text
+        return try {
+            if (isPdf && PdfDocumentResponse.count(raw) != 1) {
+                DocumentReadResult.Failure(context.getString(R.string.pdf_multiple_documents))
+            } else {
+                DocumentReader.parse(raw, getDefaultCurrency())
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            SafeLog.w(TAG, "Managed OCR parse failed (${error::class.java.simpleName})")
+            DocumentReadResult.Failure(context.getString(R.string.ai_document_unreadable))
+        }
+    }
+
+    private suspend fun proxyFile(uri: Uri, isPdf: Boolean): AiFile? = withContext(Dispatchers.IO) {
+        // Comprueba el tamaño declarado antes de leer el stream completo.
+        val declaredLength = runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull()
+        if (isPdf) {
+            if (declaredLength != null && declaredLength > MAX_PROXY_PDF_BYTES) return@withContext null
+            val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                input.readBytesLimited(MAX_PROXY_PDF_BYTES)
+            } ?: return@withContext null
+            if (bytes.size > MAX_PROXY_PDF_BYTES) return@withContext null
+            AiFile(bytes, "documento.pdf", "application/pdf")
+        } else {
+            if (declaredLength != null && declaredLength > MAX_PROXY_IMAGE_SOURCE_BYTES) return@withContext null
+            val bitmap = uriToBitmap(uri) ?: return@withContext null
+            val opaque = if (bitmap.hasAlpha()) bitmap.toOpaqueBitmap() else bitmap
+            val output = ByteArrayOutputStream()
+            val ok = opaque.compress(CompressFormat.JPEG, IMAGE_COMPRESSION_QUALITY, output)
+            if (opaque !== bitmap && !opaque.isRecycled) opaque.recycle()
+            if (!bitmap.isRecycled) bitmap.recycle()
+            if (!ok) return@withContext null
+            val bytes = output.toByteArray()
+            if (bytes.size > MAX_PROXY_IMAGE_BYTES) return@withContext null
+            AiFile(bytes, "documento.jpg", MIME_TYPE_JPEG)
+        }
+    }
+
+    /** Registra la cuota y degrada a manual/BYOK ante 401/403/429 sin borrar datos. */
+    private suspend fun trackManagedProxy(
+        result: ApiResult<AiProxyResponse>
+    ): ApiResult<AiProxyResponse> {
+        when (result) {
+            is ApiResult.Success -> aiSessionProvider.recordQuota(result.value.quota)
+            is ApiResult.Failure -> {
+                result.quota?.let { aiSessionProvider.recordQuota(it) }
+                when (result.code) {
+                    "CUOTA_AGOTADA" -> aiSessionProvider.disableManaged(
+                        "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini.",
+                        needsRelink = false
+                    )
+                    "DISPOSITIVO_NO_VINCULADO" -> aiSessionProvider.markDeviceUnlinked()
+                    "SIN_SUSCRIPCION" -> aiSessionProvider.disableManaged(
+                        "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini.",
+                        needsRelink = true
+                    )
+                    "TOKEN_INVALIDO" -> aiSessionProvider.disableManaged(
+                        "Tu sesión de IA ha caducado. Vuelve a iniciar sesión para usar la IA Gestionada.",
+                        needsRelink = true
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    private fun canFallbackToByok(failure: ApiResult.Failure): Boolean =
+        failure.code != "ENTRADA_INVALIDA" && failure.code != "DOCUMENTO_ILEGIBLE"
+
+    private fun managedFailureMessage(failure: ApiResult.Failure): String = when (failure.code) {
+        "CUOTA_AGOTADA" -> "Has agotado tu cuota mensual de IA. Sigues en modo manual o con tu clave de Gemini."
+        "DISPOSITIVO_NO_VINCULADO" ->
+            "Este móvil ya no está entre los 3 vinculados a tu IA. Recupéralo desde Ajustes → Cuenta."
+        "SIN_SUSCRIPCION" -> "Tu suscripción de IA no está activa. Sigues en modo manual o con tu clave de Gemini."
+        "TOKEN_INVALIDO" -> "Tu sesión de IA ha caducado. Vuelve a iniciar sesión."
+        "ENTRADA_INVALIDA" -> failure.message
+        "DOCUMENTO_ILEGIBLE" -> context.getString(R.string.ai_document_unreadable)
+        "ERROR_PROVEEDOR_IA" -> "La IA no está disponible ahora mismo. Inténtalo de nuevo en unos minutos."
+        "RATE_LIMITED" -> "Demasiadas peticiones seguidas. Espera un momento y reinténtalo."
+        else -> failure.message
     }
 
     private fun buildRequest(newContents: List<GeminiContent>): GeminiGenerateRequest = GeminiGenerateRequest(
@@ -940,6 +1227,9 @@ class AIService @Inject constructor(
         private const val MAX_IMAGE_DIMENSION = 2048
         private const val IMAGE_COMPRESSION_QUALITY = 88
         private const val MIME_TYPE_JPEG = "image/jpeg"
+        private const val MAX_PROXY_PDF_BYTES = 10 * 1024 * 1024
+        private const val MAX_PROXY_IMAGE_BYTES = 6 * 1024 * 1024
+        private const val MAX_PROXY_IMAGE_SOURCE_BYTES = 25 * 1024 * 1024
         private const val CHAT_THINKING_LEVEL = "low"
         private const val QUERY_THINKING_LEVEL = "low"
         private const val OCR_RESPONSE_MIME_TYPE = "application/json"
@@ -1005,6 +1295,7 @@ class AIService @Inject constructor(
         private val OCR_SYSTEM_PROMPT_EN = OCR_SYSTEM_PROMPT_ES
         const val FREE_MAX_HISTORY_TURNS = 3
         const val PREMIUM_MAX_HISTORY_TURNS = 10
+        const val MANAGED_MAX_HISTORY_TURNS = 6
         private val NOMINA_KEYWORDS = listOf(
             "nómina", "nomina", "salario", "sueldo", "devengado", "líquido a percibir", "liquido a percibir",
             "percepciones", "deducciones", "base de cotización", "cotización", "total devengado", "total a percibir", "seguridad social"
@@ -1069,3 +1360,80 @@ private val CURRENCY_ALIASES: Map<String, List<String>> = mapOf(
     "CNY" to listOf("yuan", "yuanes"),
     "CHF" to listOf("franco suizo", "francos suizos")
 )
+
+private object InactiveAiSessionProvider : AiSessionProvider {
+    override val state: kotlinx.coroutines.flow.StateFlow<com.gastos.domain.account.AccountSessionState> =
+        kotlinx.coroutines.flow.MutableStateFlow(com.gastos.domain.account.AccountSessionState())
+    override suspend fun sessionToken(forceRefresh: Boolean): String? = null
+    override suspend fun recordQuota(quota: com.gastos.domain.account.QuotaSnapshot?) = Unit
+    override suspend fun disableManaged(reason: String, needsRelink: Boolean) = Unit
+    override suspend fun enableManaged() = Unit
+}
+
+private object InactiveFinAiApiClient : FinAiApiClient {
+    private fun unavailable(): ApiResult.Failure =
+        ApiResult.Failure(0, "NO_CONFIGURADO", "La IA Gestionada no está configurada en este build.")
+    override suspend fun getProfile(idToken: String) = unavailable()
+    override suspend fun updateProfile(
+        idToken: String,
+        profileType: com.gastos.domain.account.AccountProfileType
+    ) = unavailable()
+    override suspend fun deleteAccount(idToken: String) = unavailable()
+    override suspend fun verifySubscription(
+        idToken: String,
+        request: com.gastos.repository.VerifySubscriptionRequest
+    ) = unavailable()
+    override suspend fun renewSession(idToken: String, recover: Boolean) = unavailable()
+    override suspend fun checkDeviceSlot(idToken: String) = unavailable()
+    override suspend fun subscriptionStatus(
+        sessionToken: String,
+        refresh: Boolean,
+        purchaseToken: String?
+    ) = unavailable()
+    override suspend fun chat(
+        sessionToken: String,
+        request: com.gastos.repository.AiChatRequest
+    ) = unavailable()
+    override suspend fun ocr(
+        sessionToken: String,
+        file: com.gastos.repository.AiFile,
+        metadataJson: String,
+        idempotencyKey: String?
+    ) = unavailable()
+}
+
+internal const val MANAGED_MAX_MESSAGES = 12
+internal const val MANAGED_MAX_CHARS_PER_MESSAGE = 2_000
+internal const val MANAGED_MAX_TOTAL_CHARS = 16_000
+
+/** Historial + mensaje actual en el formato `{rol, texto}` del proxy, recortado al contrato. */
+internal fun buildManagedChatMessages(
+    history: List<AiChatMessage>,
+    currentMessage: String
+): List<AiChatMessage> {
+    val all = (history + AiChatMessage("user", currentMessage))
+        .takeLast(MANAGED_MAX_MESSAGES)
+    val selected = ArrayDeque<AiChatMessage>()
+    var totalChars = 0
+    for (message in all.asReversed()) {
+        val text = message.texto.take(MANAGED_MAX_CHARS_PER_MESSAGE)
+        if (selected.isNotEmpty() && totalChars + text.length > MANAGED_MAX_TOTAL_CHARS) break
+        selected.addFirst(AiChatMessage(message.rol, text))
+        totalChars += text.length
+    }
+    return selected.toList()
+}
+
+private fun java.io.InputStream.readBytesLimited(maxBytes: Int): ByteArray? {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val read = read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
+}

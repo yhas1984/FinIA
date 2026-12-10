@@ -25,7 +25,7 @@ class CloudBackupPreferences @Inject constructor(
     init {
         if (!prefs.getBoolean("account_scope_migrated", false)) {
             val legacyEnabled = prefs.getBoolean(KEY_ENABLED, false)
-            val knownAccount = context.getSharedPreferences(SheetsLinkStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            val knownAccount = context.getSharedPreferences(com.gastos.storage.UserLocalDataRegistry.SHEETS_SYNC_PREFERENCES, Context.MODE_PRIVATE)
                 .getString("last_account_key", null)?.takeIf(String::isNotBlank)
             val migration = prefs.edit().putBoolean("account_scope_migrated", true)
                 .remove(KEY_ENABLED).remove(KEY_LAST_SUCCESS).remove(KEY_LAST_ERROR)
@@ -75,7 +75,7 @@ class CloudBackupPreferences @Inject constructor(
     }
 
     private companion object {
-        const val PREFS_NAME = "finai_cloud_backup"
+        const val PREFS_NAME = com.gastos.storage.UserLocalDataRegistry.CLOUD_BACKUP_PREFERENCES
         const val KEY_ENABLED = "enabled"
         const val KEY_LAST_SUCCESS = "last_success"
         const val KEY_LAST_ERROR = "last_error"

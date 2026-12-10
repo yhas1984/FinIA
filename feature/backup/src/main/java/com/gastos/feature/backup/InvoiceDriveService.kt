@@ -287,7 +287,7 @@ class InvoiceDriveService @Inject constructor(
     }
 
     companion object {
-        private const val PREFS_NAME = "finai_drive_sync"
+        private const val PREFS_NAME = com.gastos.storage.UserLocalDataRegistry.DRIVE_SYNC_PREFERENCES
         private const val KEY_FOLDER_ID_PREFIX = "folder_id_"
         private const val FOLDER_NAME = "FinAI"
         private const val FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"

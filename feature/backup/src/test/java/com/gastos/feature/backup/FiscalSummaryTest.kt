@@ -64,6 +64,17 @@ class FiscalSummaryTest {
         tiposRetencion = listOf(7.0)
     )
 
+    private fun labels() = FiscalSummaryLabels(
+        title = "", period = "", country = "", currency = "",
+        outputBlock = "", inputBlock = "", rate = "", base = "", quota = "", documents = "",
+        outputTotal = "", inputTotal = "", result = "",
+        resultToPay = "A ingresar", resultToOffset = "A compensar o devolver",
+        resultZero = "Sin cuota", resultZeroWithExcluded = "Resultado con lo registrado",
+        irpfWithheld = "", irpfPaid = "", excludedTitle = "", excludedForeignCurrency = "",
+        excludedMissingTaxData = "", excludedMissingRate = "", excludedExempt = "",
+        disclaimer = "", deadline = "", empty = ""
+    )
+
     // ---- Periodo ----
 
     @Test
@@ -71,7 +82,7 @@ class FiscalSummaryTest {
         val q1 = VatPeriodCalculator.quarter(2026, 1, madrid)
         assertEquals(date(2026, 1, 1, 0), q1.startInclusive)
         assertEquals(date(2026, 4, 1, 0), q1.endExclusive)
-        assertEquals("1T 2026", q1.label())
+        assertEquals("T1 2026", q1.label())
     }
 
     @Test
@@ -112,7 +123,7 @@ class FiscalSummaryTest {
         val sinReglas = CountryFiscalConfig(paisCodigo = "CO", nombrePais = "Colombia")
         assertNull(sinReglas.vatPeriodTypeOrNull())
         val trimestral = VatPeriodCalculator.forCountry(sinReglas, 2026, 5, VatPeriodType.QUARTERLY, madrid)
-        assertEquals("2T 2026", trimestral.label())
+        assertEquals("T2 2026", trimestral.label())
     }
 
     @Test
@@ -169,6 +180,39 @@ class FiscalSummaryTest {
         assertEquals(BigDecimal("42.00"), summary.input.quota)
         assertEquals(BigDecimal("-21.00"), summary.result)
         assertFalse(summary.isPayable)
+    }
+
+    @Test
+    fun `un resultado exactamente cero no es a compensar ni a ingresar`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(expense(date(2026, 1, 20), 200.0, 42.0)),
+            incomes = listOf(income(date(2026, 1, 15), 242.0, listOf(tax(21.0, 200.0, 42.0)))),
+            fiscalConfig = esConfig
+        )
+        assertEquals(BigDecimal("0.00"), summary.result)
+        assertEquals(VatResultKind.ZERO, summary.resultKind)
+        assertEquals("Sin cuota", summaryResultLabel(summary, labels()))
+        assertFalse(summary.isPayable)
+    }
+
+    @Test
+    fun `cero con documentos fuera conserva su estado y la cobertura`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(
+                expense(date(2026, 1, 20), 200.0, 42.0),
+                expense(date(2026, 2, 1), 100.0, 21.0, currency = "USD")
+            ),
+            incomes = listOf(income(date(2026, 1, 15), 242.0, listOf(tax(21.0, 200.0, 42.0)))),
+            fiscalConfig = esConfig
+        )
+        assertEquals(BigDecimal("0.00"), summary.result)
+        assertEquals(VatResultKind.ZERO, summary.resultKind)
+        assertEquals(1, summary.totalExcluded)
+        assertEquals("Resultado con lo registrado", summaryResultLabel(summary, labels()))
     }
 
     @Test
@@ -334,5 +378,91 @@ class FiscalSummaryTest {
         )
         assertEquals(BigDecimal.ZERO.setScale(2), summary.result)
         assertTrue(summary.output.lines.isEmpty())
+    }
+
+    @Test
+    fun `ingresos manuales con iva 21 y 0 entran en el resumen y el exento queda fuera`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val manual21 = Income(
+            fecha = date(2026, 1, 15), concepto = "Consultoría", monto = 121.0,
+            moneda = "EUR", ivaPercent = 21.0, taxes = emptyList()
+        )
+        val manual0 = Income(
+            fecha = date(2026, 1, 20), concepto = "Formación 0%", monto = 500.0,
+            moneda = "EUR", ivaPercent = 0.0, taxes = emptyList()
+        )
+        val exempt = Income(
+            fecha = date(2026, 1, 25), concepto = "Exento", monto = 300.0,
+            moneda = "EUR", ivaPercent = 0.0,
+            taxes = listOf(tax(0.0, 300.0, 0.0, TaxTreatment.EXEMPT))
+        )
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR", invoices = emptyList(),
+            incomes = listOf(manual21, manual0, exempt), fiscalConfig = esConfig
+        )
+        assertEquals(2, summary.output.documents)
+        assertEquals(BigDecimal("600.00"), summary.output.base)
+        assertEquals(BigDecimal("21.00"), summary.output.quota)
+        assertEquals(1, summary.excluded[VatExclusion.EXEMPT])
+    }
+
+    @Test
+    fun `retencion irpf manual en factura e ingreso llega al resumen sin doble conteo`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val manualExpense = expense(date(2026, 1, 10), 100.0, 21.0).copy(irpfPercent = 15.0)
+        val manualIncome = Income(
+            fecha = date(2026, 1, 15), concepto = "Proyecto", monto = 121.0,
+            moneda = "EUR", ivaPercent = 21.0, irpfPercent = 15.0, taxes = emptyList()
+        )
+        val withExplicitWithholding = income(
+            date(2026, 1, 20), 1050.0,
+            listOf(
+                tax(21.0, 1000.0, 210.0),
+                DocumentTax(name = "IRPF", rate = 15.0, base = 1000.0, amount = 150.0,
+                    treatment = TaxTreatment.TAXABLE, effect = TaxEffect.WITHHOLDING)
+            )
+        ).copy(irpfPercent = 15.0)
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(manualExpense),
+            incomes = listOf(manualIncome, withExplicitWithholding),
+            fiscalConfig = esConfig
+        )
+        assertEquals(BigDecimal("15.00"), summary.irpfPaid)
+        assertEquals(BigDecimal("165.00"), summary.irpfWithheld)
+    }
+
+    @Test
+    fun `impuesto con importe sin tipo o cuota nula excluye el documento en vez de sumar parcial`() {
+        val period = VatPeriodCalculator.quarter(2026, 1, madrid)
+        val missingRateRow = Invoice(
+            fecha = date(2026, 1, 10), proveedor = "A", tipo = InvoiceType.GASTO, total = 142.0,
+            taxes = listOf(
+                tax(21.0, 100.0, 21.0),
+                DocumentTax(name = "IVA", rate = null, base = null, amount = 21.0, treatment = TaxTreatment.TAXABLE)
+            )
+        )
+        val missingAmountRow = Invoice(
+            fecha = date(2026, 1, 12), proveedor = "B", tipo = InvoiceType.GASTO, total = 121.0,
+            taxes = listOf(
+                tax(21.0, 100.0, 21.0),
+                DocumentTax(name = "IVA", rate = 10.0, base = 50.0, amount = null, treatment = TaxTreatment.TAXABLE)
+            )
+        )
+        val summary = VatSummaryCalculator.summary(
+            period = period, currency = "EUR",
+            invoices = listOf(missingRateRow, missingAmountRow),
+            incomes = emptyList(), fiscalConfig = esConfig
+        )
+        assertEquals(0, summary.input.documents)
+        assertEquals(BigDecimal("0.00"), summary.input.quota)
+        assertEquals(1, summary.excluded[VatExclusion.MISSING_RATE])
+        assertEquals(1, summary.excluded[VatExclusion.MISSING_TAX_DATA])
+    }
+
+    @Test
+    fun `plazo del 4T en España usa 1-30 enero del año siguiente sin provisional de febrero`() {
+        val q4 = VatPeriodCalculator.quarter(2026, 4, madrid)
+        assertEquals("1-30 enero 2027", FiscalSummaryText.deadline(q4, esConfig))
     }
 }

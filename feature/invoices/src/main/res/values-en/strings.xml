@@ -33,6 +33,11 @@
     <string name="irpf_percent" formatted="false">IRPF %</string>
     <string name="base_vat">Base: %1$s</string>
     <string name="vat_line">VAT: %1$s</string>
+    <string name="invoice_fiscal_base">Base %1$s</string>
+    <string name="invoice_fiscal_vat">VAT %1$s</string>
+    <string name="invoice_fiscal_withholding">Withholding −%1$s</string>
+    <string name="invoice_fiscal_exempt">Exempt</string>
+    <string name="invoice_fiscal_out_of_scope">Out of scope</string>
     <string name="base_vat_irpf_breakdown">Tax base: %1$s %2$s</string>
     <string name="vat_breakdown">VAT amount: +%1$s %2$s</string>
     <string name="irpf_breakdown">IRPF withholding: -%1$s %2$s</string>
@@ -42,6 +47,7 @@
     <string name="notes_optional">Notes (optional)</string>
     <string name="save">Save</string>
     <string name="edit_invoice">Edit Invoice</string>
+    <string name="edit_ticket">Edit ticket</string>
     <string name="new_invoice">New Invoice</string>
     <string name="open_drive_photo">Open photo in Drive</string>
     <string name="drive_uploading">Uploading...</string>

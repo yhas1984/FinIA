@@ -25,9 +25,9 @@
 <string name="limit_repeat">Repetir cada mes</string>
 <string name="limit_notify">Avisar al superar el límite</string>
 <string name="edit_limit">Editar</string>
-<string name="wallet_description">Registra pagos futuros de Google Wallet automáticamente, sin Gemini. Solo se aceptan avisos compatibles con importe, moneda y comercio claros. No sustituye al recibo ni incluye un desglose fiscal.</string>
-<string name="wallet_enable">Capturar pagos de Wallet</string>
-<string name="wallet_access_needed">Falta activar el acceso a notificaciones de FinAI en Android.</string>
+<string name="wallet_description">FinAI solo lee las notificaciones de pago de Wallet para proponerte un gasto. No guarda el texto completo.</string>
+<string name="wallet_enable">Leer avisos de Google Wallet</string>
+<string name="wallet_access_needed">Acceso no concedido · Abrir ajustes</string>
 <string name="wallet_consent">Android concede acceso a las notificaciones. FinAI solo procesa avisos de pago de Google Wallet en el móvil; ignora otras apps, códigos y avisos ambiguos. No guarda el texto original ni lo envía a la IA. Puedes desactivarlo aquí y revocar el permiso en Android.</string>
 <string name="wallet_grant">Continuar a Android</string>
 <string name="wallet_undo">Deshacer pago</string>
@@ -35,7 +35,7 @@
 <string name="limit_notification_body">%1$s: %2$s de %3$s</string>
 <string name="wallet_disabled">Desactivado. No se registran pagos desde notificaciones.</string>
 <string name="wallet_active">Activado. Se registrarán los nuevos avisos de pago compatibles.</string>
-<string name="wallet_notification_access">Activar acceso a notificaciones</string>
+<string name="wallet_notification_access">Abrir acceso a notificaciones</string>
 <string name="wallet_activate">Activar</string>
 <string name="categories_subtitle">Ordena tus gastos e ingresos</string>
 <string name="rules_subtitle">Asigna categorías según el comercio</string>

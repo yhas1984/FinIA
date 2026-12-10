@@ -2,23 +2,31 @@ package com.gastos.feature.backup
 
 import com.gastos.domain.model.sumAvailable
 import com.gastos.domain.model.DocumentTaxCodec
+import com.gastos.domain.model.DocumentTax
+import com.gastos.domain.model.FiscalActivity
 import com.gastos.domain.model.Income
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.Product
+import com.gastos.domain.model.TaxEffect
+import com.gastos.domain.model.TaxTreatment
 import com.gastos.domain.model.TransactionCategories
+import com.gastos.domain.model.VatDeductible
+import com.gastos.domain.model.WithholdingState
 import com.gastos.repository.ExchangeRateProvider
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 internal object SheetsSchema {
-    const val SCHEMA_VERSION = 10
+    const val SCHEMA_VERSION = 11
     const val RENDER_REVISION = 1 // Refresh remote formulas after locale-aware rendering changes.
     const val SCHEMA_LOCALE_ES = "es"
     const val SCHEMA_LOCALE_EN = "en"
     const val LEGACY_NOMINAS = "Nóminas"
     private const val CONVERSION_OK = "OK"
+    private val MADRID = TimeZone.getTimeZone("Europe/Madrid")
 
     enum class LocaleCode(val code: String) { ES(SCHEMA_LOCALE_ES), EN(SCHEMA_LOCALE_EN) }
 
@@ -74,6 +82,46 @@ internal object SheetsSchema {
     val recibidasHeaders: List<Any> get() = es.recibidasHeaders
     val productosHeaders: List<Any> get() = es.productosHeaders
     val ingresosHeaders: List<Any> get() = es.ingresosHeaders
+    val trimestresHeaders: List<Any> get() = listOf("Bloque", "Concepto", "Importe", "Detalle")
+    val notasHeaders: List<Any> get() = listOf("Sección", "Detalle")
+
+    fun recibidasHeaders(locale: LocaleCode, profile: SheetsFiscalProfile): List<Any> {
+        if (profile != SheetsFiscalProfile.ES_AUTONOMO) return descriptor(locale).recibidasHeaders
+        val headers = descriptor(locale).recibidasHeaders.toMutableList()
+        headers[10] = if (locale == LocaleCode.ES) "Total del documento (a pagar)" else "Document total (to pay)"
+        return headers + fiscalRecibidasHeaders(locale)
+    }
+
+    fun ingresosHeaders(locale: LocaleCode, profile: SheetsFiscalProfile): List<Any> {
+        if (profile != SheetsFiscalProfile.ES_AUTONOMO) return descriptor(locale).ingresosHeaders
+        val headers = descriptor(locale).ingresosHeaders.toMutableList()
+        headers[2] = if (locale == LocaleCode.ES) "Importe cobrado" else "Amount received"
+        return headers + fiscalIngresosHeaders(locale)
+    }
+
+    private fun fiscalRecibidasHeaders(locale: LocaleCode): List<Any> = if (locale == LocaleCode.ES)
+        listOf("Retención IRPF (€)", "Actividad o personal", "IVA deducible (sí/no)", "Trimestre")
+    else listOf("IRPF withholding (€)", "Activity or personal", "VAT deductible (yes/no)", "Quarter")
+
+    private fun fiscalIngresosHeaders(locale: LocaleCode): List<Any> = if (locale == LocaleCode.ES)
+        listOf("Base imponible", "IVA %", "Cuota IVA", "Retención IRPF (€)", "NIF cliente")
+    else listOf("Tax base", "VAT %", "VAT amount", "IRPF withholding (€)", "Customer VAT ID")
+
+    fun columnAliases(header: String): Set<String> = when (header) {
+        "UUID" -> setOf("UUID", "ID")
+        "Document UUID" -> setOf("Document UUID", "InvoiceID")
+        "Product UUID" -> setOf("Product UUID", "ProductID")
+        "Importe cobrado" -> setOf("Importe", "Importe cobrado")
+        "Importe" -> setOf("Importe", "Importe cobrado")
+        "Total del documento (a pagar)" -> setOf("Total del documento", "Total del documento (a pagar)", "Total antes de retención")
+        "Total del documento" -> setOf("Total del documento", "Total del documento (a pagar)", "Total antes de retención")
+        "NIF cliente" -> setOf("NIF cliente", "NIF Cliente", "Customer VAT ID")
+        "Retención IRPF (€)" -> setOf("Retención IRPF (€)", "Retención IRPF", "IRPF withholding (€)")
+        "Actividad o personal" -> setOf("Actividad o personal", "Activity or personal")
+        "IVA deducible (sí/no)" -> setOf("IVA deducible (sí/no)", "IVA deducible", "VAT deductible (yes/no)")
+        "Trimestre" -> setOf("Trimestre", "Quarter")
+        else -> setOf(header)
+    }
 
     const val RECIBIDAS_KEY_COLUMN = "O"
     const val RECIBIDAS_LAST_COLUMN = "AD"
@@ -155,6 +203,38 @@ internal object SheetsSchema {
         val excluded: List<ConvertedAmount> = emptyList()
     )
 
+    fun taxKindLabel(kind: String, locale: LocaleCode): String = when (kind) {
+        "EXPENSE" -> if (locale == LocaleCode.ES) "Gasto" else "Expense"
+        "INCOME" -> if (locale == LocaleCode.ES) "Ingreso" else "Income"
+        else -> kind
+    }
+
+    fun taxKindMatches(value: String, kind: String, locale: LocaleCode): Boolean =
+        value == kind || value == taxKindLabel(kind, locale) ||
+            value == taxKindLabel(kind, LocaleCode.ES) || value == taxKindLabel(kind, LocaleCode.EN)
+
+    fun taxScopeLabel(scope: String, locale: LocaleCode): String = when {
+        scope == "DOCUMENT" -> if (locale == LocaleCode.ES) "Documento" else "Document"
+        scope.startsWith("PRODUCT:") -> {
+            val id = scope.substringAfter(':')
+            if (locale == LocaleCode.ES) "Producto $id" else "Product $id"
+        }
+        else -> scope
+    }
+
+    fun taxTreatmentLabel(treatment: TaxTreatment, locale: LocaleCode): String = when (treatment) {
+        TaxTreatment.TAXABLE -> if (locale == LocaleCode.ES) "Sujeta" else "Taxable"
+        TaxTreatment.ZERO_RATED -> "0 %"
+        TaxTreatment.EXEMPT -> if (locale == LocaleCode.ES) "Exenta" else "Exempt"
+        TaxTreatment.OUT_OF_SCOPE -> if (locale == LocaleCode.ES) "No sujeta" else "Out of scope"
+        TaxTreatment.UNKNOWN -> if (locale == LocaleCode.ES) "Sin identificar" else "Unidentified"
+    }
+
+    fun taxEffectLabel(effect: TaxEffect, locale: LocaleCode): String = when (effect) {
+        TaxEffect.CHARGE -> if (locale == LocaleCode.ES) "Cargo" else "Charge"
+        TaxEffect.WITHHOLDING -> if (locale == LocaleCode.ES) "Retención" else "Withholding"
+    }
+
     fun summaryTotals(
         invoices: List<Invoice>,
         incomes: List<Income>,
@@ -212,14 +292,15 @@ internal object SheetsSchema {
         return "$categoryLabel / $subcategoryLabel"
     }
 
-    fun expenseRow(invoice: Invoice, conversion: ConversionSnapshot): List<Any> {
+    fun expenseRow(invoice: Invoice, conversion: ConversionSnapshot, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC): List<Any> {
         val total = conversion.convert(invoice.total, invoice.moneda)
         val convertedTotal = total.convertedAmount
         val convertedBase = invoice.baseImponible?.let { conversion.convert(it, invoice.moneda).convertedAmount }
         val convertedQuota = invoice.cuotaIva?.let { conversion.convert(it, invoice.moneda).convertedAmount }
-        return listOf(
+        val fiscal = profile == SheetsFiscalProfile.ES_AUTONOMO
+        val generic: List<Any> = listOf(
             invoice.numeroFactura ?: extractFromOcr(invoice.ocrRawText, "numero_factura"),
-            formatDate(invoice.fecha, conversion.locale),
+            formatDate(invoice.fecha, conversion.locale, fiscal),
             invoice.paisCodigo,
             invoice.nifEmisor ?: "",
             invoice.proveedor,
@@ -240,19 +321,66 @@ internal object SheetsSchema {
             total.rateTimestampLabel,
             total.status,
             DocumentTaxCodec.encode(invoice.taxes),
-            month(invoice.fecha), year(invoice.fecha), invoice.categoria.orEmpty(), invoice.subcategoria.orEmpty(), invoice.origin, invoice.manualAmountAdjusted, invoice.categoryId.orEmpty(), invoice.subcategoryId.orEmpty()
+            month(invoice.fecha, fiscal), year(invoice.fecha, fiscal), invoice.categoria.orEmpty(), invoice.subcategoria.orEmpty(), invoice.origin, invoice.manualAmountAdjusted, invoice.categoryId.orEmpty(), invoice.subcategoryId.orEmpty()
         )
+        if (!fiscal) return generic
+        val treatment = effectiveTreatment(invoice.vatTreatment, invoice.taxes)
+        // UNKNOWN means the classification is missing, not the amounts. Existing base, rate and
+        // quota are kept; only genuinely absent values stay blank. The new fiscal text columns do
+        // stay unknown.
+        val base = invoice.baseImponible ?: chargeBase(invoice.taxes)
+        val quota = when {
+            treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED) -> 0.0
+            else -> invoice.cuotaIva ?: chargeAmount(invoice.taxes)
+        }
+        val charges = chargeRates(invoice.taxes)
+        val rate: Any? = when (treatment) {
+            TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED -> 0.0
+            TaxTreatment.TAXABLE -> when {
+                charges.size == 1 -> charges.single()
+                charges.size > 1 -> "Varios"
+                else -> invoice.ivaPercent?.takeIf { it > 0.0 }
+            }
+            TaxTreatment.UNKNOWN -> when {
+                charges.size == 1 -> charges.single()
+                charges.size > 1 -> "Varios"
+                base != null && base > 0.0 && quota != null -> round6(quota / base * 100.0)
+                invoice.ivaPercent?.let { it > 0.0 } == true -> invoice.ivaPercent
+                invoice.ivaPercent == 0.0 && quota != null -> 0.0
+                else -> null
+            }
+        }
+        val withholdingKnown = invoice.withholdingState == WithholdingState.KNOWN
+        val withholding = if (withholdingKnown) {
+            withholdingAmount(invoice.evidence?.document?.withholdingAmount, invoice.taxes, base, invoice.irpfPercent)
+                ?: if (invoice.irpfPercent == 0.0) 0.0 else null
+        } else null
+        val recargo = recargoAmount(invoice.taxes)
+        val values: MutableList<Any> = generic.toMutableList()
+        values[5] = convertFiscal(base, invoice.moneda, conversion)
+        values[6] = rate ?: ""
+        values[7] = convertFiscal(quota, invoice.moneda, conversion)
+        values[8] = convertFiscal(recargo, invoice.moneda, conversion)
+        values[9] = if (withholdingKnown) invoice.irpfPercent else ""
+        values.addAll(listOf(
+            convertFiscal(withholding, invoice.moneda, conversion),
+            activityLabel(invoice.activityScope),
+            deductibleLabel(effectiveDeductible(invoice.activityScope, treatment, invoice.vatDeductible)),
+            quarterOf(invoice.fecha)
+        ))
+        return values
     }
 
-    fun incomeRow(income: Income, conversion: ConversionSnapshot): List<Any> {
+    fun incomeRow(income: Income, conversion: ConversionSnapshot, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC): List<Any> {
         val amount = conversion.convert(income.monto, income.moneda)
         val devengado = income.totalDevengado.takeIf { it > 0.0 }
             ?.let { conversion.convert(it, income.moneda) }
         val liquido = income.totalNeto.takeIf { it > 0.0 }
             ?.let { conversion.convert(it, income.moneda) }
-        return listOf(
+        val fiscal = profile == SheetsFiscalProfile.ES_AUTONOMO
+        val generic: List<Any> = listOf(
             income.concepto,
-            formatDate(income.fecha, conversion.locale),
+            formatDate(income.fecha, conversion.locale, fiscal),
             amount.convertedAmount ?: "",
             devengado?.convertedAmount ?: "",
             liquido?.convertedAmount ?: "",
@@ -270,8 +398,51 @@ internal object SheetsSchema {
             amount.rateTimestampLabel,
             amount.status,
             DocumentTaxCodec.encode(income.taxes),
-            month(income.fecha), year(income.fecha), income.driveWebViewLink ?: "", income.categoria.orEmpty(), income.subcategoria.orEmpty(), income.origin, income.manualAmountAdjusted, income.categoryId.orEmpty(), income.subcategoryId.orEmpty()
+            month(income.fecha, fiscal), year(income.fecha, fiscal), income.driveWebViewLink ?: "", income.categoria.orEmpty(), income.subcategoria.orEmpty(), income.origin, income.manualAmountAdjusted, income.categoryId.orEmpty(), income.subcategoryId.orEmpty()
         )
+        if (!fiscal) return generic
+        val treatment = effectiveTreatment(income.vatTreatment, income.taxes)
+        // As in expenses: UNKNOWN keeps whatever base/rate/quota the app already has.
+        val base = chargeBase(income.taxes) ?: income.evidence?.document?.taxBase
+        val quota = when {
+            treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED) -> 0.0
+            else -> chargeAmount(income.taxes) ?: income.evidence?.document?.vatAmount
+        }
+        val charges = chargeRates(income.taxes)
+        val rate: Any? = when (treatment) {
+            TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE, TaxTreatment.ZERO_RATED -> 0.0
+            TaxTreatment.TAXABLE -> when {
+                charges.size == 1 -> charges.single()
+                charges.size > 1 -> "Varios"
+                else -> income.ivaPercent?.takeIf { it > 0.0 }
+            }
+            TaxTreatment.UNKNOWN -> when {
+                charges.size == 1 -> charges.single()
+                charges.size > 1 -> "Varios"
+                base != null && base > 0.0 && quota != null -> round6(quota / base * 100.0)
+                income.ivaPercent?.let { it > 0.0 } == true -> income.ivaPercent
+                income.ivaPercent == 0.0 && quota != null -> 0.0
+                else -> null
+            }
+        }
+        val withholdingKnown = income.withholdingState == WithholdingState.KNOWN
+        val withholding = if (withholdingKnown) {
+            withholdingAmount(income.evidence?.document?.withholdingAmount, income.taxes, base, income.irpfPercent)
+                ?: if (income.irpfPercent == 0.0) 0.0 else null
+        } else null
+        val customerNif = if (income.evidence?.document?.kind == "factura_emitida") {
+            income.evidence?.document?.recipientTaxId.orEmpty()
+        } else ""
+        val values: MutableList<Any> = generic.toMutableList()
+        values[5] = if (withholdingKnown) income.irpfPercent else ""
+        values.addAll(listOf(
+            convertFiscal(base, income.moneda, conversion),
+            rate ?: "",
+            convertFiscal(quota, income.moneda, conversion),
+            convertFiscal(withholding, income.moneda, conversion),
+            customerNif
+        ))
+        return values
     }
 
     fun productRow(
@@ -280,7 +451,8 @@ internal object SheetsSchema {
         originalCurrency: String,
         conversion: ConversionSnapshot,
         documentUuid: String = "",
-        documentDate: Long? = null
+        documentDate: Long? = null,
+        fiscal: Boolean = false
     ): List<Any> {
         val unit = conversion.convert(product.precioUnitario, originalCurrency)
         val subtotal = conversion.convert(product.subtotal, originalCurrency)
@@ -308,21 +480,100 @@ internal object SheetsSchema {
             primary.rateTimestampLabel,
             primary.status,
             DocumentTaxCodec.encode(product.taxes),
-            documentDate?.let { formatDate(it, conversion.locale) } ?: "",
-            documentDate?.let(::month) ?: "", documentDate?.let(::year) ?: ""
+            documentDate?.let { formatDate(it, conversion.locale, fiscal) } ?: "",
+            documentDate?.let { month(it, fiscal) } ?: "", documentDate?.let { year(it, fiscal) } ?: ""
         )
     }
 
+    private fun effectiveTreatment(declared: TaxTreatment, taxes: List<DocumentTax>): TaxTreatment =
+        declared.takeUnless { it == TaxTreatment.UNKNOWN }
+            ?: taxes.firstOrNull { it.effect == TaxEffect.CHARGE && it.treatment != TaxTreatment.UNKNOWN }?.treatment
+            ?: TaxTreatment.UNKNOWN
+
+    private fun chargeBase(taxes: List<DocumentTax>): Double? {
+        val charges = taxes.filter { it.effect == TaxEffect.CHARGE }
+        val bases = charges.mapNotNull { it.base }
+        return if (charges.isNotEmpty() && bases.size == charges.size) bases.sum() else null
+    }
+
+    private fun chargeAmount(taxes: List<DocumentTax>): Double? {
+        val charges = taxes.filter { it.effect == TaxEffect.CHARGE && it.treatment !in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE) }
+        val amounts = charges.mapNotNull { it.amount }
+        return if (charges.isNotEmpty() && amounts.size == charges.size) amounts.sum() else null
+    }
+
+    /** Distinct VAT charge rates, excluding the recargo de equivalencia row (its own column). */
+    private fun chargeRates(taxes: List<DocumentTax>): List<Double> =
+        taxes.filter {
+            it.effect == TaxEffect.CHARGE &&
+                it.treatment !in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE) &&
+                it.name?.contains("recargo", ignoreCase = true) != true
+        }.mapNotNull { it.rate }.distinct()
+
+    private fun withholdingAmount(explicit: Double?, taxes: List<DocumentTax>, base: Double?, rate: Double): Double? {
+        if (explicit != null) return explicit
+        val withholding = taxes.filter { it.effect == TaxEffect.WITHHOLDING }
+        if (withholding.isNotEmpty()) {
+            val amounts = withholding.mapNotNull { it.amount }
+            if (amounts.size == withholding.size) return amounts.sum()
+            return null
+        }
+        return base?.takeIf { it > 0.0 }?.times(rate)?.div(100.0)
+    }
+
+    private fun recargoAmount(taxes: List<DocumentTax>): Double? {
+        val recargo = taxes.filter { it.effect == TaxEffect.CHARGE && it.name?.contains("recargo", ignoreCase = true) == true }
+        val amounts = recargo.mapNotNull { it.amount }
+        return if (recargo.isNotEmpty() && amounts.size == recargo.size) amounts.sum() else null
+    }
+
+    private fun convertFiscal(value: Double?, currency: String, conversion: ConversionSnapshot): Any =
+        value?.let { conversion.convert(it, currency).convertedAmount } ?: ""
+
+    private fun activityLabel(activity: FiscalActivity): String = when (activity) {
+        FiscalActivity.BUSINESS -> "Actividad"
+        FiscalActivity.PERSONAL -> "Personal"
+        FiscalActivity.UNKNOWN -> "Sin clasificar"
+    }
+
+    /**
+     * A personal expense and an exempt/out-of-scope invoice can never be deducted, whatever an
+     * older row stored. Unknown activity or treatment stays unknown instead of guessing.
+     */
+    private fun effectiveDeductible(
+        activity: FiscalActivity,
+        treatment: TaxTreatment,
+        declared: VatDeductible
+    ): VatDeductible = when {
+        activity == FiscalActivity.PERSONAL -> VatDeductible.NO
+        treatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE) -> VatDeductible.NO
+        activity == FiscalActivity.UNKNOWN || treatment == TaxTreatment.UNKNOWN -> VatDeductible.UNKNOWN
+        else -> declared
+    }
+
+    private fun deductibleLabel(deductible: VatDeductible): String = when (deductible) {
+        VatDeductible.YES -> "Sí"
+        VatDeductible.NO -> "No"
+        VatDeductible.UNKNOWN -> "Sin identificar"
+    }
+
+    private fun quarterOf(timestamp: Long): Int =
+        java.util.Calendar.getInstance(MADRID).apply { timeInMillis = timestamp }
+            .get(java.util.Calendar.MONTH) / 3 + 1
+
     fun periodHeaders(locale: LocaleCode): List<String> = if (locale == LocaleCode.ES) listOf("Mes", "Año") else listOf("Month", "Year")
-    fun month(timestamp: Long): Int = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }.get(java.util.Calendar.MONTH) + 1
-    fun year(timestamp: Long): Int = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }.get(java.util.Calendar.YEAR)
-    private fun formatDate(timestamp: Long, locale: LocaleCode): Double {
-        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }
+    fun month(timestamp: Long, fiscal: Boolean = false): Int = calendar(timestamp, fiscal).get(java.util.Calendar.MONTH) + 1
+    fun year(timestamp: Long, fiscal: Boolean = false): Int = calendar(timestamp, fiscal).get(java.util.Calendar.YEAR)
+    private fun formatDate(timestamp: Long, locale: LocaleCode, fiscal: Boolean = false): Double {
+        val source = calendar(timestamp, fiscal)
         val utc = java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply {
-            clear(); set(calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH))
+            clear(); set(source.get(java.util.Calendar.YEAR), source.get(java.util.Calendar.MONTH), source.get(java.util.Calendar.DAY_OF_MONTH))
         }
         return utc.timeInMillis / 86_400_000.0 + 25569.0
     }
+
+    private fun calendar(timestamp: Long, fiscal: Boolean): java.util.Calendar =
+        java.util.Calendar.getInstance(if (fiscal) MADRID else java.util.TimeZone.getDefault()).apply { timeInMillis = timestamp }
 
     private fun formatTimestamp(timestamp: Long, locale: LocaleCode): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm", javaLocale(locale)).format(Date(timestamp))

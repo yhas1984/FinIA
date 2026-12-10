@@ -9,7 +9,7 @@
     <string name="ai_image_load_error">Error al cargar la imagen</string>
     <string name="ai_query_processed">Consulta procesada</string>
     <string name="ai_friendly_api_key_invalid">Tu API key de Gemini no es válida. Revísala en %1$s.</string>
-    <string name="ai_friendly_api_rate_limit">Se ha alcanzado el límite de uso de la API gratuita de Gemini. Inténtalo de nuevo más tarde.</string>
+    <string name="ai_friendly_api_rate_limit">Se ha alcanzado el límite de tu clave de Gemini. Revisa su cuota o facturación e inténtalo más tarde.</string>
     <string name="ai_friendly_api_temporary_unavailable">Gemini no responde temporalmente. Inténtalo de nuevo más tarde.</string>
     <string name="ai_friendly_api_generic">Error al contactar con Gemini. Inténtalo de nuevo más tarde.</string>
     <string name="ai_expense_added">Gasto agregado: %1$s - %2$s %3$s</string>
@@ -20,7 +20,7 @@
     <string name="ai_invalid_response">La respuesta de la IA no tiene un formato válido. Inténtalo de nuevo.</string>
     <string name="ai_invalid_command_products">No he podido interpretar el desglose de productos. Indica el importe total o el precio por unidad. No se ha guardado ningún gasto.</string>
     <string name="ai_invalid_date">La fecha indicada no es válida. Corrígela y vuelve a enviar el mensaje.</string>
-    <string name="ai_no_api_key">Aún no has configurado tu API key de Gemini. Ve a Configuración &gt; IA para añadir la tuya (es gratis en Google AI Studio).</string>
+    <string name="ai_no_api_key">Aún no has configurado tu API key de Gemini. Ve a Configuración &gt; IA para añadir la tuya.</string>
     <string name="ai_manual_review_payroll">Revisión manual: importe de nómina ausente, inválido o no positivo</string>
     <string name="ai_payroll_processed">Nómina procesada: %1$s — líquido %2$s %3$s%4$s</string>
     <string name="ai_manual_review_invoice_missing">Revisión manual: total de factura ausente o inválido</string>
@@ -32,4 +32,5 @@
     <string name="ai_system_prompt_es">Eres FinAI, un asistente financiero personal inteligente, cercano y conversacional. Respondes siempre en español, con tono amable y profesional.</string>
     <string name="ai_system_prompt_en">You are FinAI, a smart personal finance assistant. Reply in English only, with a friendly and professional tone.</string>
     <string name="ai_invalid_tax_percentage">El porcentaje fiscal extraído no es válido. Revisa la factura.</string>
+    <string name="ai_no_method_for_documents">Configura tu clave o activa IA Incluida para leer documentos.</string>
 </resources>

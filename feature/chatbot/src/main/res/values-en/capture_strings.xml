@@ -2,13 +2,15 @@
 <resources>
     <string name="capture_processing">Reading document…</string>
     <string name="capture_amount_unreadable">The amount could not be read. Try again with a clearer photo.</string>
+    <string name="capture_validation_blocked">The document has invalid values (amount ≤ 0, VAT &gt; 100%, or unsupported currency). Review or retry reading.</string>
     <string name="capture_read_failed">Could not read the document</string>
     <string name="capture_retry_explanation">The photo is saved. Retry now or come back later.</string>
     <string name="capture_retry">Retry reading</string>
+    <string name="capture_retry_short">Retry</string>
     <string name="capture_show_all">View all details</string>
     <string name="capture_show_issues">Show only fields needing review</string>
     <string name="capture_cancel_read">Cancel reading</string>
-    <string name="capture_storage_error">Could not save. Your photo is retained; try again.</string>
+    <string name="capture_storage_error">Could not save. Your photo is retained; tap Retry to try again.</string>
     <string name="capture_saved">Document saved. Synchronization continues in the background.</string>
     <string name="capture_open">View record</string>
     <string name="capture_close">Close</string>

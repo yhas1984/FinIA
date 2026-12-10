@@ -1,0 +1,34 @@
+# FinAI managed AI proxy · Cloudflare Workers (Free plan friendly).
+#
+# Required secrets (never put their values in this file or in git):
+#   npx wrangler secret put GEMINI_API_KEY
+#   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON
+#   npx wrangler secret put SESSION_TOKEN_SECRET
+#
+# The service account needs:
+#   - Android Publisher API (Play Console > API access)
+#   - Cloud Datastore User (Firestore)
+#   - Firebase Authentication Admin / Identity Toolkit
+#   - Play Integrity API
+name = "finai-ai-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-12-08"
+
+[vars]
+GCP_PROJECT_ID = "finai-501616"
+FIRESTORE_DATABASE_ID = "finai"
+PLAY_PACKAGE_NAME = "com.gastos.ingresos"
+PLAY_SUBSCRIPTION_IDS = "finai_ai_150"
+PLAY_LEGACY_INAPP_ID = "finai_premium"
+PLAY_BASE_PLAN_IDS = "mensual,anual"
+REQUIRE_PLAY_INTEGRITY = "false"
+ALLOWED_CORS_ORIGINS = "https://finai.leadpilot.es"
+GEMINI_OCR_MODEL = "gemini-4-hydrogen"
+GEMINI_OCR_FALLBACK_MODEL = "gemini-3.8-flash"
+GEMINI_CHAT_MODEL = "gemini-3.5-flash-lite"
+
+[triggers]
+crons = ["0 3 * * *"]
+
+[observability]
+enabled = true

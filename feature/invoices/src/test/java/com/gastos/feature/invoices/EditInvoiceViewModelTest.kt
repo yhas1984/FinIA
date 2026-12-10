@@ -2,9 +2,13 @@ package com.gastos.feature.invoices
 
 import android.content.Context
 import com.gastos.feature.invoices.R
+import com.gastos.domain.model.FiscalActivity
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.InvoiceType
+import com.gastos.domain.model.TaxTreatment
 import com.gastos.domain.model.TransactionCategories
+import com.gastos.domain.model.VatDeductible
+import com.gastos.domain.model.WithholdingState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -21,7 +25,9 @@ import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Test
+import io.mockk.slot
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditInvoiceViewModelTest {
@@ -99,6 +105,37 @@ class EditInvoiceViewModelTest {
                 })
             }
         }
+
+    @Test
+    fun `saveInvoice persists fiscal classification flags`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val productRepo = mockk<com.gastos.repository.ProductRepository>()
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+        val context = mockContext()
+        val original = Invoice(
+            id = 8L, fecha = 1L, proveedor = "Acme", tipo = InvoiceType.GASTO, total = 100.0,
+            ivaPercent = 0.0, irpfPercent = 0.0, activityScope = FiscalActivity.PERSONAL,
+            vatTreatment = TaxTreatment.EXEMPT, withholdingState = WithholdingState.UNKNOWN,
+            vatDeductible = VatDeductible.NO
+        )
+        coEvery { repo.getInvoiceById(8L) } returns original
+        coEvery { repo.updateInvoice(any()) } returns Unit
+        every { repo.getAllInvoices() } returns flowOf(listOf(original))
+        every { productRepo.getProductsByInvoiceId(8L) } returns kotlinx.coroutines.flow.flowOf(emptyList())
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        vm.loadInvoice(8L)
+        advanceUntilIdle()
+        vm.saveInvoice()
+        advanceUntilIdle()
+        coVerify {
+            repo.updateInvoice(match {
+                it.activityScope == FiscalActivity.PERSONAL &&
+                    it.vatTreatment == TaxTreatment.EXEMPT &&
+                    it.withholdingState == WithholdingState.UNKNOWN &&
+                    it.vatDeductible == VatDeductible.NO
+            })
+        }
+    }
 
     @Test
     fun `saveInvoice persiste subcategoria normalizada`() = runTest(dispatcher) {
@@ -216,11 +253,12 @@ class EditInvoiceViewModelTest {
         val vm = EditInvoiceViewModel(mockContext(), repo, products, sync)
         vm.updateProveedor("Acme")
         vm.updateTotal("12,50")
+        vm.updateIvaPercent("")
         vm.saveInvoice(java.util.Locale.forLanguageTag("es-ES"))
         vm.saveInvoice()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.saveState == com.gastos.common.SaveState.Success)
-        coVerify(exactly = 1) { repo.insertInvoice(match { it.total == 12.5 && it.ivaPercent == 0.0 }) }
+        coVerify(exactly = 1) { repo.insertInvoice(match { it.total == 12.5 && it.ivaPercent == null && it.baseImponible == null && it.cuotaIva == null }) }
     }
 
     @Test fun `changing stored VAT recalculates base and retains manual choice on reload`() = runTest(dispatcher) {
@@ -348,5 +386,334 @@ class EditInvoiceViewModelTest {
         assertTrue(vm.form.value.taxes.isEmpty())
         stored.complete(7L); advanceUntilIdle()
         coVerify(exactly = 1) { repo.insertInvoice(match { it.proveedor == "Initial" && it.total == 20.0 }) }
+    }
+
+    @Test fun `la retencion escrita se persiste al anadir la fila de IVA y sobrevive a la reapertura`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val captured = slot<Invoice>()
+        coEvery { repo.insertInvoice(capture(captured)) } returns 11L
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { products.getProductsByInvoiceId(11L) } returns flowOf(emptyList())
+        val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, sync)
+        vm.updateProveedor("Acme")
+        vm.updateTotal("106")
+        vm.updateIvaPercent("21")
+        vm.updateIrpfPercent("15")
+        assertEquals(15.0, vm.form.value.recalcFiscal(locale)!!.irpfAmount, 0.001)
+        vm.addTax(locale)
+        assertNotNull(vm.form.value.recalcFiscal(locale))
+        assertEquals(15.0, vm.form.value.recalcFiscal(locale)!!.irpfAmount, 0.001)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { repo.insertInvoice(any()) }
+        val saved = captured.captured
+        assertEquals(15.0, saved.irpfPercent, 0.001)
+        assertEquals(15.0, saved.evidence?.document?.withholdingAmount ?: 0.0, 0.001)
+        assertEquals(100.0, saved.baseImponible ?: 0.0, 0.001)
+
+        // Reabrir lo guardado no debe perder la retención ni rechazar el desglose.
+        val stored = saved.copy(id = 11L)
+        val repo2 = mockk<com.gastos.repository.InvoiceRepository>()
+        every { repo2.getAllInvoices() } returns flowOf(listOf(stored))
+        coEvery { repo2.getInvoiceById(11L) } returns stored
+        val reopened = EditInvoiceViewModel(mockContext(), repo2, mockk(relaxed = true), mockk(relaxed = true))
+        reopened.loadInvoice(11L, locale)
+        advanceUntilIdle()
+        val fiscal = reopened.form.value.recalcFiscal(locale)
+        assertNotNull(fiscal)
+        assertEquals(100.0, fiscal!!.baseImponible!!, 0.001)
+        assertEquals(15.0, fiscal.irpfAmount, 0.001)
+    }
+
+    @Test fun `la retencion escrita sin filas tambien se guarda como importe`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val captured = slot<Invoice>()
+        coEvery { repo.insertInvoice(capture(captured)) } returns 12L
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { products.getProductsByInvoiceId(12L) } returns flowOf(emptyList())
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Acme")
+        vm.updateTotal("106")
+        vm.updateIvaPercent("21")
+        vm.updateIrpfPercent("15")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        val saved = captured.captured
+        assertEquals(15.0, saved.irpfPercent, 0.001)
+        assertEquals(15.0, saved.evidence?.document?.withholdingAmount ?: 0.0, 0.001)
+        assertEquals(100.0, saved.baseImponible ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `editar el total de una factura existente recalcula base y cuota sin bloquear guardado`() = runTest {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val existing = Invoice(
+            id = 55L,
+            fecha = 1_700_000_000_000L,
+            proveedor = "Proveedor QA",
+            tipo = InvoiceType.GASTO,
+            moneda = "EUR",
+            total = 121.0,
+            baseImponible = 100.0,
+            cuotaIva = 21.0,
+            ivaPercent = 21.0,
+            irpfPercent = 0.0
+        )
+        coEvery { repo.getInvoiceById(55L) } returns existing
+        every { repo.getAllInvoices() } returns flowOf(listOf(existing))
+        val captured = slot<Invoice>()
+        io.mockk.coJustRun { repo.updateInvoice(capture(captured)) }
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { products.getProductsByInvoiceId(55L) } returns flowOf(emptyList())
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val esLocale = java.util.Locale.forLanguageTag("es-ES")
+        vm.loadInvoice(55L, esLocale)
+        advanceUntilIdle()
+        vm.updateTotal("242")
+        vm.saveInvoice(esLocale)
+        advanceUntilIdle()
+
+        assertEquals(com.gastos.common.SaveState.Success, vm.uiState.value.saveState)
+        assertEquals(242.0, captured.captured.total, 0.001)
+        assertEquals(200.0, captured.captured.baseImponible ?: 0.0, 0.001)
+        assertEquals(42.0, captured.captured.cuotaIva ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `guardar factura manual con retencion IRPF y total neto 106 permite guardar y persiste desglose`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val captured = slot<Invoice>()
+        coEvery { repo.insertInvoice(capture(captured)) } returns 77L
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { products.getProductsByInvoiceId(77L) } returns flowOf(emptyList())
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Proveedor IRPF Neto")
+        vm.updateTotal("106")
+        vm.updateIvaPercent("21")
+        vm.updateIrpfPercent("15")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        assertEquals(com.gastos.common.SaveState.Success, vm.uiState.value.saveState)
+        val saved = captured.captured
+        assertEquals(106.0, saved.total, 0.001)
+        assertEquals(100.0, saved.baseImponible ?: 0.0, 0.001)
+        assertEquals(21.0, saved.cuotaIva ?: 0.0, 0.001)
+        assertEquals(15.0, saved.irpfPercent, 0.001)
+        assertEquals(15.0, saved.evidence?.document?.withholdingAmount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `guardar factura manual con IRPF y total inconsistente sigue rechazandose`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Proveedor Invalido")
+        vm.updateTotal("999")
+        vm.updateIvaPercent("21")
+        vm.updateIrpfPercent("15")
+        vm.updateBaseImponible("100")
+        vm.updateCuotaIva("21")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.saveState is com.gastos.common.SaveState.Error)
+    }
+
+    @Test
+    fun `personal activity forces VAT deductible no`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateActivityScope(FiscalActivity.PERSONAL)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+        vm.updateVatDeductible(VatDeductible.YES)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+    }
+
+    @Test
+    fun `business taxable suggests deductible yes and exempt forces no without losing base`() = runTest(dispatcher) {
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val es = java.util.Locale.forLanguageTag("es-ES")
+        vm.updateActivityScope(FiscalActivity.BUSINESS)
+        vm.selectVatTreatment(TaxTreatment.TAXABLE, es)
+        assertEquals(VatDeductible.YES.name, vm.form.value.vatDeductible)
+        assertEquals("21", vm.form.value.ivaPercent)
+        vm.updateTotal("100")
+        vm.updateBaseImponible("100")
+        vm.selectVatTreatment(TaxTreatment.EXEMPT, es)
+        assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
+        assertEquals("100", vm.form.value.baseImponible)
+        assertEquals("", vm.form.value.ivaPercent)
+    }
+
+    @Test
+    fun `exempt invoice saves informative base and zero quota`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        coEvery { repo.insertInvoice(any()) } returns 12L
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Proveedor")
+        vm.updateTotal("100")
+        vm.updateBaseImponible("100")
+        vm.selectVatTreatment(TaxTreatment.EXEMPT, locale)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        coVerify {
+            repo.insertInvoice(match {
+                it.vatTreatment == TaxTreatment.EXEMPT &&
+                    it.baseImponible == 100.0 &&
+                    it.cuotaIva == 0.0 &&
+                    it.ivaPercent == null &&
+                    it.vatDeductible == VatDeductible.NO
+            })
+        }
+    }
+
+    @Test
+    fun `cambiar IRPF en factura exenta conserva la base informativa y la cuota cero`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val original = Invoice(
+            id = 61L, fecha = 1L, proveedor = "Proveedor Exento", tipo = InvoiceType.GASTO,
+            total = 100.0, baseImponible = 100.0, cuotaIva = 0.0, ivaPercent = null,
+            irpfPercent = 0.0, vatTreatment = TaxTreatment.EXEMPT, vatDeductible = VatDeductible.NO
+        )
+        coEvery { repo.getInvoiceById(61L) } returns original
+        val captured = slot<Invoice>()
+        coEvery { repo.updateInvoice(capture(captured)) } returns Unit
+        every { products.getProductsByInvoiceId(61L) } returns flowOf(emptyList())
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.loadInvoice(61L, locale)
+        advanceUntilIdle()
+        assertEquals("100", vm.form.value.baseImponible)
+        vm.updateIrpfPercent("15", locale)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+
+        assertEquals(com.gastos.common.SaveState.Success, vm.uiState.value.saveState)
+        assertEquals(100.0, captured.captured.baseImponible ?: 0.0, 0.001)
+        assertEquals(0.0, captured.captured.cuotaIva ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `simplified and unknown entry kinds save documentKind and blank receptor NIF forces vatDeductible NO`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val saved = mutableListOf<Invoice>()
+        coEvery { repo.insertInvoice(capture(saved)) } returns 21L
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.updateProveedor("Estación")
+        vm.selectEntryKind(ExpenseEntryKind.FACTURA_SIMPLIFICADA, locale)
+        vm.updateActivityScope(FiscalActivity.BUSINESS)
+        vm.selectVatTreatment(TaxTreatment.TAXABLE, locale)
+        vm.updateTotal("121")
+        vm.updateNifReceptor("")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        assertEquals(com.gastos.domain.model.InvoiceDocumentKind.SIMPLIFICADA_CON_NIF, saved.last().documentKind)
+        assertEquals(VatDeductible.NO, saved.last().vatDeductible)
+
+        val vmUnknown = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vmUnknown.updateProveedor("Antiguo")
+        vmUnknown.selectEntryKind(ExpenseEntryKind.DESCONOCIDA, locale)
+        vmUnknown.updateActivityScope(FiscalActivity.BUSINESS)
+        vmUnknown.selectVatTreatment(TaxTreatment.TAXABLE, locale)
+        vmUnknown.updateTotal("121")
+        vmUnknown.updateNifReceptor("12345678Z")
+        vmUnknown.saveInvoice(locale)
+        advanceUntilIdle()
+        assertEquals(com.gastos.domain.model.InvoiceDocumentKind.UNKNOWN, saved.last().documentKind)
+        assertEquals(VatDeductible.NO, saved.last().vatDeductible)
+    }
+
+    @Test
+    fun `loading invoice with documentKind UNKNOWN preserves DESCONOCIDA`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>()
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        val original = Invoice(
+            id = 33L, fecha = 1L, proveedor = "Legacy", tipo = InvoiceType.GASTO,
+            total = 121.0, ivaPercent = 21.0, irpfPercent = 0.0,
+            documentKind = com.gastos.domain.model.InvoiceDocumentKind.UNKNOWN
+        )
+        coEvery { repo.getInvoiceById(33L) } returns original
+        every { repo.getAllInvoices() } returns flowOf(listOf(original))
+        coEvery { repo.updateInvoice(any()) } returns Unit
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.loadInvoice(33L, locale)
+        advanceUntilIdle()
+        assertEquals(ExpenseEntryKind.DESCONOCIDA, vm.form.value.entryKind)
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        coVerify { repo.updateInvoice(match { it.documentKind == com.gastos.domain.model.InvoiceDocumentKind.UNKNOWN }) }
+    }
+
+    @Test
+    fun `selecting vehicle category preselects 50 vat and 0 irpf unless manually overridden`() = runTest(dispatcher) {
+        val locale = java.util.Locale.forLanguageTag("es-ES")
+        val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
+        val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
+        every { repo.getAllInvoices() } returns flowOf(emptyList())
+        val saved = mutableListOf<Invoice>()
+        coEvery { repo.insertInvoice(capture(saved)) } returns 44L
+
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vm.selectCategory("Transporte", isCustomCategory = false)
+        vm.selectSubcategory("Combustible", isCustom = false)
+        assertEquals("50", vm.form.value.vatDeductiblePct)
+        assertEquals("0", vm.form.value.irpfDeductiblePct)
+
+        vm.selectSubcategory("Transporte público", isCustom = false)
+        assertEquals("100", vm.form.value.vatDeductiblePct)
+        assertEquals("100", vm.form.value.irpfDeductiblePct)
+
+        vm.selectSubcategory("Combustible", isCustom = false)
+        assertEquals("50", vm.form.value.vatDeductiblePct)
+        assertEquals("0", vm.form.value.irpfDeductiblePct)
+
+        vm.updateProveedor("Gasolinera")
+        vm.updateTotal("60.50")
+        vm.saveInvoice(locale)
+        advanceUntilIdle()
+        assertEquals(50, saved.last().vatDeductiblePct)
+        assertEquals(0, saved.last().irpfDeductiblePct)
+
+        val vmManual = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        vmManual.updateDeductiblePercentages(100, 100)
+        vmManual.selectCategory("Transporte", isCustomCategory = false)
+        vmManual.selectSubcategory("Combustible", isCustom = false)
+        assertEquals("100", vmManual.form.value.vatDeductiblePct)
+        assertEquals("100", vmManual.form.value.irpfDeductiblePct)
     }
 }

@@ -30,8 +30,12 @@ import com.gastos.common.SaveState
 import com.gastos.domain.model.Category
 import com.gastos.domain.model.DocumentKind
 import com.gastos.R
+import com.gastos.domain.model.UserProfileMode
 import com.gastos.feature.dashboard.R as DashboardR
 import com.gastos.feature.settings.R as SettingsR
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,28 +46,54 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class AutomationUiTest {
     @get:Rule val compose = createEmptyComposeRule()
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val localizedContext: android.content.Context by lazy {
+        val config = Configuration(context.resources.configuration).apply {
+            setLocale(Locale("es"))
+            setLocales(android.os.LocaleList(Locale("es")))
+        }
+        context.createConfigurationContext(config)
+    }
+    private fun text(id: Int, vararg args: Any) = localizedContext.getString(id, *args)
+    private fun waitForSettings() {
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithContentDescription(text(DashboardR.string.settings)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Before
+    fun seedProfile() {
+        runBlocking {
+            EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
+                .settingsRepository()
+                .apply {
+                    updateUserProfileMode(UserProfileMode.AUTONOMO)
+                    markOnboardingSeen()
+                }
+        }
+    }
+
     @Test fun spanishTabsAndWalletConsentAreReadable() = check("es")
     @Test fun englishTabsAndWalletConsentAreReadable() = check("en")
     @Test fun darkThemeAndLargeEnglishTextRemainUsable() = check("en", dark = true, fontScale = 1.5f)
 
     @Test fun categoryFiltersAreIndependentFromRulesAndSurviveReturningAndRecreation() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNodeWithContentDescription(context.getString(DashboardR.string.settings)).performClick()
-            compose.onNodeWithText(context.getString(SettingsR.string.automation_settings)).performClick()
+            waitForSettings()
+            compose.onNodeWithContentDescription(text(DashboardR.string.settings)).performClick()
+            compose.onNodeWithText(text(SettingsR.string.automation_settings)).performClick()
             compose.onNodeWithTag("section-CATEGORIES").performClick()
-            compose.onNodeWithText(context.getString(R.string.income_title)).performClick().assertIsSelected()
+            compose.onNodeWithText(text(R.string.income_title)).performClick().assertIsSelected()
             compose.onNodeWithTag("section-RULES").performScrollTo().performClick()
-            compose.onNodeWithText(context.getString(R.string.expenses_title)).assertIsSelected()
+            compose.onNodeWithText(text(R.string.expenses_title)).assertIsSelected()
             compose.onNodeWithTag("section-CATEGORIES").performScrollTo().performClick()
-            compose.onNodeWithText(context.getString(R.string.income_title)).assertIsSelected()
+            compose.onNodeWithText(text(R.string.income_title)).assertIsSelected()
             scenario.recreate()
-            compose.onNodeWithText(context.getString(R.string.income_title)).assertIsSelected()
+            compose.onNodeWithText(text(R.string.income_title)).assertIsSelected()
         }
     }
 
     @Test fun onlyOneCategoryExpandsAndChildEditorKeepsItsParentWithLongLabels() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val parent = Category("long-parent", DocumentKind.EXPENSE, "Vehículo profesional y desplazamientos del equipo de reparto")
         val second = Category("second-parent", DocumentKind.EXPENSE, "Otro vehículo")
         val child = Category("child", DocumentKind.EXPENSE, "Combustible y mantenimiento en desplazamientos", parent.id)
@@ -90,50 +120,50 @@ class AutomationUiTest {
             compose.onNodeWithText(child.name).assertIsDisplayed()
             compose.onNodeWithTag("category-${second.id}").performClick()
             compose.onNodeWithText(child.name).assertDoesNotExist()
-            compose.onNodeWithText(context.getString(R.string.show_archived)).performClick()
-            compose.onNodeWithContentDescription(context.getString(R.string.organization_options, archived.name)).performClick()
-            compose.onNodeWithText(context.getString(R.string.unarchive_category)).performClick()
+            compose.onNodeWithText(text(R.string.show_archived)).performClick()
+            compose.onNodeWithContentDescription(text(R.string.organization_options, archived.name)).performClick()
+            compose.onNodeWithText(text(R.string.unarchive_category)).performClick()
             compose.runOnIdle { org.junit.Assert.assertEquals(archived.id, restoredId) }
             compose.onNodeWithTag("category-${parent.id}").performClick()
-            compose.onNodeWithText(context.getString(R.string.add_subcategory)).performClick()
+            compose.onNodeWithText(text(R.string.add_subcategory)).performClick()
             compose.runOnIdle { org.junit.Assert.assertEquals(parent.id, draft.value?.parentId) }
-            compose.onNodeWithText(context.getString(R.string.subcategory_parent, parent.name)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.subcategory_parent, parent.name)).assertIsDisplayed()
             compose.onNodeWithTag("editor-name").performTextInput("Reparaciones y mantenimiento preventivo")
             screenshot("organization-child-editor-large.png")
         }
     }
 
     @Test fun dirtyEditorKeepsFieldsAfterErrorsDismissalAndActivityRecreation() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNodeWithContentDescription(context.getString(DashboardR.string.settings)).performClick()
-            compose.onNodeWithText(context.getString(SettingsR.string.automation_settings)).performClick()
+            waitForSettings()
+            compose.onNodeWithContentDescription(text(DashboardR.string.settings)).performClick()
+            compose.onNodeWithText(text(SettingsR.string.automation_settings)).performClick()
             compose.onNodeWithTag("section-CATEGORIES").performClick()
-            compose.onNodeWithText(context.getString(R.string.new_category)).performClick()
+            compose.onNodeWithText(text(R.string.new_category)).performClick()
             compose.onNodeWithTag("editor-name").performTextInput(" ")
             compose.onNodeWithTag("editor-save").performScrollTo().performClick()
             compose.onNodeWithTag("editor-error").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("editor-name").performScrollTo().performTextReplacement("Unsaved QA category")
-            compose.onNodeWithContentDescription(context.getString(R.string.automation_dismiss)).performClick()
-            compose.onNodeWithText(context.getString(R.string.discard_title)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.continue_editing)).performClick()
+            compose.onNodeWithContentDescription(text(R.string.automation_dismiss)).performClick()
+            compose.onNodeWithText(text(R.string.discard_title)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.continue_editing)).performClick()
             scenario.recreate()
             compose.onNodeWithTag("editor-name").assertTextContains("Unsaved QA category")
-            compose.onNodeWithContentDescription(context.getString(R.string.automation_dismiss)).performClick()
-            compose.onNodeWithText(context.getString(R.string.discard_changes)).performClick()
+            compose.onNodeWithContentDescription(text(R.string.automation_dismiss)).performClick()
+            compose.onNodeWithText(text(R.string.discard_changes)).performClick()
             compose.onNodeWithTag("organization-editor").assertDoesNotExist()
-            compose.onNodeWithText(context.getString(R.string.new_category)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.new_category)).assertIsDisplayed()
         }
     }
 
     @Test fun settingsOpensWalletDirectlyAndRetainsItAfterRecreation() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            compose.onNodeWithContentDescription(context.getString(DashboardR.string.settings)).performClick()
-            compose.onNodeWithText(context.getString(SettingsR.string.wallet_settings)).assertIsDisplayed().performClick()
-            compose.onNodeWithText(context.getString(R.string.wallet_enable)).assertIsDisplayed().assertHasClickAction()
+            waitForSettings()
+            compose.onNodeWithContentDescription(text(DashboardR.string.settings)).performClick()
+            compose.onNodeWithText(text(SettingsR.string.wallet_settings)).assertIsDisplayed().performClick()
+            compose.onNodeWithText(text(R.string.wallet_enable)).assertIsDisplayed().assertHasClickAction()
             scenario.recreate()
-            compose.onNodeWithText(context.getString(R.string.wallet_enable)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.wallet_enable)).assertIsDisplayed()
             val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
             File(context.filesDir, "wallet-direct-settings.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
@@ -142,60 +172,57 @@ class AutomationUiTest {
     }
 
     @Test fun enabledCaptureWithoutAndroidPermissionCanBeSwitchedOff() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val enabled = mutableStateOf(true)
         var accessRequested = false
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent { MaterialTheme {
                 WalletCaptureControls(enabled.value, false, { enabled.value = it }, { accessRequested = true })
             } } }
-            val control = compose.onNodeWithText(context.getString(R.string.wallet_enable))
+            val control = compose.onNodeWithText(text(R.string.wallet_enable))
             control.assertIsOn()
-            compose.onNodeWithText(context.getString(R.string.wallet_access_needed)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.wallet_notification_access)).performClick()
+            compose.onNodeWithText(text(R.string.wallet_access_needed)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.wallet_notification_access)).performClick()
             compose.runOnIdle { org.junit.Assert.assertTrue(accessRequested) }
             control.performClick().assertIsOff()
-            compose.onNodeWithText(context.getString(R.string.wallet_disabled)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.wallet_disabled)).assertIsDisplayed()
             // Android access and stored activation are independent, so the permission action remains available.
-            compose.onNodeWithText(context.getString(R.string.wallet_notification_access)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.wallet_notification_access)).assertIsDisplayed()
         }
     }
 
     @Test fun androidPermissionAloneDoesNotEnableCapture() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent { MaterialTheme {
                 WalletCaptureControls(false, true, {}, {})
             } } }
-            compose.onNodeWithText(context.getString(R.string.wallet_enable)).assertIsOff()
-            compose.onNodeWithText(context.getString(R.string.wallet_disabled)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.wallet_active)).assertDoesNotExist()
+            compose.onNodeWithText(text(R.string.wallet_enable)).assertIsOff()
+            compose.onNodeWithText(text(R.string.wallet_disabled)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.wallet_active)).assertDoesNotExist()
         }
     }
 
     @Test fun permissionRevocationKeepsActivationVisibleAndAllowsImmediateDisable() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val enabled = mutableStateOf(true)
         val access = mutableStateOf(true)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent { MaterialTheme {
                 WalletCaptureControls(enabled.value, access.value, { enabled.value = it }, {})
             } } }
-            compose.onNodeWithText(context.getString(R.string.wallet_active)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.wallet_active)).assertIsDisplayed()
             compose.runOnIdle { access.value = false }
-            compose.onNodeWithText(context.getString(R.string.wallet_enable)).assertIsOn()
-            compose.onNodeWithText(context.getString(R.string.wallet_access_needed)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.wallet_enable)).performClick().assertIsOff()
+            compose.onNodeWithText(text(R.string.wallet_enable)).assertIsOn()
+            compose.onNodeWithText(text(R.string.wallet_access_needed)).assertIsDisplayed()
+            compose.onNodeWithText(text(R.string.wallet_enable)).performClick().assertIsOff()
         }
     }
 
     private fun check(language: String, dark: Boolean = false, fontScale: Float = 1f) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        lateinit var localized: android.content.Context
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 // Scope the language to this composition; do not mutate resources
                 // shared with later activities or notification services.
-                val localized = ContextThemeWrapper(activity, activity.theme).apply {
+                localized = ContextThemeWrapper(activity, activity.theme).apply {
                     applyOverrideConfiguration(Configuration().apply { setLocale(Locale(language)) })
                 }
                 activity.setContent {
@@ -221,7 +248,7 @@ class AutomationUiTest {
             compose.onNodeWithTag("section-WALLET").performScrollTo().performClick()
             compose.onNodeWithTag("section-LIMITS").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, collapsed))
             compose.onNodeWithTag("section-WALLET").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expanded))
-            compose.onNodeWithText(if (language == "es") "Capturar pagos de Wallet" else "Capture Wallet payments").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(localized.getString(R.string.wallet_enable)).performScrollTo().assertIsDisplayed()
             screenshot("organization-wallet-$language${if (dark) "-dark-large" else ""}.png")
             val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
             File(context.filesDir, "automation-wallet-$language.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

@@ -16,6 +16,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -330,12 +331,143 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideMigrationBackupCleaner(
+        @ApplicationContext context: Context
+    ): com.gastos.local.database.MigrationBackupCleaner =
+        com.gastos.local.database.MigrationBackupCleaner(
+            com.gastos.local.database.PreMigrationDatabaseBackup.backupRoot(context)
+        )
+
+    @Provides
+    @Singleton
+    fun provideAccountLocalStateCleaner(
+        walletPaymentStore: com.gastos.storage.WalletPaymentStore,
+        billingManager: com.gastos.feature.settings.BillingManager
+    ): com.gastos.feature.settings.AccountLocalStateCleaner =
+        object : com.gastos.feature.settings.AccountLocalStateCleaner {
+            override suspend fun clearWalletCapture(): Boolean =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    walletPaymentStore.clearForAccountDeletion()
+                }
+
+            override suspend fun clearBillingState(): Boolean =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    billingManager.clearForAccountDeletion()
+                }
+        }
+
+    @Provides
+    @Singleton
+    fun provideGoogleSessionSignOut(
+        service: com.gastos.feature.backup.SheetsExportService
+    ): com.gastos.repository.GoogleSessionSignOut = service
+
+    @Provides
+    @Singleton
+    fun provideUserStorageCleaner(
+        @ApplicationContext context: Context
+    ): com.gastos.storage.UserStorageCleaner {
+        val filesDir = context.filesDir
+        val noBackupDir = context.noBackupFilesDir
+        val cacheDir = context.cacheDir
+        val registry = com.gastos.storage.UserLocalDataRegistry
+        return com.gastos.storage.UserStorageCleaner(
+            directories = listOf(
+                // Snapshots completos del libro y archivo pendiente de subir a Drive.
+                File(noBackupDir, "sheets-recovery"),
+                File(noBackupDir, "cloud-upload"),
+                // Imágenes de facturas y staging de restauración.
+                File(filesDir, "invoice_images"),
+                File(filesDir, "invoice_images.restore_new"),
+                File(filesDir, "invoice_images.restore_old"),
+                // Capturas y PDFs de borradores de documentos.
+                File(filesDir, "document_drafts"),
+                // Exportaciones financieras y cámaras temporales.
+                File(filesDir, "exports"),
+                File(cacheDir, "report_exports"),
+                File(cacheDir, "camera")
+            ),
+            files = listOf(
+                File(filesDir, "invoice_images.restore_swap"),
+                File(filesDir, "backup_restore_journal.json")
+            ),
+            cacheRoot = cacheDir,
+            cachePrefixes = registry.cachePrefixes,
+            sharedPreferencesNames = registry.sharedPreferencesNames,
+            clearSharedPreferences = { name ->
+                if (name == registry.ENCRYPTED_BILLING_PREFERENCES) {
+                    // Lo borra BillingManager con EncryptedSharedPreferences; abrirlo aquí como
+                    // SharedPreferences normal corrompería el archivo cifrado.
+                    true
+                } else {
+                    context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                        .edit()
+                        .clear()
+                        .commit()
+                }
+            }
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideLocalDatabaseCleaner(
+        database: AppDatabase,
+        outboxDatabase: RemoteSyncOutboxDatabase
+    ): LocalDatabaseCleaner = LocalDatabaseCleaner(
+        clearMain = { database.clearAllTables() },
+        clearOutbox = { outboxDatabase.clearAllTables() },
+        compactMain = { truncateWal(database) },
+        compactOutbox = { truncateWal(outboxDatabase) }
+    )
+
+    @Provides
+    @Singleton
+    fun provideLocalDataCleaner(
+        settingsRepository: com.gastos.feature.settings.SettingsRepository,
+        migrationBackupCleaner: com.gastos.local.database.MigrationBackupCleaner,
+        userStorageCleaner: com.gastos.storage.UserStorageCleaner,
+        localDatabaseCleaner: LocalDatabaseCleaner
+    ): com.gastos.repository.LocalDataCleaner =
+        AppLocalDataCleaner(
+            clearDatabases = { localDatabaseCleaner.clear() },
+            clearSettings = { settingsRepository.clearSensitiveUserData() },
+            clearMigrationBackups = { migrationBackupCleaner.clear() },
+            clearUserFiles = { userStorageCleaner.clear() }
+        )
+
+    /** Compacta la BD y trunca el WAL para que no queden restos de filas borradas. */
+    private fun truncateWal(database: androidx.room.RoomDatabase) {
+        database.openHelper.writableDatabase.execSQL("VACUUM")
+        database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
+    }
+
+    @Provides
+    @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
+        val prepareResult = com.gastos.local.database.PreMigrationDatabaseBackup.prepareForOpen(
+            context = context,
+            databaseName = AppDatabase.DATABASE_NAME,
+            targetVersion = AppDatabase.DATABASE_VERSION
+        )
+        val hasFreshBackup = prepareResult is com.gastos.local.database.PreMigrationDatabaseBackup.BackupResult.Created
+        val recoveredBeforeOpen = prepareResult is com.gastos.local.database.PreMigrationDatabaseBackup.BackupResult.Recovered
+        val dbFile = context.getDatabasePath(AppDatabase.DATABASE_NAME)
+        val backupRoot = com.gastos.local.database.PreMigrationDatabaseBackup.backupRoot(context)
         return Room.databaseBuilder(
             context,
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
+            .openHelperFactory(
+                com.gastos.local.database.PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
+                    dbFile = dbFile,
+                    backupRoot = backupRoot,
+                    targetVersion = AppDatabase.DATABASE_VERSION,
+                    hasFreshPreMigrationBackup = hasFreshBackup,
+                    recoveredBeforeOpen = recoveredBeforeOpen
+                )
+            )
             .addMigrations(*MIGRACIONES_DE_APP)
             .build()
     }

@@ -5,7 +5,8 @@ Cloud Run service for server-side Google Play purchase verification.
 ## Contract
 
 - `GET /` (external Cloud Run health check)
-- `GET /healthz` (application health check)
+- `GET /health` (application health check backed by Firestore)
+- `GET /healthz` (local application health check)
 - `POST /v1/entitlements:verify`
 - `POST /v1/entitlements:reconcile` with Cloud Scheduler OIDC bearer token and `X-Internal-Reconcile-Secret`
 

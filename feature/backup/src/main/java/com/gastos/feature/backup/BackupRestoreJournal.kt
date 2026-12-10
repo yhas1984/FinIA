@@ -51,18 +51,22 @@ internal data class RestoreJournalSettings(
     val darkMode: String,
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),
-    val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap()
+    val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
+    val defaultCountryChosen: Boolean? = false,
+    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup()
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
         defaultCurrency = defaultCurrency,
         defaultCountry = defaultCountry,
+        defaultCountryChosen = defaultCountryChosen,
         darkMode = darkMode,
         dashboardWidgetOrder = dashboardWidgetOrder,
         dashboardHiddenWidgets = dashboardHiddenWidgets,
         floatingButtonPositions = floatingButtonPositions.mapNotNull { (id, position) ->
             position.toDomain()?.let { id to it }
-        }.toMap()
+        }.toMap(),
+        fiscalSetup = fiscalSetup
     )
 
     companion object {
@@ -70,12 +74,14 @@ internal data class RestoreJournalSettings(
             systemInstructions = settings.systemInstructions,
             defaultCurrency = settings.defaultCurrency,
             defaultCountry = settings.defaultCountry,
+            defaultCountryChosen = settings.defaultCountryChosen,
             darkMode = settings.darkMode,
             dashboardWidgetOrder = settings.dashboardWidgetOrder,
             dashboardHiddenWidgets = settings.dashboardHiddenWidgets,
             floatingButtonPositions = settings.floatingButtonPositions.mapValues { (_, position) ->
                 FloatingButtonPositionDto.from(position)
-            }
+            },
+            fiscalSetup = settings.fiscalSetup
         )
     }
 }

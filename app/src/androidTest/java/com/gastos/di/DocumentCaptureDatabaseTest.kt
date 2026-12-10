@@ -251,15 +251,20 @@ class DocumentCaptureDatabaseTest {
         try {
             val draft = (store.start(android.net.Uri.fromFile(source)) as com.gastos.storage.CaptureStart.Draft).value
             uuid = draft.uuid
-            val evidence = DocumentEvidence(ScannedDocument(kind = "ticket", currency = "XYZ", total = 12.50))
+            val invalidCurrency = DocumentEvidence(ScannedDocument(kind = "ticket", currency = "XYZ", total = 12.50))
+            val blocked = store.save(draft.uuid, invalidCurrency) as CaptureSave.ValidationError
+            assertTrue(blocked.issues.any { it.field == "currency" })
+            assertEquals(0, database.invoiceDao().getInvoiceCount())
+            val evidence = DocumentEvidence(ScannedDocument(kind = "ticket", currency = "USD", total = 12.50))
             val saved = store.save(draft.uuid, evidence) as CaptureSave.Saved
             savedPhoto = saved.invoice!!.imagenUri
             assertEquals(12.50, saved.invoice!!.total, 0.0)
-            assertEquals("XYZ", saved.invoice!!.moneda)
+            assertEquals("USD", saved.invoice!!.moneda)
             assertEquals(DocumentValidator.parseDate(saved.invoice!!.evidence!!.document.date), saved.invoice!!.fecha)
             assertEquals(DocumentFieldOrigin.CAPTURE, saved.invoice!!.evidence!!.fieldOrigins["date"])
             assertNull(saved.invoice!!.evidence!!.document.issuer)
-            assertTrue(database.chatMessageDao().getAllMessages().single().visibleText.contains("XYZ"))
+            val visibleText = database.chatMessageDao().getAllMessages().single().visibleText
+            assertTrue("Expected USD or $ in chat message: $visibleText", visibleText.contains("USD") || visibleText.contains("$"))
         } finally {
             uuid?.let { store.discard(it) }
             savedPhoto?.let { images.delete(it) }

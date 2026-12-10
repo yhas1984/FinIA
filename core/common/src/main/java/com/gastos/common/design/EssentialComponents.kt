@@ -33,8 +33,11 @@ import java.util.Date
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EssentialHeader(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    TopAppBar(title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-        maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    TopAppBar(modifier = Modifier.heightIn(min = 64.dp), title = {
+        Text(title, style = if (largeText) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold, maxLines = if (largeText) 1 else 2, overflow = TextOverflow.Ellipsis)
+    },
         navigationIcon = { onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.essential_back)) } } },
         actions = actions, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
 }
@@ -168,6 +171,28 @@ fun MoneySummary(title: String, amount: Double?, currency: String, summary: Conv
     }
 }
 
+/** Botón tonal de marca: violeta, sin invadir el verde reservado a ingresos. */
+@Composable
+fun brandTonalButtonColors(): ButtonColors = ButtonDefaults.filledTonalButtonColors(
+    containerColor = MaterialTheme.colorScheme.primaryContainer,
+    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
+/** Chip seleccionado de marca: violeta; el verde queda para ingresos/éxito. */
+@Composable
+fun brandFilterChipColors(): SelectableChipColors = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
+/** Segmentado seleccionado de marca; sin borde extra para no cambiar el legacy. */
+@Composable
+fun brandSegmentedButtonColors(): SegmentedButtonColors = SegmentedButtonDefaults.colors(
+    activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+    activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
 @Composable
 fun EssentialSection(title: String, initiallyExpanded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -191,7 +216,7 @@ fun PeriodSelector(start: Long?, end: Long?, onChange: (Long?, Long?) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val label = if (start == null) stringResource(R.string.essential_all_periods) else
             DateFormat.getDateInstance(DateFormat.SHORT, locale).format(Date(start)) + " – " + DateFormat.getDateInstance(DateFormat.SHORT, locale).format(Date(end ?: start))
-        FilterChip(selected = true, onClick = { open = true }, label = { Text(label, maxLines = 2) }, leadingIcon = { Icon(Icons.Default.DateRange, null, Modifier.size(18.dp)) })
+        FilterChip(selected = true, onClick = { open = true }, label = { Text(label, maxLines = 2) }, leadingIcon = { Icon(Icons.Default.DateRange, null, Modifier.size(18.dp)) }, colors = brandFilterChipColors())
     }
     if (open) {
         val zone = ZoneId.systemDefault()
@@ -207,7 +232,24 @@ fun PeriodSelector(start: Long?, end: Long?, onChange: (Long?, Long?) -> Unit) {
                 TextButton(onClick = { onChange(null, null); open = false }, modifier = Modifier.padding(horizontal = 16.dp)) {
                     Text(stringResource(R.string.essential_all_periods))
                 }
-                DateRangePicker(state, Modifier.weight(1f, fill = false).heightIn(max = 460.dp))
+                DateRangePicker(
+                    state = state,
+                    modifier = Modifier.weight(1f, fill = false).heightIn(max = 460.dp),
+                    title = {
+                        Text(
+                            "Selecciona el periodo",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    },
+                    headline = {
+                        Text(
+                            if (state.selectedStartDateMillis == null) "Fecha de inicio" else "Fecha de fin",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                )
             }
         }
     }

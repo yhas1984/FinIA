@@ -5,6 +5,7 @@ package com.gastos.feature.backup
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.gastos.extension.SafeLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -102,42 +103,133 @@ internal object BackupCrypto {
     private fun randomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
 }
 
-@Singleton
-class BackupKeyStore @Inject constructor(
-    @ApplicationContext context: Context
-) {
-    private val masterKey = MasterKey.Builder(context)
+/** Seam mínimo sobre `SharedPreferences` para poder probar la recuperación en JVM. */
+internal interface BackupKeyPrefs {
+    fun contains(key: String): Boolean
+    fun getString(key: String, default: String?): String?
+    fun getInt(key: String, default: Int): Int
+    fun putAll(values: Map<String, Any>): Boolean
+    fun clear(): Boolean
+}
+
+private class SharedPreferencesBackupKeyPrefs(
+    private val prefs: android.content.SharedPreferences
+) : BackupKeyPrefs {
+    override fun contains(key: String): Boolean = prefs.contains(key)
+
+    override fun getString(key: String, default: String?): String? = prefs.getString(key, default)
+
+    override fun getInt(key: String, default: Int): Int = prefs.getInt(key, default)
+
+    override fun putAll(values: Map<String, Any>): Boolean {
+        val editor = prefs.edit()
+        values.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Int -> editor.putInt(key, value)
+                else -> error("Tipo no soportado en claves de backup: ${value::class.java.simpleName}")
+            }
+        }
+        return editor.commit()
+    }
+
+    override fun clear(): Boolean = prefs.edit().clear().commit()
+}
+
+internal fun openEncryptedBackupKeyPrefs(context: Context): BackupKeyPrefs {
+    val masterKey = MasterKey.Builder(context)
         .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
         .build()
+    return SharedPreferencesBackupKeyPrefs(
+        EncryptedSharedPreferences.create(
+            context,
+            BackupKeyStore.PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    )
+}
 
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        PREFS_NAME,
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+/** El almacén cifrado no se pudo abrir ni recrear; el flujo se corta con un mensaje, no con un crash. */
+class BackupKeyStoreUnavailableException(message: String) : IllegalStateException(message)
+
+/**
+ * Abre el almacén cifrado y, si está corrupto (Keystore invalidado tras
+ * restauración/cambio de bloqueo), lo borra y lo recrea una vez. Si tampoco
+ * así se puede abrir, devuelve `null`: el flujo se corta con un mensaje claro
+ * en vez de crashear en cada arranque.
+ */
+internal fun openBackupKeyPrefs(
+    openPreferences: () -> BackupKeyPrefs,
+    resetPreferences: () -> Unit
+): BackupKeyPrefs? = try {
+    openPreferences()
+} catch (first: Exception) {
+    SafeLog.w(TAG, "Almacén de claves de backup corrupto; se recrea", first)
+    runCatching(resetPreferences)
+    try {
+        openPreferences()
+    } catch (second: Exception) {
+        SafeLog.w(TAG, "No se pudo recrear el almacén de claves de backup", second)
+        null
+    }
+}
+
+private const val TAG = "BackupKeyStore"
+
+@Singleton
+class BackupKeyStore internal constructor(
+    openPreferences: () -> BackupKeyPrefs,
+    private val resetPreferences: () -> Unit
+) {
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        openPreferences = { openEncryptedBackupKeyPrefs(context) },
+        resetPreferences = { context.deleteSharedPreferences(PREFS_NAME) }
     )
 
-    internal fun isConfigured(): Boolean = prefs.contains(KEY_DATA_KEY)
+    private val prefs: BackupKeyPrefs? = openBackupKeyPrefs(openPreferences, resetPreferences)
+
+    internal fun isConfigured(): Boolean = prefs?.contains(KEY_DATA_KEY) == true
 
     internal fun configure(password: CharArray): BackupKeyMaterial {
+        requirePrefs()
         val material = BackupCrypto.createKeyMaterial(password)
         save(material)
         return material
     }
 
     internal fun requireMaterial(): BackupKeyMaterial {
-        val dataKey = prefs.getString(KEY_DATA_KEY, null)?.let(BackupCrypto::decode)
+        val store = requirePrefs()
+        return try {
+            readMaterial(store)
+        } catch (error: BackupKeyStoreUnavailableException) {
+            throw error
+        } catch (error: Exception) {
+            SafeLog.w(TAG, "Lectura de claves de backup falló; se resetea", error)
+            runCatching(resetPreferences)
+            throw unavailable()
+        }
+    }
+
+    private fun readMaterial(store: BackupKeyPrefs): BackupKeyMaterial {
+        val dataKey = store.getString(KEY_DATA_KEY, null)?.let(BackupCrypto::decode)
             ?: throw IllegalStateException("Configura una contraseña de recuperación primero.")
-        val salt = prefs.getString(KEY_SALT, null)?.let(BackupCrypto::decode)
+        val salt = store.getString(KEY_SALT, null)?.let(BackupCrypto::decode)
             ?: throw IllegalStateException("Configuración de backup incompleta.")
-        val keyIv = prefs.getString(KEY_KEY_IV, null)?.let(BackupCrypto::decode)
+        val keyIv = store.getString(KEY_KEY_IV, null)?.let(BackupCrypto::decode)
             ?: throw IllegalStateException("Configuración de backup incompleta.")
-        val wrappedKey = prefs.getString(KEY_WRAPPED_KEY, null)?.let(BackupCrypto::decode)
+        val wrappedKey = store.getString(KEY_WRAPPED_KEY, null)?.let(BackupCrypto::decode)
             ?: throw IllegalStateException("Configuración de backup incompleta.")
-        val iterations = prefs.getInt(KEY_ITERATIONS, BackupCrypto.DEFAULT_KDF_ITERATIONS)
+        val iterations = store.getInt(KEY_ITERATIONS, BackupCrypto.DEFAULT_KDF_ITERATIONS)
         return BackupKeyMaterial(dataKey, salt, keyIv, wrappedKey, iterations)
     }
+
+    private fun requirePrefs(): BackupKeyPrefs = prefs ?: throw unavailable()
+
+    private fun unavailable() = BackupKeyStoreUnavailableException(
+        "No se pudo acceder al almacén seguro de claves. Reinicia la app; si el problema continúa, vuelve a configurar la contraseña de recuperación."
+    )
 
     internal fun remember(header: EncryptedBackupHeader, dataKey: ByteArray) {
         save(
@@ -152,22 +244,24 @@ class BackupKeyStore @Inject constructor(
     }
 
     internal fun clear() {
-        prefs.edit().clear().apply()
+        check(requirePrefs().clear()) { "No se pudo limpiar la clave de backup." }
     }
 
     private fun save(material: BackupKeyMaterial) {
         check(
-            prefs.edit()
-                .putString(KEY_DATA_KEY, BackupCrypto.encode(material.dataKey))
-                .putString(KEY_SALT, BackupCrypto.encode(material.salt))
-                .putString(KEY_KEY_IV, BackupCrypto.encode(material.keyIv))
-                .putString(KEY_WRAPPED_KEY, BackupCrypto.encode(material.wrappedKey))
-                .putInt(KEY_ITERATIONS, material.iterations)
-                .commit()
+            requirePrefs().putAll(
+                mapOf(
+                    KEY_DATA_KEY to BackupCrypto.encode(material.dataKey),
+                    KEY_SALT to BackupCrypto.encode(material.salt),
+                    KEY_KEY_IV to BackupCrypto.encode(material.keyIv),
+                    KEY_WRAPPED_KEY to BackupCrypto.encode(material.wrappedKey),
+                    KEY_ITERATIONS to material.iterations
+                )
+            )
         ) { "No se pudo guardar la clave de backup." }
     }
 
-    private companion object {
+    internal companion object {
         const val PREFS_NAME = "finai_backup_keys"
         const val KEY_DATA_KEY = "data_key"
         const val KEY_SALT = "salt"

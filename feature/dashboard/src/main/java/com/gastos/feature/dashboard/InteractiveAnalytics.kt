@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gastos.common.design.LocalReformEnabled
 import com.gastos.domain.model.TransactionCategories
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -167,11 +168,28 @@ private fun AnalyticsTypeToggle(
 ) {
     SingleChoiceSegmentedButtonRow(modifier = modifier) {
         AnalyticsType.entries.forEachIndexed { index, option ->
+            val reform = LocalReformEnabled.current
+            val colors = if (reform) {
+                if (option == AnalyticsType.GASTOS) {
+                    SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                } else {
+                    SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            } else {
+                SegmentedButtonDefaults.colors()
+            }
             SegmentedButton(
                 modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
                 selected = type == option,
                 onClick = { onTypeChange(option) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = AnalyticsType.entries.size),
+                colors = colors,
                 label = {
                     Text(
                         text = if (option == AnalyticsType.GASTOS) {
@@ -275,8 +293,8 @@ private fun DonutChart(
                 text = total,
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 2.dp),
-                minFontSize = 14.sp,
+                modifier = Modifier.padding(top = 2.dp, start = 32.dp, end = 32.dp),
+                minFontSize = 12.sp,
                 textAlign = TextAlign.Center
             )
         }

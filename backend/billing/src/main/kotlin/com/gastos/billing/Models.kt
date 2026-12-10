@@ -7,7 +7,13 @@ data class VerifyEntitlementRequest(
     val packageName: String,
     val productId: String,
     val purchaseToken: String,
-    val playIntegrityToken: String? = null
+    val playIntegrityToken: String? = null,
+    /**
+     * Identificador anónimo de la instalación (`InstallAttribution.anonymousInstallId`).
+     * Opcional para no romper clientes ya publicados, pero sin él el servidor sabe que alguien pagó
+     * y no por qué canal llegó: el ingreso activo queda tan ciego como el pasivo.
+     */
+    val installId: String? = null
 )
 
 @Serializable
@@ -41,7 +47,9 @@ data class EntitlementRecord(
     val productId: String,
     val orderId: String?,
     val status: String,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /** Canal de origen de la compra. Nulo en las compras anteriores a este contrato. */
+    val installId: String? = null
 )
 
 data class BillingConfig(
@@ -77,4 +85,17 @@ data class BillingConfig(
 
 class ClientInputException(message: String) : RuntimeException(message)
 class PurchaseNotEntitledException : RuntimeException("Purchase is not entitled")
-class ExternalServiceException(message: String) : RuntimeException(message)
+
+/**
+ * Fallo del servicio de Google Play (o de su autenticación) al verificar una compra.
+ *
+ * Existe para que el cliente pueda distinguir «este token no vale» de «el backend está caído»:
+ * antes, cualquier respuesta no-2xx de Google se convertía en un 503 genérico y un usuario con una
+ * compra legítima veía exactamente el mismo error que si el servidor estuviera roto, sin rastro del
+ * motivo ni en el cliente ni en las métricas.
+ *
+ * Ojo con el 404: Play devuelve 404 tanto si el token no existe como si el paquete o el producto
+ * de la configuración no existen. Desde aquí son indistinguibles; el log dice cuál llegó y la
+ * revisión de la configuración de Play es cosa de quien lea ese log.
+ */
+class UpstreamPlayException(val upstreamStatus: Int, message: String) : RuntimeException(message)

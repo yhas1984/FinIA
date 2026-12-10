@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import java.util.Calendar
-import java.util.Locale
 /** Widget mensual con totales diarios y acceso al detalle de cada día. */
 @Composable
 fun FinancialCalendarCard(
@@ -34,8 +33,10 @@ fun FinancialCalendarCard(
     todayDay: Int?,
     onDayClick: (Int) -> Unit,
     onPreviousMonth: () -> Unit,
-    onNextMonth: () -> Unit
+    onNextMonth: () -> Unit,
+    formatAmount: (Double) -> String
 ) {
+    val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f
     val dayDataByNumber = days.associateBy { it.day }
     val gridDays = calendarGridDays(month)
     val weekdays = listOf(
@@ -111,6 +112,8 @@ fun FinancialCalendarCard(
                         isSelected = day != null && day == selectedDay,
                         isToday = day != null && day == todayDay,
                         isFuture = day != null && todayDay != null && day > todayDay,
+                        tallCell = largeFont,
+                        formatAmount = formatAmount,
                         onClick = { day?.let(onDayClick) }
                     )
                 }
@@ -146,6 +149,8 @@ private fun RowScope.CalendarDayCell(
     isSelected: Boolean,
     isToday: Boolean,
     isFuture: Boolean,
+    tallCell: Boolean,
+    formatAmount: (Double) -> String,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(10.dp)
@@ -165,7 +170,7 @@ private fun RowScope.CalendarDayCell(
     Box(
         modifier = Modifier
             .weight(1f)
-            .aspectRatio(0.82f)
+            .aspectRatio(if (tallCell) 0.62f else 0.82f)
             .padding(2.dp)
             .clip(shape)
             .background(background)
@@ -187,7 +192,7 @@ private fun RowScope.CalendarDayCell(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = contentColor
                 )
-                if (data != null) {
+                if (data != null && !tallCell) {
                     Row(
                         modifier = Modifier.padding(top = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -209,19 +214,22 @@ private fun RowScope.CalendarDayCell(
                             )
                         }
                     }
-                    Text(
+                    AutoSizeMonetaryText(
                         text = if (data.balanceUnavailable) stringResource(R.string.rate_missing_short)
-                            else compactBalance(data.balance) + if (data.expensePartial || data.incomePartial) "*" else "",
+                            else calendarCellBalance(data.balance, formatAmount) +
+                                if (data.expensePartial || data.incomePartial) "*" else "",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Medium
                         ),
+                        modifier = Modifier.fillMaxWidth(),
                         color = when {
                             data.balance > 0.0 -> MaterialTheme.colorScheme.secondary
                             data.balance < 0.0 -> MaterialTheme.colorScheme.error
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        maxLines = 1
+                        minFontSize = 8.sp,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -283,10 +291,15 @@ fun CalendarDayDetailSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
+            val hasAmounts = dayData != null && (dayData.gastos != 0.0 || dayData.ingresos != 0.0)
             MovementList(
                 movements = movements,
                 fmt = fmt,
-                emptyText = stringResource(R.string.no_convertible_movements_day),
+                emptyText = if (!hasAmounts && movements.isEmpty()) {
+                    stringResource(R.string.no_movements_day)
+                } else {
+                    stringResource(R.string.no_convertible_movements_day)
+                },
                 onOpenMovement = onOpenMovement
             )
         }
@@ -360,15 +373,12 @@ internal fun calendarGridDays(month: MonthRef): List<Int?> {
     return cells + List((7 - cells.size % 7) % 7) { null }
 }
 
-private fun compactBalance(amount: Double): String {
-    val sign = if (amount > 0.0) "+" else if (amount < 0.0) "-" else ""
-    val absolute = kotlin.math.abs(amount)
-    return if (absolute >= 1000.0) {
-        "$sign${"%.1f".format(Locale.ROOT, absolute / 1000.0)}k"
-    } else {
-        "$sign${"%.0f".format(Locale.ROOT, absolute)}"
-    }
-}
+/**
+ * Importe exacto del día con la moneda activa. No redondea: el calendario debe
+ * cuadrar con la lista de movimientos (`-1,23 €`, no `-1`).
+ */
+internal fun calendarCellBalance(amount: Double, formatAmount: (Double) -> String): String =
+    formatAmount(amount)
 
 @Composable
 private fun calendarAmount(amount: Double, unavailable: Boolean, partial: Boolean, fmt: (Double) -> String): String =

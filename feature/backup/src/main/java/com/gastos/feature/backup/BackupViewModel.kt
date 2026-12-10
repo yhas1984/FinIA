@@ -45,6 +45,19 @@ import java.util.*
 import javax.inject.Inject
 
 
+/**
+ * La reseña in-app se gana con una exportación real, no con la vista previa.
+ * [preview] abre el informe con `ACTION_VIEW`; no crea ni comparte un archivo
+ * con el usuario y no debe hacer elegible la reseña.
+ */
+internal suspend fun recordReportExportForReview(
+    tracker: com.gastos.domain.review.InAppReviewTracker?,
+    preview: Boolean
+) {
+    if (preview) return
+    runCatching { tracker?.recordExportCompleted() }
+}
+
 data class BackupUiState(
     val sheetsRecoveryLoading: Boolean = false,
     val sheetsRecoverySnapshots: List<SheetsRecoveryInfo>? = null,
@@ -53,8 +66,11 @@ data class BackupUiState(
     val appearanceApplying: Boolean = false,
     val appearanceError: String? = null,
     val reportProgress: Float = 0f,
+    /** Contadores del último libro generado, para el aviso de cobertura. */
+    val ledgerStats: LedgerStats? = null,
     val cloudListError: String? = null,
     val sheetsError: String? = null,
+    val sheetsPendingCreation: Boolean = false,
     val sheetsSyncError: String? = null,
     val sheetsPending: Int = 0,
     val sheetsFailed: Int = 0,
@@ -78,12 +94,17 @@ data class BackupUiState(
     val restoreState: BackupRestoreState = BackupRestoreState.Idle,
     val error: String? = null,
     val fiscalSummary: FiscalSummary? = null,
+    val isFiscalLoading: Boolean = false,
+    val fiscalError: Boolean = false,
     val fiscalYear: Int = 0,
     /** Mes o trimestre según el periodo del país; en un país mensual es el mes. */
     val fiscalMonthOrQuarter: Int = 0,
     val fiscalConfig: com.gastos.domain.model.CountryFiscalConfig? = null,
     /** Periodo de declaración elegido por el usuario cuando el país no lo tiene verificado. */
-    val fiscalRequestedPeriod: VatPeriodType = VatPeriodType.MONTHLY
+    val fiscalRequestedPeriod: VatPeriodType = VatPeriodType.MONTHLY,
+    val isAutonomo: Boolean = true,
+    /** Aviso único en Trimestres para quien aún no confirmó su situación fiscal. */
+    val showFiscalSetupNotice: Boolean = false
 ) {
     val isRestoring: Boolean
         get() = restoreState is BackupRestoreState.Running
@@ -129,20 +150,31 @@ class BackupViewModel @Inject constructor(
     private val snapshots: com.gastos.repository.BackupDataRepository,
     /** Flujo del país fiscal elegido; al final y opcional para no romper construcciones existentes. */
     private val fiscalCountryPreference: com.gastos.repository.FiscalCountryPreference? = null,
-    private val inAppReviewTracker: com.gastos.domain.review.InAppReviewTracker? = null
+    private val inAppReviewTracker: com.gastos.domain.review.InAppReviewTracker? = null,
+    private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null,
+    private val fiscalProfilePreference: com.gastos.repository.FiscalProfilePreference? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
     private var observedCloudSuccessAt: Long? = cloudBackupPreferences.status().lastSuccessAt
+    private val fiscalManualInputsStore = FiscalManualInputsStore(context)
 
     init {
         refreshFiscalSummary()
+        viewModelScope.launch {
+            userProfileModePreference?.userProfileMode?.collect { mode ->
+                _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+            }
+        }
         // Si el usuario cambia el país fiscal o la moneda, el informe se recalcula solo. Antes se
         // quedaba con el país y la moneda anteriores hasta salir de la pantalla y volver a entrar.
         viewModelScope.launch {
             val countryFlow = fiscalCountryPreference?.defaultCountry ?: flowOf("")
-            combine(currencyPreference.defaultCurrency, countryFlow) { _, _ -> Unit }
+            val setupFlow = fiscalProfilePreference?.fiscalSetup
+                ?: flowOf(com.gastos.domain.model.SpanishFiscalSetup())
+            val profileFlow = userProfileModePreference?.userProfileMode ?: flowOf(null)
+            combine(currencyPreference.defaultCurrency, countryFlow, setupFlow, profileFlow) { _, _, _, _ -> Unit }
                 .drop(1)
                 .collect { refreshFiscalSummary() }
         }
@@ -253,9 +285,9 @@ class BackupViewModel @Inject constructor(
      * Exporta los datos al Google Sheet vinculado o crea uno si no existe.
      * El resultado (URL del sheet) se expone en [BackupUiState.sheetsUrl].
      */
-    fun exportToSheets(rebuild: Boolean = false) {
+    fun exportToSheets(rebuild: Boolean = false, discardMissingCreation: Boolean = false) {
         if (_uiState.value.isExportingSheets) return
-        _uiState.update { it.copy(isExportingSheets = true, sheetsError = null, sheetsSynced = false) }
+        _uiState.update { it.copy(isExportingSheets = true, sheetsError = null, sheetsPendingCreation = false, sheetsSynced = false) }
         viewModelScope.launch {
             try {
                 val account = sheetsExportService.getLastSignedInAccount()
@@ -279,7 +311,7 @@ class BackupViewModel @Inject constructor(
                 }
                 val (invoices, incomes, products) = loadData()
                 val (url, spreadsheetId) = sheetsExportService.exportToSheets(
-                    account, invoices, incomes, products, existingId
+                    account, invoices, incomes, products, existingId, discardMissingCreation
                 )
                 sheetsSyncManager.setSpreadsheetId(account, spreadsheetId)
                 val remaining = sheetsSyncManager.syncChanges()
@@ -290,17 +322,30 @@ class BackupViewModel @Inject constructor(
                 _uiState.update { it.copy(isExportingSheets = false) }
                 throw cancelled
             } catch (e: Exception) {
+                val code = sheetsFailureCode(e)
                 _uiState.update {
                     it.copy(
                         isExportingSheets = false,
-                        sheetsError = sheetsErrorMessage(context, sheetsFailureCode(e))
+                        sheetsPendingCreation = code == "SHEETS_CREATION_PENDING",
+                        sheetsError = sheetsErrorMessage(context, code)
                     )
                 }
             }
         }
     }
 
-    fun clearSheetsResult() { _uiState.update { it.copy(sheetsError = null) } }
+    /**
+     * The user explicitly discards a creation token after Drive confirmed that no file carries it.
+     * The next export creates one workbook; it never reuses an unverified marker.
+     */
+    fun discardPendingSheetsCreation() {
+        if (sheetsExportService.getLastSignedInAccount() == null) return
+        _uiState.update { it.copy(sheetsPendingCreation = false, sheetsError = null) }
+        // Re-check the token inside the same export; only a still-missing file is cleared.
+        exportToSheets(discardMissingCreation = true)
+    }
+
+    fun clearSheetsResult() { _uiState.update { it.copy(sheetsError = null, sheetsPendingCreation = false) } }
     fun loadSheetsRecovery() {
         if (_uiState.value.sheetsRecoveryLoading) return
         viewModelScope.launch {
@@ -641,11 +686,22 @@ class BackupViewModel @Inject constructor(
 
     private fun exportReport(context: Context, destination: Uri?, format: ReportFormat, preview: Boolean = false) {
         if (_uiState.value.isExporting) return
-        _uiState.update { it.copy(isExporting = true, exportResult = null, reportProgress = 0f) }
+        if (format == ReportFormat.CSV && !premiumStatus.isPremium.value) {
+            _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
+            return
+        }
+        _uiState.update { it.copy(isExporting = true, exportResult = null, reportProgress = 0f, ledgerStats = null) }
         reportJob = viewModelScope.launch {
             var temporary: File? = null
             try {
-                val file = reportWriter.generateReport(format, reportFilter, reportDetail) { progress -> _uiState.update { it.copy(reportProgress = progress) } }
+                val ledger = if (format == ReportFormat.CSV) {
+                    reportWriter.generateLedger(reportFilter) { progress ->
+                        _uiState.update { it.copy(reportProgress = progress) }
+                    }
+                } else null
+                val file = ledger?.file ?: reportWriter.generateReport(format, reportFilter, reportDetail) { progress ->
+                    _uiState.update { it.copy(reportProgress = progress) }
+                }
                 temporary = file
                 if (destination != null) kotlinx.coroutines.withContext(Dispatchers.IO) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -668,8 +724,8 @@ class BackupViewModel @Inject constructor(
                     }
                     context.startActivity((if (preview) intent else Intent.createChooser(intent, context.getString(R.string.share_chooser))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                runCatching { inAppReviewTracker?.recordExportCompleted() }
-                _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready))) }
+                recordReportExportForReview(inAppReviewTracker, preview)
+                _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger?.stats) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(exportResult = null) }
                 throw cancelled
@@ -694,12 +750,95 @@ class BackupViewModel @Inject constructor(
     }
 
     fun setFiscalPeriod(year: Int, monthOrQuarter: Int) {
-        _uiState.update { it.copy(fiscalYear = year, fiscalMonthOrQuarter = monthOrQuarter) }
+        _uiState.update { it.copy(fiscalYear = year, fiscalMonthOrQuarter = monthOrQuarter, isFiscalLoading = true, fiscalError = false) }
+        refreshFiscalSummary()
+    }
+
+    fun setFiscalQuarter(year: Int, quarter: Int) {
+        val month = ((quarter.coerceIn(1, 4) - 1) * 3) + 1
+        setFiscalPeriod(year, month)
+    }
+
+    fun shareExpenseLedgerCsv(onExportGenerated: () -> Unit = {}) {
+        if (_uiState.value.isExporting) return
+        if (!premiumStatus.isPremium.value) {
+            _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
+            return
+        }
+        _uiState.update { it.copy(isExporting = true, exportResult = null, ledgerStats = null) }
+        reportJob = viewModelScope.launch {
+            try {
+                fiscalRefreshJob?.join()
+                val summary = _uiState.value.fiscalSummary ?: throw IllegalStateException(context.getString(R.string.fiscal_empty))
+                val filter = com.gastos.domain.model.ReportFilter(
+                    startInclusive = summary.period.startInclusive,
+                    endExclusive = summary.period.endExclusive,
+                    kind = com.gastos.domain.model.DocumentKind.EXPENSE
+                )
+                val ledger = reportWriter.generateLedger(filter) { progress ->
+                    _uiState.update { it.copy(reportProgress = progress) }
+                }
+                val content = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", ledger.file)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = ReportFormat.CSV.mime
+                    putExtra(Intent.EXTRA_STREAM, content)
+                    clipData = android.content.ClipData.newRawUri("FinAI libro", content)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try {
+                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    saveFileToDownloads(ledger.file, ReportFormat.CSV.mime)
+                }
+                onExportGenerated()
+                runCatching { inAppReviewTracker?.recordExportCompleted() }
+                _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger.stats) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.share_error, error.message.orEmpty()))) }
+            } finally {
+                _uiState.update { it.copy(isExporting = false) }
+            }
+        }
+    }
+
+    private fun saveFileToDownloads(file: File, mimeType: String) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, file.name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+    }
+
+    private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
+
+    fun saveFiscalManualInputs(year: Int, quarter: Int, amortizations: Double, hardToJustify: Double,
+        previous130Payments: Double?, vatCompensation: Double, prior130NegativeBalance: Double = 0.0) {
+        fiscalManualInputsStore.save(FiscalManualInputs(
+            year = year,
+            quarter = quarter,
+            amortizations = java.math.BigDecimal.valueOf(amortizations.coerceAtLeast(0.0)),
+            hardToJustifyAdjustment = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
+            previous130Payments = previous130Payments?.let { java.math.BigDecimal.valueOf(it.coerceAtLeast(0.0)) },
+            vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0)),
+            prior130NegativeBalance = java.math.BigDecimal.valueOf(prior130NegativeBalance.coerceAtLeast(0.0))
+        ))
         refreshFiscalSummary()
     }
 
     fun refreshFiscalSummary() {
-        viewModelScope.launch {
+        fiscalRefreshJob?.cancel()
+        _uiState.update { it.copy(isFiscalLoading = true, fiscalError = false) }
+        fiscalRefreshJob = viewModelScope.launch {
             try {
                 val calendar = Calendar.getInstance()
                 val year = _uiState.value.fiscalYear.takeIf { it > 0 } ?: calendar.get(Calendar.YEAR)
@@ -724,21 +863,59 @@ class BackupViewModel @Inject constructor(
                     incomes = data.incomes,
                     fiscalConfig = config
                 )
+                // El bloque fiscal español depende de la situación fiscal confirmada, no del país
+                // o los documentos: así una app configurada en otro país sigue mostrando 303/130
+                // si el usuario confirmó que tributa en España con un modelo soportado.
+                val isAutonomo = userProfileModePreference?.userProfileMode?.value
+                    ?.let { it != com.gastos.domain.model.UserProfileMode.PARTICULAR }
+                    ?: _uiState.value.isAutonomo
+                val fiscalSetup = fiscalProfilePreference?.fiscalSetup?.value
+                val calculateSpanishBlock = isAutonomo && (
+                    fiscalSetup == null ||
+                    !fiscalSetup.isConfirmed ||
+                    fiscalSetup.country.equals("ES", ignoreCase = true)
+                )
+                val spanishQuarter = period.quarter ?: ((selector - 1) / 3 + 1)
+                val quarterSummary = if (calculateSpanishBlock) {
+                    SpanishFiscalEngine.calculate(
+                        year = period.year,
+                        quarter = spanishQuarter,
+                        invoices = data.invoices,
+                        incomes = data.incomes,
+                        manual = fiscalManualInputsStore.get(period.year, spanishQuarter),
+                        setup = fiscalSetup ?: com.gastos.domain.model.SpanishFiscalSetup()
+                    )
+                } else null
+                // El prompt de situación fiscal se muestra una sola vez a quien aún no la
+                // confirmó; no se repite al volver a Trimestres.
+                val noticePending = calculateSpanishBlock &&
+                    (fiscalSetup == null || !fiscalSetup.isConfirmed) &&
+                    (fiscalProfilePreference?.fiscalSetupNoticeSeen()?.not() ?: false)
                 _uiState.update {
                     it.copy(
-                        fiscalSummary = summary,
+                        fiscalSummary = summary.alignedWithQuarter(quarterSummary),
+                        isFiscalLoading = false,
+                        fiscalError = false,
                         fiscalYear = year,
                         fiscalMonthOrQuarter = selector,
                         fiscalConfig = config,
-                        fiscalRequestedPeriod = requested
+                        fiscalRequestedPeriod = requested,
+                        showFiscalSetupNotice = noticePending
                     )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // El resumen es informativo: si no se puede calcular, se deja vacío sin romper la pantalla.
-                _uiState.update { it.copy(fiscalSummary = null) }
+                // El resumen es informativo: si no se puede calcular, se marca error con reintento.
+                _uiState.update { it.copy(fiscalSummary = null, isFiscalLoading = false, fiscalError = true) }
             }
+        }
+    }
+
+    fun dismissFiscalSetupNotice() {
+        _uiState.update { it.copy(showFiscalSetupNotice = false) }
+        viewModelScope.launch {
+            fiscalProfilePreference?.markFiscalSetupNoticeSeen()
         }
     }
 
@@ -753,11 +930,14 @@ class BackupViewModel @Inject constructor(
         return codes.maxByOrNull { it.value }?.key ?: "ES"
     }
 
-    fun shareFiscalSummary(format: ReportFormat) = exportFiscalSummary(null, format)
+    fun shareFiscalSummary(format: ReportFormat, onExportGenerated: () -> Unit = {}) =
+        exportFiscalSummary(null, format, onExportGenerated)
 
-    fun exportFiscalSummary(uri: Uri?, format: ReportFormat) {
+    fun exportFiscalSummary(uri: Uri?, format: ReportFormat, onExportGenerated: () -> Unit = {}) {
         if (_uiState.value.isExporting) return
-        if (!premiumStatus.isPremium.value) {
+        // vc44: solo el CSV del resumen es Premium. El PDF del trimestre es gratis para
+        // todos: es el anzuelo del canal de gestoría y no puede chocar con un muro.
+        if (format == ReportFormat.CSV && !premiumStatus.isPremium.value) {
             _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
             return
         }
@@ -765,8 +945,10 @@ class BackupViewModel @Inject constructor(
         reportJob = viewModelScope.launch {
             var temporary: File? = null
             try {
+                fiscalRefreshJob?.join()
                 val summary = _uiState.value.fiscalSummary ?: run {
                     refreshFiscalSummary()
+                    fiscalRefreshJob?.join()
                     _uiState.value.fiscalSummary
                 } ?: throw IllegalStateException(context.getString(R.string.fiscal_empty))
                 val file = fiscalSummaryWriter.generate(
@@ -794,8 +976,13 @@ class BackupViewModel @Inject constructor(
                         clipData = android.content.ClipData.newRawUri("FinAI IVA", content)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    try {
+                        context.startActivity(Intent.createChooser(intent, context.getString(R.string.share_chooser)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        saveFileToDownloads(file, format.mime)
+                    }
                 }
+                onExportGenerated()
                 runCatching { inAppReviewTracker?.recordExportCompleted() }
                 _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready))) }
             } catch (cancelled: CancellationException) {
