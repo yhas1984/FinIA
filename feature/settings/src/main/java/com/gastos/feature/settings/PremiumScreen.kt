@@ -88,15 +88,20 @@ fun PremiumScreen(
     }
 
     val purchaseLifetimePro: () -> Unit = {
-        val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
-        when (proPurchaseDecision(
-            accountRequired = accountMode != null,
-            hasProduct = uiState.productDetails != null
-        )) {
-            ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
-            ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
-            ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
-                viewModel.purchasePremium(activity)
+        if (uiState.hasLifetimePro || uiState.hasStoredLifetimePro || !uiState.isPurchaseStateKnown) {
+            // Nunca se abre un checkout si la compra ya existe o aún no se ha comprobado.
+            viewModel.refreshBilling()
+        } else {
+            val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
+            when (proPurchaseDecision(
+                accountRequired = accountMode != null,
+                hasProduct = uiState.productDetails != null
+            )) {
+                ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
+                ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
+                ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
+                    viewModel.purchasePremium(activity)
+                }
             }
         }
     }
@@ -200,6 +205,7 @@ fun PremiumScreen(
                     isLinked = isAiSessionLinked,
                     isSessionStale = isAiSessionStale,
                     isDeviceUnlinked = accountState.session.deviceUnlinked,
+                    hasPendingPurchase = uiState.hasAiPendingPurchase,
                     warning = accountState.session.warning
                         .takeIf { accountState.linkError == null },
                     isPriceLoading = pricesLoading,
@@ -400,24 +406,31 @@ fun PremiumScreen(
                     ) {
                         Text("Gestionar suscripción en Play")
                     }
-                    if (!uiState.hasLifetimePro) {
+                    if (premiumBuyVisible(
+                            hasLifetimePro = uiState.hasLifetimePro,
+                            hasStoredLifetimePro = uiState.hasStoredLifetimePro,
+                            isPurchaseStateKnown = uiState.isPurchaseStateKnown,
+                            isBillingConnecting = uiState.isBillingConnecting,
+                            hasPrice = proPrice != null,
+                            staticFlow = staticPro
+                        )
+                    ) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        if (proPrice != null) {
-                            OutlinedButton(
-                                onClick = purchaseLifetimePro,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) {
-                                Text("Comprar Pro de por vida · $proPrice")
-                            }
-                        } else {
-                            PriceLoadNotice(
-                                isLoading = pricesLoading,
-                                hasPrice = false,
-                                onRetry = retryPrices,
-                                retryLabel = stringResource(R.string.settings_retry_pro_price)
-                            )
+                        OutlinedButton(
+                            onClick = purchaseLifetimePro,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text("Comprar Pro de por vida · $proPrice")
                         }
+                    } else if (!uiState.hasLifetimePro && !uiState.hasStoredLifetimePro && proPrice == null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PriceLoadNotice(
+                            isLoading = pricesLoading,
+                            hasPrice = false,
+                            onRetry = retryPrices,
+                            retryLabel = stringResource(R.string.settings_retry_pro_price)
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -554,7 +567,15 @@ fun PremiumScreen(
                 }
 
                 if (!staticPro) {
-                    if (proPrice != null) {
+                    if (premiumBuyVisible(
+                            hasLifetimePro = uiState.hasLifetimePro,
+                            hasStoredLifetimePro = uiState.hasStoredLifetimePro,
+                            isPurchaseStateKnown = uiState.isPurchaseStateKnown,
+                            isBillingConnecting = uiState.isBillingConnecting,
+                            hasPrice = proPrice != null,
+                            staticFlow = staticPro
+                        )
+                    ) {
                         Button(
                             onClick = purchaseLifetimePro,
                             modifier = Modifier
@@ -574,24 +595,46 @@ fun PremiumScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    TextButton(
-                        onClick = {
-                            if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
-                                previewState = ProPurchaseState.RESTORE_NOT_FOUND
-                            } else if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.RESTORE) != null) {
-                                showAccountFor = ProFlowAction.RESTORE
-                            } else {
-                                viewModel.refreshBilling()
-                            }
-                        },
-                        enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .minimumInteractiveComponentSize()
+                    } else if ((!uiState.isPurchaseStateKnown || uiState.isBillingConnecting) &&
+                        uiState.purchaseError == null
                     ) {
-                        Text("Restaurar compra")
+                        Text(
+                            text = if (uiState.isBillingConnecting) {
+                                "Conectando con Google Play…"
+                            } else {
+                                "Comprobando tu compra en Google Play…"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    } else if (uiState.hasStoredLifetimePro && !uiState.hasLifetimePro) {
+                        Text(
+                            text = "Tu compra de Pro está guardada en este móvil, pero Google Play no la ha confirmado. Pulsa «Restaurar compra».",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    if (!uiState.hasLifetimePro) {
+                        TextButton(
+                            onClick = {
+                                if (com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW) {
+                                    previewState = ProPurchaseState.RESTORE_NOT_FOUND
+                                } else if (!accountState.isSignedIn && proAccountModeFor(ProFlowAction.RESTORE) != null) {
+                                    showAccountFor = ProFlowAction.RESTORE
+                                } else {
+                                    viewModel.refreshBilling()
+                                }
+                            },
+                            enabled = !com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Text("Restaurar compra")
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
@@ -838,10 +881,12 @@ internal fun aiIncludedPurchaseState(
     isPlayActive: Boolean,
     isLinked: Boolean,
     isSessionStale: Boolean = false,
-    isDeviceUnlinked: Boolean = false
+    isDeviceUnlinked: Boolean = false,
+    hasPendingPurchase: Boolean = false
 ): AiIncludedPurchaseState {
     val playUnlinked = isPlayActive && !isLinked
-    val canBuy = !isLinked && !isPlayActive && !isSessionStale && !isDeviceUnlinked
+    val canBuy = !isLinked && !isPlayActive && !isSessionStale && !isDeviceUnlinked &&
+        !hasPendingPurchase
     return AiIncludedPurchaseState(
         // Un móvil expulsado no debe comprar otra vez ni reintentar /status: la tarjeta
         // muestra «Recuperar este móvil» y llama a /session tras la confirmación.
@@ -874,6 +919,20 @@ internal fun aiIncludedSeePlansVisible(
  */
 internal fun premiumAiSectionAtTop(focusAiIncluded: Boolean, isAiIncludedEnabled: Boolean): Boolean =
     focusAiIncluded && isAiIncludedEnabled
+
+/**
+ * El checkout de Pro solo se ofrece cuando Play ya confirmó que no hay compra.
+ * Con una compra guardada (aunque la verificación haya caducado) se restaura, no se compra.
+ */
+internal fun premiumBuyVisible(
+    hasLifetimePro: Boolean,
+    hasStoredLifetimePro: Boolean,
+    isPurchaseStateKnown: Boolean,
+    isBillingConnecting: Boolean,
+    hasPrice: Boolean,
+    staticFlow: Boolean
+): Boolean = !staticFlow && !hasLifetimePro && !hasStoredLifetimePro &&
+    isPurchaseStateKnown && !isBillingConnecting && hasPrice
 
 /** Los estados que puede mostrar la cabecera de Premium. */
 internal enum class PremiumPlanStatus { LIFETIME_PRO, AI_INCLUDED_PRO, AI_INCLUDED_STALE, NONE }
@@ -918,6 +977,7 @@ internal fun AiIncludedSection(
     isLinked: Boolean = false,
     isSessionStale: Boolean = false,
     isDeviceUnlinked: Boolean = false,
+    hasPendingPurchase: Boolean = false,
     warning: String? = null,
     isPriceLoading: Boolean = false,
     highlightFocus: Boolean = false,
@@ -933,7 +993,8 @@ internal fun AiIncludedSection(
         isPlayActive = isPlayActive,
         isLinked = isLinked,
         isSessionStale = isSessionStale,
-        isDeviceUnlinked = isDeviceUnlinked
+        isDeviceUnlinked = isDeviceUnlinked,
+        hasPendingPurchase = hasPendingPurchase
     )
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1060,6 +1121,14 @@ internal fun AiIncludedSection(
                 warning?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
+            }
+            if (hasPendingPurchase && purchaseState.showPurchaseButtons) {
+                Text(
+                    text = "Compra pendiente en Google Play. Los planes se activarán cuando Google la confirme; " +
+                        "no se abrirá otro pago mientras tanto.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (purchaseState.showPurchaseButtons) {
                 PriceLoadNotice(

@@ -34,11 +34,17 @@ data class SettingsUiState(
     val apiKeyValidation: ApiKeyValidation = ApiKeyValidation.None,
     val isPremium: Boolean = false,
     val hasLifetimePro: Boolean = false,
+    /** Compra guardada en este móvil aunque su verificación haya caducado. */
+    val hasStoredLifetimePro: Boolean = false,
+    /** Play ya respondió si hay compra; hasta entonces no se ofrece comprar. */
+    val isPurchaseStateKnown: Boolean = false,
     val productDetails: ProductDetails? = null,
     val isBillingConnecting: Boolean = false,
     val isPriceLoading: Boolean = true,
     val purchaseError: String? = null,
     val hasPendingPurchase: Boolean = false,
+    /** Pendiente de la suscripción IA, independiente del pago único. */
+    val hasAiPendingPurchase: Boolean = false,
     val billingNotice: String? = null,
     val isDebug: Boolean = false,
     val ratesAsOf: Long? = null,
@@ -184,6 +190,16 @@ class SettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            billingManager.hasStoredLifetimePro.collect { stored ->
+                _uiState.update { it.copy(hasStoredLifetimePro = stored) }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.isPurchaseStateKnown.collect { known ->
+                _uiState.update { it.copy(isPurchaseStateKnown = known) }
+            }
+        }
+        viewModelScope.launch {
             billingManager.productDetails.collect { details ->
                 _uiState.update { it.copy(productDetails = details) }
             }
@@ -206,6 +222,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             billingManager.hasPendingPurchase.collect { hasPending ->
                 _uiState.update { it.copy(hasPendingPurchase = hasPending) }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.hasAiPendingPurchase.collect { hasPending ->
+                _uiState.update { it.copy(hasAiPendingPurchase = hasPending) }
             }
         }
         viewModelScope.launch {

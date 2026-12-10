@@ -119,15 +119,21 @@ class BillingGraceRegressionTest {
         assertFalse(manager().isPremium.value)
         assertNull(values["last_verified_at"])
     }
-    @Test fun `new purchases and undated legacy flag cannot gain grace from an outage`() = billingTest {
+    @Test fun `an undated legacy flag cannot gain grace from an outage`() = billingTest {
         values["play_premium"] = true
         coEvery { client.verifyPurchase(any(), any()) } returns EntitlementVerification.Unavailable
         val m = manager()
         assertFalse(m.isPremium.value)
+    }
+    @Test fun `a fresh purchase keeps bounded optimistic pro while the server is down`() = billingTest {
+        coEvery { client.verifyPurchase(any(), any()) } returns EntitlementVerification.Unavailable
+        val m = manager()
         m.onPurchasesUpdated(ok, mutableListOf(purchase("new")))
         runCurrent()
-        assertFalse(m.isPremium.value)
-        assertNull(values["last_verified_at"])
+        assertTrue("Play confirmó el cobro", m.isPremium.value)
+        assertNull("la gracia optimista no renueva la verificación", values["last_verified_at"])
+        val grace = values["unverified_play_premium_until"]
+        assertTrue(grace is Long && grace > System.currentTimeMillis())
     }
     @Test fun `expiry is enforced while open and on resume`() = billingTest {
         seed()
