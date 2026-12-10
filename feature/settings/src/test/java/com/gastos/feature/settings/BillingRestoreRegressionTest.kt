@@ -723,6 +723,225 @@ class BillingRestoreRegressionTest {
     }
 
     @Test
+    fun `a stale INAPP PURCHASED after a skipped retry still restores pro`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Valid("grant-skip", System.currentTimeMillis() + 86_400_000L, "hash")
+        val manager = manager()
+        setField(manager, "purchaseFlowActive", true)
+        setField(manager, "purchaseFlowStartedAt", System.currentTimeMillis())
+
+        // Primer vacío: queda pendiente de confirmar. El reintento de 3 s se salta por el checkout.
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+        assertFalse(manager.isPurchaseStateKnown.value)
+
+        val held = mutableListOf<PurchasesResponseListener>()
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            held += secondArg<PurchasesResponseListener>()
+        }
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        verify(exactly = 0) { billing.endConnection() }
+
+        // La consulta nació antes del reintento, pero PURCHASED sigue siendo evidencia real.
+        held[0].onQueryPurchasesResponse(ok, listOf(purchase("paid-skip")))
+        assertTrue(
+            "una compra PURCHASED válida no se puede perder porque el reintento se saltó",
+            manager.hasLifetimePro.value
+        )
+        assertTrue(manager.isPurchaseStateKnown.value)
+    }
+
+    @Test
+    fun `a stale INAPP PURCHASED after a failed reconnect still restores pro`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Valid("grant-failed", System.currentTimeMillis() + 86_400_000L, "hash")
+        val manager = manager()
+
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+        assertFalse(manager.isPurchaseStateKnown.value)
+
+        val held = mutableListOf<PurchasesResponseListener>()
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            held += secondArg<PurchasesResponseListener>()
+        }
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        val failed = mockk<BillingResult> {
+            every { responseCode } returns BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE
+        }
+        every { billing.startConnection(any()) } answers {
+            billingReady = false
+            firstArg<BillingClientStateListener>().onBillingSetupFinished(failed)
+        }
+        advanceTimeBy(4_000L)
+        runCurrent()
+
+        // La reconexión falló y cambió el token; la compra que Play ya devolvió no se pierde.
+        held[0].onQueryPurchasesResponse(ok, listOf(purchase("paid-token")))
+        assertTrue(
+            "una compra PURCHASED válida no se puede perder por el token del reintento",
+            manager.hasLifetimePro.value
+        )
+    }
+
+    @Test
+    fun `a stale INAPP PENDING after a skipped retry keeps the checkout blocked`() = billingTest {
+        val manager = manager()
+        setField(manager, "purchaseFlowActive", true)
+        setField(manager, "purchaseFlowStartedAt", System.currentTimeMillis())
+
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+        assertFalse(manager.isPurchaseStateKnown.value)
+
+        val held = mutableListOf<PurchasesResponseListener>()
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            held += secondArg<PurchasesResponseListener>()
+        }
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        verify(exactly = 0) { billing.endConnection() }
+
+        val pendingPurchase = mockk<Purchase> {
+            every { purchaseState } returns Purchase.PurchaseState.PENDING
+            every { purchaseToken } returns "paid-pending"
+            every { products } returns listOf(BillingManager.PREMIUM_SKU)
+        }
+        held[0].onQueryPurchasesResponse(ok, listOf(pendingPurchase))
+        assertTrue(
+            "una compra PENDING válida no se puede perder porque el reintento se saltó",
+            manager.hasPendingPurchase.value
+        )
+
+        manager.launchBillingFlow(mockk<Activity>(relaxed = true))
+        runCurrent()
+        verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
+    }
+
+    @Test
+    fun `a stale PURCHASED after a confirmed absence does not regain pro`() = billingTest {
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Valid("grant-late", System.currentTimeMillis() + 86_400_000L, "hash")
+        val manager = manager()
+
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+        assertFalse(manager.isPurchaseStateKnown.value)
+
+        val held = mutableListOf<PurchasesResponseListener>()
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            held += secondArg<PurchasesResponseListener>()
+        }
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertEquals(2, held.size)
+
+        // La consulta nueva confirma la ausencia y revoca; la vieja ya no puede re-conceder.
+        held[1].onQueryPurchasesResponse(ok, emptyList())
+        assertFalse(manager.hasLifetimePro.value)
+        held[0].onQueryPurchasesResponse(ok, listOf(purchase("late-token")))
+        assertFalse(
+            "una consulta anterior a la revocación no puede recuperar Pro",
+            manager.hasLifetimePro.value
+        )
+    }
+
+    @Test
+    fun `a stale subscription PURCHASED still activates the AI subscription`() = billingTest {
+        val manager = manager()
+        val held = mutableListOf<PurchasesResponseListener>()
+        var call = 0
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            call += 1
+            val listener = secondArg<PurchasesResponseListener>()
+            if (call == 2) {
+                held += listener
+            } else {
+                listener.onQueryPurchasesResponse(ok, emptyList())
+            }
+        }
+
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        // La conexión cambia antes de que llegue el callback de la consulta anterior.
+        manager.onBillingSetupFinished(ok)
+        runCurrent()
+
+        held[0].onQueryPurchasesResponse(
+            ok,
+            listOf(purchase("ai-old", BillingManager.AI_SUBSCRIPTION_SKU))
+        )
+
+        assertTrue(
+            "una suscripción PURCHASED de la conexión anterior sigue siendo evidencia real",
+            manager.isAiSubscriptionActive.value
+        )
+        assertEquals("ai-old", manager.aiSubscriptionPurchase.value?.purchaseToken)
+    }
+
+    @Test
+    fun `a stale subscription PENDING still keeps the AI checkout blocked`() = billingTest {
+        val manager = manager()
+        val held = mutableListOf<PurchasesResponseListener>()
+        var call = 0
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            call += 1
+            val listener = secondArg<PurchasesResponseListener>()
+            if (call == 2) {
+                held += listener
+            } else {
+                listener.onQueryPurchasesResponse(ok, emptyList())
+            }
+        }
+
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        manager.onBillingSetupFinished(ok)
+        runCurrent()
+
+        held[0].onQueryPurchasesResponse(ok, listOf(aiPending()))
+        assertTrue(
+            "una suscripción PENDING de la conexión anterior no puede perder el aviso",
+            manager.hasAiPendingPurchase.value
+        )
+
+        manager.launchSubscriptionFlow(
+            mockk<Activity>(relaxed = true),
+            BillingCatalog.AI_BASE_PLAN_MONTHLY
+        )
+        runCurrent()
+        verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
+    }
+
+    @Test
     fun `an AI pending purchase is announced as an AI subscription`() = billingTest {
         val manager = manager()
         manager.handleSubscriptionPurchases(listOf(aiPending()))

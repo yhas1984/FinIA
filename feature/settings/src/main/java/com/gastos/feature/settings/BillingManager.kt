@@ -709,9 +709,13 @@ class BillingManager internal constructor(
         val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
         client.queryPurchasesAsync(params) { result, purchasesList ->
             if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
-            if (queryConnection != billingConnectionGeneration) return@queryPurchasesAsync
-            if (queryToken != premiumConfirmationToken) return@queryPurchasesAsync
+            // Token y conexión solo invalidan un vacío o un error: una compra PURCHASED
+            // o PENDING sigue siendo evidencia real aunque la consulta haya quedado vieja.
+            val stale = queryConnection != billingConnectionGeneration ||
+                queryToken != premiumConfirmationToken
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                // Un error viejo no puede pisar el estado de la conexión nueva.
+                if (stale) return@queryPurchasesAsync
                 SafeLog.w(TAG, "No se pudieron consultar compras: ${result.responseCode}")
                 updateLastSyncAt()
                 // Sin respuesta no se puede afirmar que no hay compra, pero la UI no debe
@@ -731,7 +735,7 @@ class BillingManager internal constructor(
                 return@queryPurchasesAsync
             }
             _purchaseError.value = null
-            updateLastSyncAt()
+            if (!stale) updateLastSyncAt()
             val matching = purchasesList.filter { it.products.contains(PREMIUM_SKU) }
             val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
             val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
@@ -750,7 +754,8 @@ class BillingManager internal constructor(
                 }
                 else -> handleEmptyPremiumQuery(generation, queryToken, queryConnection)
             }
-            querySubscriptionPurchases()
+            // La conexión nueva lanza su propia consulta de suscripciones.
+            if (!stale) querySubscriptionPurchases()
         }
     }
 
@@ -835,21 +840,21 @@ class BillingManager internal constructor(
         if (!isCallbackAllowed(generation)) {
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
-        if (queryConnection != billingConnectionGeneration) {
-            return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
-        }
         if (response == null || response.first.responseCode != BillingClient.BillingResponseCode.OK) {
             // Una consulta fallida rompe la racha: no cuenta como vacío confirmado.
             aiEmptyQueryStreak = 0
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
-        markAiSync()
+        // La respuesta puede ser vieja: un positivo sigue siendo evidencia y se procesa,
+        // pero solo una conexión vigente renueva la ventana de sincronización de IA.
+        val completed = queryConnection == billingConnectionGeneration
+        if (completed) markAiSync()
         val pending = response.second.any {
             it.products.contains(AI_SUBSCRIPTION_SKU) &&
                 it.purchaseState == Purchase.PurchaseState.PENDING
         }
         handleSubscriptionPurchases(response.second, queryConnection)
-        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = true, pending = pending)
+        return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = completed, pending = pending)
     }
 
     /** Consulta las suscripciones activas; el vínculo con la cuenta lo hace `/v2`. */
@@ -862,13 +867,12 @@ class BillingManager internal constructor(
         val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
         client.queryPurchasesAsync(params) { result, purchasesList ->
             if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
-            if (queryConnection != billingConnectionGeneration) return@queryPurchasesAsync
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
                 aiEmptyQueryStreak = 0
                 return@queryPurchasesAsync
             }
-            markAiSync()
+            if (queryConnection == billingConnectionGeneration) markAiSync()
             handleSubscriptionPurchases(purchasesList, queryConnection)
         }
     }
@@ -878,13 +882,12 @@ class BillingManager internal constructor(
         queryConnection: Long = billingConnectionGeneration
     ) {
         if (accountDeleted) return
-        // Un callback de la conexión anterior no puede mover la racha ni soltar el pendiente.
-        if (queryConnection != billingConnectionGeneration) return
         val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
         val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
         when {
             purchased != null -> {
+                // Un PURCHASED de la conexión anterior sigue siendo una compra real.
                 aiEmptyQueryStreak = 0
                 handleAiSubscription(purchased)
             }
@@ -896,6 +899,9 @@ class BillingManager internal constructor(
                 setAiSubscriptionActive(false)
             }
             else -> {
+                // Un callback de la conexión anterior no puede mover la racha ni soltar
+                // el pendiente; solo un vacío viejo necesita la guarda.
+                if (queryConnection != billingConnectionGeneration) return
                 // Una caché fría puede devolver vacío aunque la suscripción exista. Solo
                 // confirma la ausencia un vacío posterior a una conexión nueva; dos vacíos
                 // de la misma conexión no sueltan el pendiente ni reabren el checkout.
