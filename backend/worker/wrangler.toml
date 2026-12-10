@@ -25,7 +25,8 @@ REQUIRE_PLAY_INTEGRITY = "false"
 ALLOWED_CORS_ORIGINS = "https://finai.leadpilot.es"
 GEMINI_OCR_MODEL = "gemini-4-hydrogen"
 GEMINI_OCR_FALLBACK_MODEL = "gemini-3.8-flash"
-GEMINI_CHAT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_CHAT_MODEL = "gemini-4-hydrogen"
+GEMINI_CHAT_FALLBACK_MODEL = "gemini-3.8-flash"
 
 [triggers]
 crons = ["0 3 * * *"]
