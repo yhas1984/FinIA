@@ -33,4 +33,16 @@ describe("reglas fiscales del chat", () => {
     expect(CHAT_SYSTEM_PROMPT).toContain("el 2T lleva 100 a la casilla 15");
     expect(CHAT_SYSTEM_PROMPT).not.toContain("irregularidad, Ceuta o Melilla");
   });
+
+  it("no prorratea la línea de telefonía de uso mixto", () => {
+    expect(CHAT_SYSTEM_PROMPT).toContain(
+      "si una sola línea se usa también para fines privados, no deduzcas el 50 %"
+    );
+    expect(CHAT_SYSTEM_PROMPT).toContain("0 € en IVA y 0 € en IRPF");
+    expect(CHAT_SYSTEM_PROMPT).toContain("95.Dos.2.º LIVA");
+    expect(CHAT_SYSTEM_PROMPT).toContain("la línea debe ser exclusiva");
+    expect(CHAT_SYSTEM_PROMPT).toContain(
+      "No apliques el 30 % de suministros de vivienda a una línea móvil"
+    );
+  });
 });
