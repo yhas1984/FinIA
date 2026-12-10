@@ -34,6 +34,10 @@ data class SettingsUiState(
     val apiKeyValidation: ApiKeyValidation = ApiKeyValidation.None,
     val isPremium: Boolean = false,
     val hasLifetimePro: Boolean = false,
+    /** Compra guardada en este móvil aunque su verificación haya caducado. */
+    val hasStoredLifetimePro: Boolean = false,
+    /** Play ya respondió si hay compra; hasta entonces no se ofrece comprar. */
+    val isPurchaseStateKnown: Boolean = false,
     val productDetails: ProductDetails? = null,
     val isBillingConnecting: Boolean = false,
     val isPriceLoading: Boolean = true,
@@ -181,6 +185,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             billingManager.hasLifetimePro.collect { lifetime ->
                 _uiState.update { it.copy(hasLifetimePro = lifetime) }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.hasStoredLifetimePro.collect { stored ->
+                _uiState.update { it.copy(hasStoredLifetimePro = stored) }
+            }
+        }
+        viewModelScope.launch {
+            billingManager.isPurchaseStateKnown.collect { known ->
+                _uiState.update { it.copy(isPurchaseStateKnown = known) }
             }
         }
         viewModelScope.launch {

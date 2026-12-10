@@ -88,15 +88,20 @@ fun PremiumScreen(
     }
 
     val purchaseLifetimePro: () -> Unit = {
-        val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
-        when (proPurchaseDecision(
-            accountRequired = accountMode != null,
-            hasProduct = uiState.productDetails != null
-        )) {
-            ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
-            ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
-            ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
-                viewModel.purchasePremium(activity)
+        if (uiState.hasLifetimePro || uiState.hasStoredLifetimePro || !uiState.isPurchaseStateKnown) {
+            // Nunca se abre un checkout si la compra ya existe o aún no se ha comprobado.
+            viewModel.refreshBilling()
+        } else {
+            val accountMode = if (accountState.isSignedIn) null else proAccountModeFor(ProFlowAction.PURCHASE)
+            when (proPurchaseDecision(
+                accountRequired = accountMode != null,
+                hasProduct = uiState.productDetails != null
+            )) {
+                ProPurchaseDecision.NotOperative -> previewState = ProPurchaseState.NOT_OPERATIVE
+                ProPurchaseDecision.Account -> showAccountFor = ProFlowAction.PURCHASE
+                ProPurchaseDecision.Billing -> (context as? android.app.Activity)?.let { activity ->
+                    viewModel.purchasePremium(activity)
+                }
             }
         }
     }
@@ -400,24 +405,31 @@ fun PremiumScreen(
                     ) {
                         Text("Gestionar suscripción en Play")
                     }
-                    if (!uiState.hasLifetimePro) {
+                    if (premiumBuyVisible(
+                            hasLifetimePro = uiState.hasLifetimePro,
+                            hasStoredLifetimePro = uiState.hasStoredLifetimePro,
+                            isPurchaseStateKnown = uiState.isPurchaseStateKnown,
+                            isBillingConnecting = uiState.isBillingConnecting,
+                            hasPrice = proPrice != null,
+                            staticFlow = staticPro
+                        )
+                    ) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        if (proPrice != null) {
-                            OutlinedButton(
-                                onClick = purchaseLifetimePro,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            ) {
-                                Text("Comprar Pro de por vida · $proPrice")
-                            }
-                        } else {
-                            PriceLoadNotice(
-                                isLoading = pricesLoading,
-                                hasPrice = false,
-                                onRetry = retryPrices,
-                                retryLabel = stringResource(R.string.settings_retry_pro_price)
-                            )
+                        OutlinedButton(
+                            onClick = purchaseLifetimePro,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text("Comprar Pro de por vida · $proPrice")
                         }
+                    } else if (!uiState.hasLifetimePro && !uiState.hasStoredLifetimePro && proPrice == null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PriceLoadNotice(
+                            isLoading = pricesLoading,
+                            hasPrice = false,
+                            onRetry = retryPrices,
+                            retryLabel = stringResource(R.string.settings_retry_pro_price)
+                        )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -554,7 +566,15 @@ fun PremiumScreen(
                 }
 
                 if (!staticPro) {
-                    if (proPrice != null) {
+                    if (premiumBuyVisible(
+                            hasLifetimePro = uiState.hasLifetimePro,
+                            hasStoredLifetimePro = uiState.hasStoredLifetimePro,
+                            isPurchaseStateKnown = uiState.isPurchaseStateKnown,
+                            isBillingConnecting = uiState.isBillingConnecting,
+                            hasPrice = proPrice != null,
+                            staticFlow = staticPro
+                        )
+                    ) {
                         Button(
                             onClick = purchaseLifetimePro,
                             modifier = Modifier
@@ -574,6 +594,24 @@ fun PremiumScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                    } else if (!uiState.isPurchaseStateKnown || uiState.isBillingConnecting) {
+                        Text(
+                            text = if (uiState.isBillingConnecting) {
+                                "Conectando con Google Play…"
+                            } else {
+                                "Comprobando tu compra en Google Play…"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    } else if (uiState.hasStoredLifetimePro) {
+                        Text(
+                            text = "Tu compra de Pro está guardada en este móvil, pero Google Play no la ha confirmado. Pulsa «Restaurar compra».",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
                     }
                     TextButton(
                         onClick = {
@@ -874,6 +912,20 @@ internal fun aiIncludedSeePlansVisible(
  */
 internal fun premiumAiSectionAtTop(focusAiIncluded: Boolean, isAiIncludedEnabled: Boolean): Boolean =
     focusAiIncluded && isAiIncludedEnabled
+
+/**
+ * El checkout de Pro solo se ofrece cuando Play ya confirmó que no hay compra.
+ * Con una compra guardada (aunque la verificación haya caducado) se restaura, no se compra.
+ */
+internal fun premiumBuyVisible(
+    hasLifetimePro: Boolean,
+    hasStoredLifetimePro: Boolean,
+    isPurchaseStateKnown: Boolean,
+    isBillingConnecting: Boolean,
+    hasPrice: Boolean,
+    staticFlow: Boolean
+): Boolean = !staticFlow && !hasLifetimePro && !hasStoredLifetimePro &&
+    isPurchaseStateKnown && !isBillingConnecting && hasPrice
 
 /** Los estados que puede mostrar la cabecera de Premium. */
 internal enum class PremiumPlanStatus { LIFETIME_PRO, AI_INCLUDED_PRO, AI_INCLUDED_STALE, NONE }

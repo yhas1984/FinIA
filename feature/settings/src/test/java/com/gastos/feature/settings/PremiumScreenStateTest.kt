@@ -187,4 +187,37 @@ class PremiumScreenStateTest {
         assertTrue(DEVICE_RECOVERY_DIALOG_TEXT.contains("Los otros dos seguirán vinculados"))
     }
 
+    @Test
+    fun `pro purchase only appears after Play confirmed there is no purchase`() {
+        assertTrue(
+            premiumBuyVisible(
+                hasLifetimePro = false,
+                hasStoredLifetimePro = false,
+                isPurchaseStateKnown = true,
+                isBillingConnecting = false,
+                hasPrice = true,
+                staticFlow = false
+            )
+        )
+        assertFalse(
+            "una compra guardada no se vuelve a comprar",
+            premiumBuyVisible(false, true, true, false, true, false)
+        )
+        assertFalse(
+            "mientras Play no responde no se ofrece comprar",
+            premiumBuyVisible(false, false, false, false, true, false)
+        )
+        assertFalse(
+            "con Billing conectando no se ofrece comprar",
+            premiumBuyVisible(false, false, true, true, true, false)
+        )
+        assertFalse(
+            "un Pro activo no enseña compra",
+            premiumBuyVisible(true, false, true, false, true, false)
+        )
+        assertFalse(
+            "el flujo estático no compra",
+            premiumBuyVisible(false, false, true, false, true, true)
+        )
+    }
 }

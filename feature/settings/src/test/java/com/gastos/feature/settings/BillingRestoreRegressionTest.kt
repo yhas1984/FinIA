@@ -1,0 +1,306 @@
+package com.gastos.feature.settings
+
+import android.app.Activity
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesResponseListener
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.ArrayDeque
+
+/**
+ * Regresiones del Pro de por vida:
+ * - Play responde ITEM_ALREADY_OWNED porque la compra existe, pero la caché local caducó.
+ * - Una única consulta INAPP vacía (caché fría) no puede borrar la compra verificada.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BillingRestoreRegressionTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val values = mutableMapOf<String, Any>()
+    private lateinit var context: Context
+    private lateinit var prefs: SharedPreferences
+    private lateinit var entitlementClient: BillingEntitlementClient
+    private lateinit var billing: BillingClient
+    private val managers = mutableListOf<BillingManager>()
+
+    private val ok = mockk<BillingResult> {
+        every { responseCode } returns BillingClient.BillingResponseCode.OK
+    }
+    private val alreadyOwned = mockk<BillingResult> {
+        every { responseCode } returns BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED
+    }
+    private var queryResponses = ArrayDeque<Pair<BillingResult, List<Purchase>>>()
+    private var billingReady = true
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(dispatcher)
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        every { editor.putBoolean(any(), any()) } answers {
+            values[firstArg()] = secondArg<Boolean>(); editor
+        }
+        every { editor.putLong(any(), any()) } answers {
+            values[firstArg()] = secondArg<Long>(); editor
+        }
+        every { editor.putInt(any(), any()) } answers {
+            values[firstArg()] = secondArg<Int>(); editor
+        }
+        every { editor.putString(any(), any()) } answers {
+            secondArg<String?>()?.let { values[firstArg()] = it }; editor
+        }
+        every { editor.remove(any()) } answers {
+            values.remove(firstArg<String>()); editor
+        }
+        prefs = mockk {
+            every { getBoolean(any(), any()) } answers {
+                values[firstArg()] as? Boolean ?: secondArg()
+            }
+            every { getLong(any(), any()) } answers {
+                values[firstArg()] as? Long ?: secondArg()
+            }
+            every { getInt(any(), any()) } answers {
+                values[firstArg()] as? Int ?: secondArg()
+            }
+            every { getString(any(), any()) } answers {
+                values[firstArg()] as? String ?: secondArg()
+            }
+            every { contains(any()) } answers { values.containsKey(firstArg()) }
+            every { edit() } returns editor
+        }
+        context = mockk {
+            every { getSharedPreferences(any(), any()) } returns prefs
+            every { applicationInfo } returns ApplicationInfo().apply { flags = 0 }
+            every { getString(any()) } returns "Verification unavailable"
+        }
+        mockkStatic(BillingClient::class)
+        // Los builders de Billing usan TextUtils; en la JVM de test no está implementado.
+        mockkStatic(android.text.TextUtils::class)
+        every { android.text.TextUtils.isEmpty(any()) } answers {
+            val value = firstArg<CharSequence?>()
+            value == null || value.isEmpty()
+        }
+        mockkStatic(android.util.Log::class)
+        every { android.util.Log.d(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.e(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.w(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.i(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.v(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { android.util.Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        val builder = mockk<BillingClient.Builder>(relaxed = true)
+        billing = mockk(relaxed = true)
+        every { BillingClient.newBuilder(context) } returns builder
+        every { builder.setListener(any()) } returns builder
+        every { builder.enablePendingPurchases(any()) } returns builder
+        every { builder.enableAutoServiceReconnection() } returns builder
+        every { builder.build() } returns billing
+        every { billing.isReady } answers { billingReady }
+        // La reconexión de confirmación simula cerrar y abrir el cliente de Play.
+        every { billing.endConnection() } answers { billingReady = false }
+        every { billing.startConnection(any()) } answers {
+            billingReady = true
+            firstArg<BillingClientStateListener>().onBillingSetupFinished(ok)
+        }
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            val listener = secondArg<PurchasesResponseListener>()
+            val response = if (queryResponses.isEmpty()) ok to emptyList() else queryResponses.removeFirst()
+            listener.onQueryPurchasesResponse(response.first, response.second)
+        }
+        entitlementClient = mockk {
+            every { isEnabled } returns true
+            every { isRequired } returns true
+            every { validateStoredGrant(any(), any(), any()) } returns (System.currentTimeMillis() + 86_400_000L)
+        }
+    }
+
+    private fun stopManagers() {
+        managers.forEach { manager ->
+            val field = BillingManager::class.java.getDeclaredField("entitlementScope")
+                .apply { isAccessible = true }
+            (field.get(manager) as CoroutineScope).cancel()
+        }
+    }
+
+    /** Cancela el vigilante de entitlement antes de que runTest intente vaciar el scheduler. */
+    private fun billingTest(block: suspend TestScope.() -> Unit) = runTest(dispatcher) {
+        try {
+            block()
+        } finally {
+            stopManagers()
+        }
+    }
+
+    @After
+    fun cleanup() {
+        stopManagers()
+        unmockkStatic(BillingClient::class)
+        unmockkStatic(android.text.TextUtils::class)
+        unmockkStatic(android.util.Log::class)
+        Dispatchers.resetMain()
+    }
+
+    private fun manager(): BillingManager = BillingManager(
+        context,
+        mockk(relaxed = true),
+        entitlementClient,
+        SharedPreferencesBillingPreferences(prefs)
+    ).also { managers += it }
+
+    private fun purchase(token: String, productId: String = BillingManager.PREMIUM_SKU) = mockk<Purchase> {
+        every { purchaseState } returns Purchase.PurchaseState.PURCHASED
+        every { purchaseToken } returns token
+        every { isAcknowledged } returns true
+        every { products } returns listOf(productId)
+    }
+
+    private fun seedVerified(at: Long = System.currentTimeMillis()) {
+        values["play_premium"] = true
+        values["last_verified_at"] = at
+        values["signed_grant"] = "signed"
+        values["grant_subject"] = "subject"
+    }
+
+    private fun setField(manager: BillingManager, name: String, value: Any?) {
+        BillingManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, value)
+    }
+
+    @Test
+    fun `ITEM_ALREADY_OWNED in the lifetime flow restores instead of showing a raw error`() = billingTest {
+        val manager = manager()
+        setField(
+            manager,
+            "_productDetails",
+            kotlinx.coroutines.flow.MutableStateFlow(mockk<ProductDetails>(relaxed = true))
+        )
+        every { billing.launchBillingFlow(any(), any()) } returns alreadyOwned
+        queryResponses.addLast(ok to listOf(purchase("owned")))
+        queryResponses.addLast(ok to emptyList()) // suscripciones IA
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Valid("grant", System.currentTimeMillis() + 86_400_000L, "hash")
+
+        manager.launchBillingFlow(mockk<Activity>(relaxed = true))
+        runCurrent()
+
+        assertNull(manager.purchaseError.value)
+        assertTrue(manager.hasLifetimePro.value)
+        verify(exactly = 1) { billing.launchBillingFlow(any(), any()) }
+    }
+
+    @Test
+    fun `ITEM_ALREADY_OWNED in the AI subscription flow restores the subscription`() = billingTest {
+        val manager = manager()
+        val offer = AiPlanOffer(
+            basePlanId = BillingCatalog.AI_BASE_PLAN_MONTHLY,
+            offerToken = "offer-token",
+            priceSummary = "5,99 €/mes"
+        )
+        setField(manager, "_aiPlanOffers", kotlinx.coroutines.flow.MutableStateFlow(listOf(offer)))
+        setField(manager, "_aiProductDetails", kotlinx.coroutines.flow.MutableStateFlow(mockk<ProductDetails>(relaxed = true)))
+        every { billing.launchBillingFlow(any(), any()) } returns alreadyOwned
+        queryResponses.addLast(ok to listOf(purchase("ai-token", BillingManager.AI_SUBSCRIPTION_SKU)))
+
+        manager.launchSubscriptionFlow(mockk<Activity>(relaxed = true), BillingCatalog.AI_BASE_PLAN_MONTHLY)
+        runCurrent()
+
+        assertNull(manager.purchaseError.value)
+        assertTrue(manager.isAiSubscriptionActive.value)
+    }
+
+    @Test
+    fun `one empty INAPP query keeps a verified lifetime purchase and the next confirms absence`() =
+        billingTest {
+            seedVerified()
+            val manager = manager()
+            assertTrue(manager.hasLifetimePro.value)
+
+            queryResponses.addLast(ok to emptyList()) // primera consulta fría
+            queryResponses.addLast(ok to emptyList()) // suscripciones IA
+            manager.queryPurchases()
+            runCurrent()
+
+            assertTrue("una consulta vacía no puede revocar", manager.hasLifetimePro.value)
+            assertTrue(values["play_premium"] as? Boolean == true)
+            assertTrue(manager.billingNotice.value.orEmpty().contains("Comprobando", ignoreCase = true))
+
+            // La comprobación de confirmación vuelve vacía: ahora sí es una ausencia confirmada.
+            queryResponses.addLast(ok to emptyList())
+            queryResponses.addLast(ok to emptyList())
+            advanceTimeBy(4_000L)
+            runCurrent()
+            verify(exactly = 1) { billing.endConnection() }
+            verify(exactly = 1) { billing.startConnection(any()) }
+            verify(exactly = 4) { billing.queryPurchasesAsync(any(), any()) }
+
+            assertFalse(manager.hasLifetimePro.value)
+            assertEquals(false, values["play_premium"])
+            assertTrue(manager.isPurchaseStateKnown.value)
+        }
+
+    @Test
+    fun `startup with stored pro and expired verification restores after Play answers`() = billingTest {
+        seedVerified(at = System.currentTimeMillis() - 8L * 24L * 60L * 60L * 1000L)
+        val manager = manager()
+
+        assertFalse("la caché caducada no concede Pro", manager.hasLifetimePro.value)
+        assertTrue("pero la compra sigue guardada", manager.hasStoredLifetimePro.value)
+        assertFalse("la UI no debe ofrecer comprar mientras comprueba", manager.isPurchaseStateKnown.value)
+        assertEquals(true, values["play_premium"])
+
+        queryResponses.addLast(ok to listOf(purchase("old-but-owned")))
+        queryResponses.addLast(ok to emptyList())
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Valid("grant", System.currentTimeMillis() + 86_400_000L, "hash")
+
+        manager.queryPurchases()
+        runCurrent()
+
+        assertTrue(manager.hasLifetimePro.value)
+        assertTrue(manager.isPurchaseStateKnown.value)
+    }
+
+    @Test
+    fun `launching a purchase with a stored lifetime pro never reaches Play`() = billingTest {
+        seedVerified(at = System.currentTimeMillis() - 8L * 24L * 60L * 60L * 1000L)
+        val manager = manager()
+        setField(
+            manager,
+            "_productDetails",
+            kotlinx.coroutines.flow.MutableStateFlow(mockk<ProductDetails>(relaxed = true))
+        )
+
+        manager.launchBillingFlow(mockk<Activity>(relaxed = true))
+        runCurrent()
+
+        verify(exactly = 0) { billing.launchBillingFlow(any(), any()) }
+        val notice = manager.billingNotice.value.orEmpty()
+        assertTrue(notice.contains("Restaur", ignoreCase = true) || notice.contains("Comprobando", ignoreCase = true))
+    }
+}

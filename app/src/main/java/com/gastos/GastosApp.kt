@@ -50,6 +50,7 @@ class AppStartup @Inject constructor() {
     @Inject lateinit var remoteSyncOutbox: com.gastos.feature.backup.RemoteSyncOutboxRepository
     @Inject lateinit var backupDataRepository: com.gastos.repository.BackupDataRepository
     @Inject lateinit var remoteSyncQueue: RemoteSyncQueue
+    @Inject lateinit var premiumStatus: com.gastos.repository.PremiumStatusProvider
 
     @Inject lateinit var categoryCatalog: com.gastos.storage.CategoryCatalog
     @Inject lateinit var syncRelay: com.gastos.feature.backup.AutomationSyncRelay
@@ -72,6 +73,15 @@ class AppStartup @Inject constructor() {
         }
         applicationScope.launch { syncRelay.observe() }
         applicationScope.launch { limitNotifier.observe() }
+        // Si Pro se restaura con la app abierta, el outbox de Sheets no espera al backoff de WorkManager.
+        applicationScope.launch {
+            var wasPremium = premiumStatus.isPremium.value
+            premiumStatus.isPremium.collect { premium ->
+                // REPLACE inmediato: no espera a que termine el reintento diferido anterior.
+                if (premium && !wasPremium) remoteSyncQueue.scheduleAfter(0L)
+                wasPremium = premium
+            }
+        }
         cloudBackupScheduler.reconcile()
         remoteSyncQueue.schedule()
         applicationScope.launch { runCatching { dailyReminderScheduler.reconcile() } }

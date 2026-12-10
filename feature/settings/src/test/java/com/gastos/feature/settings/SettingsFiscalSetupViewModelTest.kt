@@ -40,6 +40,8 @@ class SettingsFiscalSetupViewModelTest {
                 every { isDebugBuild } returns false
                 every { isPremium } returns MutableStateFlow(false)
                 every { hasLifetimePro } returns MutableStateFlow(false)
+                every { hasStoredLifetimePro } returns MutableStateFlow(false)
+                every { isPurchaseStateKnown } returns MutableStateFlow(true)
                 every { productDetails } returns MutableStateFlow(null)
                 every { isConnecting } returns MutableStateFlow(false)
                 every { isPriceLoading } returns MutableStateFlow(false)
