@@ -34,7 +34,7 @@ android {
         applicationId = "com.gastos.ingresos"
         minSdk = 26
         targetSdk = 36
-        versionCode = 45
+        versionCode = 46
         versionName = "1.9.15"
 
         // La app solo está traducida a español e inglés. Sin esta línea el bundle hereda los
