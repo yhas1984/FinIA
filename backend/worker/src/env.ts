@@ -15,6 +15,7 @@ export interface Env {
   GEMINI_OCR_MODEL?: string;
   GEMINI_OCR_FALLBACK_MODEL?: string;
   GEMINI_CHAT_MODEL?: string;
+  GEMINI_CHAT_FALLBACK_MODEL?: string;
   GEMINI_UPLOAD_THRESHOLD_BYTES?: string;
 
   GOOGLE_SERVICE_ACCOUNT_JSON: string;

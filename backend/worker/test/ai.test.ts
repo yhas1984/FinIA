@@ -891,8 +891,21 @@ describe("managed AI proxy", () => {
     expect(thoroughConfig.mediaResolution).toBe("MEDIA_RESOLUTION_HIGH");
   });
 
-  it("keeps chat on 3.5 Lite even if GEMINI_CHAT_MODEL is overridden to 3.8 Flash", async () => {
-    env = { ...env, GEMINI_CHAT_MODEL: "gemini-3.8-flash" };
+  it("uses the approved chat model configured in the environment", async () => {
+    env = { ...env, GEMINI_CHAT_MODEL: "gemini-4-hydrogen" };
+    deps = makeDeps(env, db, mock);
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: [{ rol: "user", texto: "hola" }],
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-4-hydrogen");
+    expect(mock.geminiCalls[0].model).toBe("gemini-4-hydrogen");
+  });
+
+  it("keeps chat on 3.5 Lite if GEMINI_CHAT_MODEL is unknown", async () => {
+    env = { ...env, GEMINI_CHAT_MODEL: "gemini-9-unknown" };
     deps = makeDeps(env, db, mock);
     const response = await chat(uuid(), {
       modo: "chat",
@@ -902,6 +915,24 @@ describe("managed AI proxy", () => {
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
     expect(mock.geminiCalls[0].model).toBe("gemini-3.5-flash-lite");
+  });
+
+  it("falls back to 3.8 Flash if the primary chat model fails", async () => {
+    env = { ...env, GEMINI_CHAT_MODEL: "gemini-4-hydrogen" };
+    deps = makeDeps(env, db, mock);
+    mock.geminiHandler = ({ index }) => (index === 0 ? { status: 503 } : { text: "Respuesta de respaldo" });
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: [{ rol: "user", texto: "hola" }],
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
+    expect(body.respuesta_texto).toBe("Respuesta de respaldo");
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+    ]);
   });
 
   it("uploads large documents to the Gemini Files API", async () => {
