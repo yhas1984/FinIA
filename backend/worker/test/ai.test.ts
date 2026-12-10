@@ -935,6 +935,19 @@ describe("managed AI proxy", () => {
     ]);
   });
 
+  it("does not chain a second chat attempt after a timeout and refunds quota", async () => {
+    env = { ...env, GEMINI_CHAT_MODEL: "gemini-4-hydrogen" };
+    deps = makeDeps(env, db, mock);
+    mock.geminiHandler = () => ({ throwAbort: true });
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: [{ rol: "user", texto: "hola" }],
+    });
+    expect(response.status).toBe(504);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual(["gemini-4-hydrogen"]);
+    expect(db.docs.get(quotaPath())?.consultas_usadas).toBe(0);
+  });
+
   it("uploads large documents to the Gemini Files API", async () => {
     env = { ...env, GEMINI_UPLOAD_THRESHOLD_BYTES: "1" };
     deps = makeDeps(env, db, mock);

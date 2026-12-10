@@ -638,6 +638,10 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
   const model = resolveChatModel(env.GEMINI_CHAT_MODEL);
   const fallbackModel = resolveModel(env.GEMINI_CHAT_FALLBACK_MODEL, "gemini-3.8-flash");
   const chatParts = [{ text: input.mensajes.map((message) => `${message.rol}: ${message.texto}`).join("\n") }];
+  // Presupuesto acotado: el primario no puede consumir los 25 s por defecto y
+  // dejar la petición sin margen para responder ni para reembolsar la cuota.
+  const CHAT_PRIMARY_TIMEOUT_MS = 18_000;
+  const CHAT_FALLBACK_TIMEOUT_MS = 8_000;
 
   let result: GeminiResult | null = null;
   let usedModel = model;
@@ -649,6 +653,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
         parts: chatParts,
         responseMimeType: isQuery ? "application/json" : undefined,
         responseSchema: isQuery ? QUERY_RESPONSE_SCHEMA : undefined,
+        timeoutMs: candidate === model ? CHAT_PRIMARY_TIMEOUT_MS : CHAT_FALLBACK_TIMEOUT_MS,
       });
       if (attempt.ok) {
         result = attempt;
@@ -656,6 +661,9 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
         break;
       }
       result = attempt;
+      // Tras un timeout no se encadena otro intento: el usuario ya esperó
+      // demasiado y el reembolso debe llegar dentro del tiempo de la petición.
+      if (attempt.kind === "timeout") break;
     } catch {
       // Si el primario falla, se intenta el de respaldo.
     }
