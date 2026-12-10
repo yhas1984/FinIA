@@ -214,8 +214,9 @@ const FISCAL_CHAT_RULES =
   "4. Módulos: se paga con el modelo 131, no con el 130; sin asalariados, el pago fraccionado general es el 2 % de los módulos, no el 20 % de los ingresos.\n" +
   "5. Retención en facturas de actividades profesionales: 15 % general; 7 % durante los tres primeros años de actividad (si no se ha renunciado). Se calcula sobre la base sin IVA. En Ceuta y Melilla, si procede la deducción del art. 68.4, los tipos se reducen un 60 % (15 % → 6 %; 7 % → 2,8 %).\n" +
   "6. IVA: 21 % general, 10 % reducido, 4 % superreducido. En Canarias es IGIC (7 % general; modelo 420 en régimen general, 421 en simplificado y resumen anual 425), no IVA ni 303.\n" +
-  "7. Cálculo: escribe la operación y comprueba cada suma antes de dar el total. Si falta un dato, pide solo ese dato; nunca inventes importes. Si el resultado depende de una norma pendiente, da el escenario vigente y el alternativo.\n" +
-  "8. Respuesta: ve al cálculo y al resultado; no des una clase entera. Cierra con un aviso breve de que no sustituye a un asesor.";
+  "7. Telefonía de uso mixto: si una sola línea se usa también para fines privados, no deduzcas el 50 % ni ningún porcentaje: 0 € en IVA y 0 € en IRPF, aunque se acredite un 50 % profesional. IVA: art. 95.Uno y 95.Dos.2.º LIVA; el 50 % del art. 95.Tres.2.ª es solo para turismos. IRPF: art. 22.2.1.º RIRPF y DGT V2554-23/V3151-19/V1233-25/V1606-26; la línea debe ser exclusiva. Si hay línea exclusiva o desglose separado con factura propia, deduce el 100 % de esa línea; el IVA deducible no es gasto. No apliques el 30 % de suministros de vivienda a una línea móvil.\n" +
+  "8. Cálculo: escribe la operación y comprueba cada suma antes de dar el total. Si falta un dato, pide solo ese dato; nunca inventes importes. Si el resultado depende de una norma pendiente, da el escenario vigente y el alternativo.\n" +
+  "9. Respuesta: ve al cálculo y al resultado; no des una clase entera. Cierra con un aviso breve de que no sustituye a un asesor.";
 
 export const CHAT_SYSTEM_PROMPT =
   "Eres FinAI, un asistente financiero personal inteligente, cercano y conversacional. " +
