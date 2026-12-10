@@ -307,6 +307,9 @@ async function succeedOcr(
     unidades_consumidas: input.unidades,
     paginas_detectadas: input.pages,
     resultado_json: input.value,
+    // Compatibilidad con clientes que leen `texto` (vc47/vc48): el OCR espera el
+    // documento como JSON en texto. El campo estructurado sigue siendo la fuente.
+    texto: JSON.stringify(input.value),
     periodo: input.quota.periodo,
     fecha_reinicio: isoSeconds(input.quota.reinicia_en_ms),
     cuota_restante: { escaneos: view.escaneosRestantes, consultas: view.consultasRestantes },
