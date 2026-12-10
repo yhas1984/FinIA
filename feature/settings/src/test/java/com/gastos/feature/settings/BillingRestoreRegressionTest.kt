@@ -570,6 +570,74 @@ class BillingRestoreRegressionTest {
     }
 
     @Test
+    fun `a stale INAPP query after the reconnect cannot revoke a verified purchase`() = billingTest {
+        seedVerified()
+        val manager = manager()
+        assertTrue(manager.hasLifetimePro.value)
+
+        // Primer vacío: la compra verificada sigue y se programa la reconexión de 3 s.
+        queryResponses.addLast(ok to emptyList())
+        queryResponses.addLast(ok to emptyList())
+        manager.queryPurchases()
+        runCurrent()
+        assertFalse(manager.isPurchaseStateKnown.value)
+
+        // Retiene la respuesta de una consulta lanzada antes de la reconexión.
+        val held = mutableListOf<PurchasesResponseListener>()
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            held += secondArg<PurchasesResponseListener>()
+        }
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        verify(exactly = 1) { billing.endConnection() }
+
+        held[0].onQueryPurchasesResponse(ok, emptyList())
+        assertTrue(
+            "una respuesta de la conexión anterior no puede contar como segunda ausencia",
+            manager.hasLifetimePro.value
+        )
+        assertEquals(true, values["play_premium"])
+    }
+
+    @Test
+    fun `a stale subscription callback from the old connection cannot confirm the absence`() = billingTest {
+        val manager = manager()
+        manager.handleSubscriptionPurchases(listOf(aiPending()))
+        manager.handleSubscriptionPurchases(emptyList())
+
+        // Alterna respuestas inmediatas (INAPP) con callbacks retenidos (SUBS).
+        val held = mutableListOf<PurchasesResponseListener>()
+        var call = 0
+        every { billing.queryPurchasesAsync(any(), any()) } answers {
+            call += 1
+            val listener = secondArg<PurchasesResponseListener>()
+            if (call % 2 == 1) {
+                listener.onQueryPurchasesResponse(ok, emptyList())
+            } else {
+                held += listener
+            }
+        }
+
+        manager.refreshNow(force = true)
+        runCurrent()
+        assertEquals(1, held.size)
+
+        // La conexión cambia; el callback retenido pertenece a la anterior.
+        manager.onBillingSetupFinished(ok)
+        runCurrent()
+
+        held[0].onQueryPurchasesResponse(ok, emptyList())
+        assertTrue(
+            "un callback de la conexión anterior no cuenta como vacío nuevo",
+            manager.hasAiPendingPurchase.value
+        )
+    }
+
+    @Test
     fun `cancelling a checkout after a skipped retry recovers the purchase state`() = billingTest {
         val manager = manager()
         setField(manager, "purchaseFlowActive", true)

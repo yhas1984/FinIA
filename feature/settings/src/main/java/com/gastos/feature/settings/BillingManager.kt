@@ -703,9 +703,14 @@ class BillingManager internal constructor(
         val client = billingClient ?: return
         if (!client.isReady) return
         val generation = verificationGeneration
+        // La respuesta solo vale para la conexión y la confirmación en las que nació.
+        val queryToken = premiumConfirmationToken
+        val queryConnection = billingConnectionGeneration
         val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
         client.queryPurchasesAsync(params) { result, purchasesList ->
             if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
+            if (queryConnection != billingConnectionGeneration) return@queryPurchasesAsync
+            if (queryToken != premiumConfirmationToken) return@queryPurchasesAsync
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 SafeLog.w(TAG, "No se pudieron consultar compras: ${result.responseCode}")
                 updateLastSyncAt()
@@ -743,7 +748,7 @@ class BillingManager internal constructor(
                     _isPurchaseStateKnown.value = true
                     setPendingPurchase(true)
                 }
-                else -> handleEmptyPremiumQuery(generation)
+                else -> handleEmptyPremiumQuery(generation, queryToken, queryConnection)
             }
             querySubscriptionPurchases()
         }
@@ -754,8 +759,11 @@ class BillingManager internal constructor(
      * La primera ausencia solo programa una segunda consulta; se revoca cuando la
      * ausencia se confirma. Mientras tanto se conserva el acceso y la compra guardada.
      */
-    private fun handleEmptyPremiumQuery(generation: Long) {
+    private fun handleEmptyPremiumQuery(generation: Long, queryToken: Long, queryConnection: Long) {
         if (!isCallbackAllowed(generation)) return
+        // Una respuesta lanzada antes de reconectar o de rearmar la racha no cuenta.
+        if (queryToken != premiumConfirmationToken) return
+        if (queryConnection != billingConnectionGeneration) return
         if (premiumConfirmationPending) return
         premiumEmptyQueryStreak += 1
         if (premiumEmptyQueryStreak >= 2) {
@@ -771,6 +779,8 @@ class BillingManager internal constructor(
             delay(EMPTY_PURCHASE_RETRY_MS)
             // Otra consulta (por ejemplo, la recuperación tras cancelar) ya rearmó la racha.
             if (confirmationToken != premiumConfirmationToken) return@launch
+            // Invalida cualquier consulta anterior que responda después de esta reconexión.
+            premiumConfirmationToken += 1
             premiumConfirmationPending = false
             if (!isCallbackAllowed(generation)) return@launch
             // Un checkout abierto no debe perder su conexión: Play responderá por su callback.
@@ -809,6 +819,8 @@ class BillingManager internal constructor(
         val generation = verificationGeneration
         val client = awaitBillingClient()
             ?: return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
+        // La respuesta solo vale para la conexión en la que nació la consulta.
+        val queryConnection = billingConnectionGeneration
         val params = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
@@ -823,6 +835,9 @@ class BillingManager internal constructor(
         if (!isCallbackAllowed(generation)) {
             return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
         }
+        if (queryConnection != billingConnectionGeneration) {
+            return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = false)
+        }
         if (response == null || response.first.responseCode != BillingClient.BillingResponseCode.OK) {
             // Una consulta fallida rompe la racha: no cuenta como vacío confirmado.
             aiEmptyQueryStreak = 0
@@ -833,7 +848,7 @@ class BillingManager internal constructor(
             it.products.contains(AI_SUBSCRIPTION_SKU) &&
                 it.purchaseState == Purchase.PurchaseState.PENDING
         }
-        handleSubscriptionPurchases(response.second)
+        handleSubscriptionPurchases(response.second, queryConnection)
         return AiSubscriptionQuery(_aiSubscriptionPurchase.value, completed = true, pending = pending)
     }
 
@@ -843,21 +858,28 @@ class BillingManager internal constructor(
         val client = billingClient ?: return
         if (!client.isReady) return
         val generation = verificationGeneration
+        val queryConnection = billingConnectionGeneration
         val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
         client.queryPurchasesAsync(params) { result, purchasesList ->
             if (!isCallbackAllowed(generation)) return@queryPurchasesAsync
+            if (queryConnection != billingConnectionGeneration) return@queryPurchasesAsync
             if (result.responseCode != BillingClient.BillingResponseCode.OK) {
                 SafeLog.w(TAG, "No se pudieron consultar suscripciones: ${result.responseCode}")
                 aiEmptyQueryStreak = 0
                 return@queryPurchasesAsync
             }
             markAiSync()
-            handleSubscriptionPurchases(purchasesList)
+            handleSubscriptionPurchases(purchasesList, queryConnection)
         }
     }
 
-    internal fun handleSubscriptionPurchases(purchasesList: List<Purchase>) {
+    internal fun handleSubscriptionPurchases(
+        purchasesList: List<Purchase>,
+        queryConnection: Long = billingConnectionGeneration
+    ) {
         if (accountDeleted) return
+        // Un callback de la conexión anterior no puede mover la racha ni soltar el pendiente.
+        if (queryConnection != billingConnectionGeneration) return
         val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
         val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
@@ -878,7 +900,7 @@ class BillingManager internal constructor(
                 // confirma la ausencia un vacío posterior a una conexión nueva; dos vacíos
                 // de la misma conexión no sueltan el pendiente ni reabren el checkout.
                 if (_hasAiPendingPurchase.value) {
-                    confirmEmptyAiSubscriptionQuery()
+                    confirmEmptyAiSubscriptionQuery(queryConnection)
                 } else {
                     aiEmptyQueryStreak = 0
                     cancelAiEmptyQueryReconnect()
@@ -895,8 +917,7 @@ class BillingManager internal constructor(
      * Play ya no tiene la suscripción. La primera ausencia programa una reconexión;
      * mientras llega, el pendiente sigue bloqueando un segundo checkout.
      */
-    private fun confirmEmptyAiSubscriptionQuery() {
-        val connection = billingConnectionGeneration
+    private fun confirmEmptyAiSubscriptionQuery(connection: Long) {
         when {
             aiEmptyQueryStreak == 0 -> {
                 aiEmptyQueryStreak = 1
