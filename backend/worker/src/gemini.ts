@@ -34,7 +34,11 @@ const DEFAULT_TIMEOUT_MS = 25_000;
 const DEFAULT_UPLOAD_TIMEOUT_MS = 10_000;
 const DEFAULT_DELETE_TIMEOUT_MS = 5_000;
 const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
-const ALLOWED_CHAT_MODELS = new Set(["gemini-3.5-flash-lite"]);
+const ALLOWED_CHAT_MODELS = new Set([
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen",
+]);
 
 export function resolveModel(configured: string | undefined, fallback: string): string {
   return configured?.trim() || fallback;
