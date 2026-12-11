@@ -8,7 +8,7 @@
 <link rel="icon" href="finai-logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="finai-logo.png">
   <title>FinAI - Eliminación de Datos y Cuenta</title>
-<meta name="description" content="Elimina tu cuenta de FinAI y tus datos: solicitud por correo verificado en un máximo de 15 días, borrado desde la app y borrado directo en la web cuando esté activado.">
+<meta name="description" content="Elimina tu cuenta de FinAI y tus datos: solicitud por correo verificado con respuesta en un máximo de 15 días naturales, ejecución en 48 horas desde la confirmación y borrado directo en la web.">
 <link rel="canonical" href="https://finai.finkit.eu/data-deletion.html">
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; color: #333; line-height: 1.6; overflow-wrap: anywhere; }
@@ -26,7 +26,7 @@
     a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline:3px solid #1a73e8; outline-offset:2px; }
     table { width:100%; border-collapse:collapse; margin: 12px 0 20px; font-size:.94em; }
     caption { text-align:left; font-weight:600; padding-bottom:8px; }
-    th, td { border:1px solid #ddd; padding:8px 10px; text-align:left; vertical-align:top; }
+    th, td { border:1px solid #ddd; padding:8px 10px; text-align:left; vertical-align:top; overflow-wrap:break-word; }
     th { background:#f3e9ff; color:#3f2a70; }
     .btn { display:inline-block; min-height:44px; padding:10px 18px; border-radius:8px; border:1px solid #6750A4; font:inherit; font-weight:600; cursor:pointer; text-decoration:none; line-height:1.4; }
     .btn--primary { background:#6750A4; color:#fff; }
@@ -49,7 +49,16 @@
     .divider { border:0; border-top:1px solid #ddd; margin:18px 0; }
     .cuenta { font-weight:600; }
     [hidden] { display:none !important; }
-    @media (max-width: 520px) { body { padding:16px; } th, td { padding:6px 7px; } }
+    @media (max-width: 520px) {
+      body { padding:16px; }
+      .tabla-legal thead { display:none; }
+      .tabla-legal caption { display:block; width:auto; text-align:left; }
+      .tabla-legal, .tabla-legal tbody, .tabla-legal tr, .tabla-legal td { display:block; width:100%; box-sizing:border-box; }
+      .tabla-legal tr { border:1px solid #ddd; border-radius:8px; margin:0 0 14px; padding:4px 0; background:#fff; }
+      .tabla-legal td { border:0; border-bottom:1px solid #eee; padding:8px 12px; }
+      .tabla-legal td:last-child { border-bottom:0; }
+      .tabla-legal td::before { content:attr(data-label); display:block; font-weight:600; color:#3f2a70; font-size:.9em; margin-bottom:2px; }
+    }
   </style>
 </head>
 <body>
@@ -63,34 +72,34 @@
     <strong>Paquete:</strong> com.gastos.ingresos
   </div>
 
-  <p>Puedes eliminar tu cuenta de FinAI y los datos asociados desde la app, por <strong>correo verificado</strong> y, cuando el acceso web esté activado, <strong>directamente en esta página</strong>. El uso gratuito de FinAI no necesita cuenta: si nunca creaste una, no hay cuenta que borrar.</p>
+  <p>Puedes eliminar tu cuenta de FinAI y los datos asociados desde la app, por <strong>correo verificado</strong> y <strong>directamente en esta página</strong>. El uso gratuito de FinAI no necesita cuenta: si nunca creaste una, no hay cuenta que borrar.</p>
 
   <h2>1. Qué se elimina y qué se conserva</h2>
-  <table>
+  <table class="tabla-legal">
     <caption>Alcance del borrado de cuenta</caption>
     <thead>
       <tr><th scope="col">Dato</th><th scope="col">Qué ocurre</th></tr>
     </thead>
     <tbody>
-      <tr><td>Cuenta de Firebase Authentication: <code>uid</code>, correo, nombre y credencial</td><td>Se elimina. La contraseña la gestiona Google con hash y FinAI nunca la recibe.</td></tr>
-      <tr><td>Perfil <code>users/{uid}</code>: correo, proveedor de acceso, tipo de perfil y fechas</td><td>Se elimina de inmediato.</td></tr>
-      <tr><td>Vínculo de tu <code>uid</code> con compras y suscripciones (<code>entitlements</code>)</td><td>Se eliminan el <code>uid</code>, el identificador de pedido (<code>orderId</code>) y los dispositivos; no queda ningún correo asociado. Solo queda el registro técnico de compra descrito en la fila siguiente.</td></tr>
-      <tr><td>Registro técnico de compra: <code>token_hash</code>, <code>product_id</code>, <code>tipo</code>, <code>estado</code>, fechas y <code>retener_hasta_ms</code></td><td>Se conserva <strong>sin <code>uid</code>, correo, <code>orderId</code> ni dispositivos</strong>, como registro pseudónimo antifraude y de reconciliación con Google Play. Incluye el tipo de producto, su estado, las fechas <code>created_at</code>/<code>updated_at</code> y la fecha límite de conservación <code>retener_hasta_ms</code>. Se conserva 5 años por interés legítimo (reclamaciones y antifraude, art. 1964 CC) y se purga de forma programada al vencer.</td></tr>
-      <tr><td>Contadores de cuota de la IA</td><td>Son anónimos, sin <code>uid</code>, y no contienen documentos ni conversaciones. Se purgan automáticamente a los 60 días.</td></tr>
-      <tr><td>Marcador técnico de sesión tras el borrado</td><td>Se conserva 48 horas; hasta 30 días si Google no confirma el borrado de la cuenta en Firebase Authentication. Es un hash SHA-256 irreversible, sin <code>uid</code> ni correo, solo para invalidar sesiones activas; después se purga automáticamente.</td></tr>
-      <tr><td>Registros de idempotencia de la IA</td><td>Se eliminan automáticamente en un máximo de 48 horas (24 h de vigencia + limpieza diaria programada).</td></tr>
-      <tr><td>Datos del móvil (Room): movimientos, facturas, ajustes e historial</td><td><strong>No se borran desde la web.</strong> Los borras desde la app (con la opción de datos locales) o borrando los datos de la app o desinstalándola.</td></tr>
-      <tr><td>Archivos de tu Google Drive o Sheets y exportaciones <code>.finai</code></td><td><strong>No se borran automáticamente.</strong> Permanecen en tu cuenta de Google o en la ubicación que elegiste; bórralos allí o desde FinAI.</td></tr>
+      <tr><td data-label="Dato">Cuenta de Firebase Authentication: <code>uid</code>, correo, nombre y credencial</td><td data-label="Qué ocurre">Se elimina. La contraseña la gestiona Google con hash y FinAI nunca la recibe.</td></tr>
+      <tr><td data-label="Dato">Perfil <code>users/{uid}</code>: correo, proveedor de acceso, tipo de perfil y fechas</td><td data-label="Qué ocurre">Se elimina de inmediato.</td></tr>
+      <tr><td data-label="Dato">Vínculo de tu <code>uid</code> con compras y suscripciones (<code>entitlements</code>)</td><td data-label="Qué ocurre">Se eliminan el <code>uid</code>, el identificador de pedido (<code>orderId</code>) y los dispositivos; no queda ningún correo asociado. Solo queda el registro técnico de compra descrito en la fila siguiente.</td></tr>
+      <tr><td data-label="Dato">Registro técnico de compra: <code>token_hash</code>, <code>product_id</code>, <code>tipo</code>, <code>estado</code>, fechas y <code>retener_hasta_ms</code></td><td data-label="Qué ocurre">Se conserva <strong>sin <code>uid</code>, correo, <code>orderId</code> ni dispositivos</strong>, como registro pseudónimo antifraude y de reconciliación con Google Play. Incluye el tipo de producto, su estado, las fechas <code>created_at</code>/<code>updated_at</code> y la fecha límite de conservación <code>retener_hasta_ms</code>. Se conserva 5 años por interés legítimo (reclamaciones y antifraude, art. 1964 CC) y se purga de forma programada al vencer.</td></tr>
+      <tr><td data-label="Dato">Contadores de cuota de la IA</td><td data-label="Qué ocurre">Son anónimos, sin <code>uid</code>, y no contienen documentos ni conversaciones. Se purgan automáticamente a los 60 días.</td></tr>
+      <tr><td data-label="Dato">Marcador técnico de sesión tras el borrado</td><td data-label="Qué ocurre">Se conserva 48 horas; hasta 30 días si Google no confirma el borrado de la cuenta en Firebase Authentication. Es un hash SHA-256 irreversible, sin <code>uid</code> ni correo, solo para invalidar sesiones activas; después se purga automáticamente.</td></tr>
+      <tr><td data-label="Dato">Registros de idempotencia de la IA</td><td data-label="Qué ocurre">Se eliminan automáticamente en un máximo de 48 horas (24 h de vigencia + limpieza diaria programada).</td></tr>
+      <tr><td data-label="Dato">Datos del móvil (Room): movimientos, facturas, ajustes e historial</td><td data-label="Qué ocurre"><strong>No se borran desde la web.</strong> Los borras desde la app (con la opción de datos locales) o borrando los datos de la app o desinstalándola.</td></tr>
+      <tr><td data-label="Dato">Archivos de tu Google Drive o Sheets y exportaciones <code>.finai</code></td><td data-label="Qué ocurre"><strong>No se borran automáticamente.</strong> Permanecen en tu cuenta de Google o en la ubicación que elegiste; bórralos allí o desde FinAI.</td></tr>
     </tbody>
   </table>
   <p>El borrado no afecta a los registros que Google Play conserve por su cuenta como responsable del cobro, ni a las obligaciones legales de conservación con trascendencia contable o fiscal. Tampoco cancela la Suscripción IA: si la tienes activa, cancélala en <a href="https://play.google.com/store/account/subscriptions?package=com.gastos.ingresos" rel="noopener noreferrer">Google Play → Suscripciones</a>. FinAI Premium es un pago único y no se renueva.</p>
 
   <h2 id="web">2. Eliminar la cuenta directamente en la web</h2>
-  <p>Cuando el acceso web esté activado, si creaste tu cuenta con Google o con correo y contraseña podrás eliminarla aquí mismo, sin instalar la app. El proceso pide una confirmación explícita y, por seguridad, una reautenticación reciente (menos de 5 minutos) antes de borrar.</p>
+  <p>Si creaste tu cuenta con Google o con correo y contraseña, puedes eliminarla aquí mismo, sin instalar la app. El proceso pide una confirmación explícita y, por seguridad, una reautenticación reciente (menos de 5 minutos) antes de borrar.</p>
 
   <div class="aviso" id="borrado-no-disponible">
     <strong>El borrado directo con inicio de sesión no está disponible en este momento.</strong>
-    Estamos terminando de desplegar el servicio de borrado. Mientras tanto, usa la <a href="#correo">solicitud por correo verificado</a>: la atendemos en un plazo máximo de 15 días.
+    Mientras tanto, usa la <a href="#correo">solicitud por correo verificado</a>: respondemos en un máximo de 15 días naturales y, tras confirmar la titularidad, borramos en un máximo de 48 horas.
     <p id="aviso-error" role="alert" hidden><strong>No se pudo iniciar el borrado directo.</strong> Comprueba tu conexión y vuelve a intentarlo, o usa la solicitud por correo.</p>
     <p><button type="button" class="btn btn--secondary" id="btn-reintentar">Reintentar</button></p>
   </div>
@@ -191,16 +200,17 @@
   <p>En la app 1.9.16 o posterior: <strong>Ajustes → Cuenta y sincronización → Eliminar cuenta</strong>. Si no la ves, actualiza la app o usa la solicitud por correo.</p>
 
   <h2 id="correo">4. Solicitar la eliminación por correo verificado</h2>
-  <p>Si no puedes usar el borrado directo o compraste FinAI Premium sin crear cuenta, escríbenos desde la dirección asociada a tu cuenta o compra. Verificaremos la titularidad y eliminaremos los datos de cuenta o de compra asociados en un <strong>plazo máximo de 15 días</strong>.</p>
+  <p>Si no puedes usar el borrado directo o compraste FinAI Premium sin crear cuenta, escríbenos desde la dirección asociada a tu cuenta o compra. Verificaremos la titularidad y responderemos en un <strong>plazo máximo de 15 días naturales</strong>. Una vez confirmada, eliminaremos los datos de cuenta o de compra asociados en un <strong>plazo máximo de 48 horas</strong>.</p>
   <p><a class="btn btn--secondary" href="mailto:ymiydev@gmail.com?subject=Eliminar%20cuenta%20FinAI&amp;body=Hola%2C%0A%0ASolicito%20la%20eliminaci%C3%B3n%20de%20mi%20cuenta%20de%20FinAI%20y%20de%20los%20datos%20asociados.%0A%0ACorreo%20de%20la%20cuenta%3A%20%0AID%20de%20pedido%20(solo%20si%20compraste%20sin%20cuenta)%3A%20%0A%0AResponder%C3%A9%20desde%20esta%20misma%20direcci%C3%B3n%20para%20verificar%20la%20titularidad.%0A%0AGracias.">Escribir el correo de solicitud</a></p>
   <p>Incluye el correo de la cuenta y, si compraste sin cuenta, el identificador de pedido de Google Play. <strong>No envíes documentos, NIF, capturas de pago ni datos bancarios.</strong></p>
   <p>Si quieres borrar solo los datos locales, no hace falta correo: desinstala la app o borra sus datos desde Android.</p>
 
   <h2>5. Plazos</h2>
+  <p>Todos los plazos se cuentan en días naturales.</p>
   <ul>
-    <li><strong>Borrado directo en la web:</strong> cuando esté activado, inmediato en cuanto confirmas y superas la reautenticación.</li>
+    <li><strong>Borrado directo en la web:</strong> inmediato en cuanto confirmas y superas la reautenticación.</li>
     <li><strong>Borrado desde la app:</strong> inmediato para la cuenta y el perfil; los datos locales se borran a la vez si marcas la casilla.</li>
-    <li><strong>Solicitud por correo:</strong> máximo 15 días desde la verificación de la titularidad.</li>
+    <li><strong>Solicitud por correo:</strong> respuesta en un máximo de 15 días naturales desde su recepción; ejecución del borrado en un máximo de 48 horas desde la confirmación de la titularidad.</li>
     <li><strong>Registros de idempotencia de la IA:</strong> máximo 48 horas (24 h de vigencia + limpieza diaria programada).</li>
     <li><strong>Contadores anónimos de cuota:</strong> se purgan automáticamente a los 60 días.</li>
     <li><strong>Marcador técnico de sesión tras el borrado:</strong> 48 horas; hasta 30 días si Google no confirma el borrado en Firebase Authentication, hash SHA-256 irreversible sin <code>uid</code> ni correo, solo para invalidar sesiones activas.</li>

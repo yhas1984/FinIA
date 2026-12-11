@@ -750,7 +750,7 @@
       "name": "¿Dónde se guardan mis datos?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium o la Suscripción IA, un servicio de verificación conserva el hash del token de compra de Google Play, el producto y su estado; nunca tus gastos ni facturas. El contenido que envías a la IA se procesa sin almacenamiento persistente en nuestros sistemas."
+        "text": "Tus movimientos, facturas y ajustes se guardan en la base local de tu móvil. Si creas una cuenta, en Firebase (Google) solo se guardan tu perfil y registros técnicos (hash del token de compra, cuota e idempotencia); nunca el contenido de tus movimientos. Cuando usas la IA, el contenido se envía a través de un proxy en Cloudflare hacia la API de Gemini y no se almacena de forma persistente en nuestros sistemas. Sheets y Drive solo reciben datos si activas esa función con tu cuenta de Google; las copias de Drive van cifradas con AES-256. No vendemos tus datos ni los usamos para publicidad."
       }
     },
     {
@@ -1027,7 +1027,7 @@
               <article class="feature">
                 <div class="icon" aria-hidden="true">👤</div>
                 <h3>Dirección de correo</h3>
-                <p>Solo se usa para identificar la cuenta Google conectada. Nunca se comparte con terceros.</p>
+                <p>Solo se usa para identificar la cuenta de Google que conectas. No se vende ni se usa para publicidad; su tratamiento se limita a prestar el acceso y las funciones de Sheets y Drive que actives.</p>
               </article>
               <article class="feature">
                 <div class="icon" aria-hidden="true">📊</div>
@@ -1048,7 +1048,7 @@
           </div>
           <div class="legal-box">
             <h3 style="margin:0 0 8px; color: var(--text-strong); font-size: 1.05rem;">Privacidad verificable</h3>
-            <p class="fine">FinAI no vende tus datos, no los usa para publicidad y no copia tus movimientos financieros a un servidor propio. La verificación de una compra Premium o de la Suscripción IA conserva el hash del token de Google Play, el identificador de producto y el estado; nunca tus gastos ni facturas.</p>
+            <p class="fine">FinAI no vende tus datos ni los usa para publicidad. Tus movimientos, facturas y ajustes se guardan en la base local del móvil; la cuenta es opcional y en Firebase (Google) solo se guardan el perfil y registros técnicos de compra, cuota e idempotencia. El contenido que envías a la IA pasa por un proxy en Cloudflare hacia Gemini y no se almacena de forma persistente en nuestros sistemas; Sheets y Drive solo se usan si los activas. No copiamos tus movimientos a un servidor propio.</p>
             <ul class="list">
               <li><span class="dot" aria-hidden="true"></span><span>Acceso limitado a los archivos que FinAI crea en Drive.</span></li>
               <li><span class="dot" aria-hidden="true"></span><span>Los backups Pro nunca se descifran sin tu contraseña.</span></li>
@@ -1115,7 +1115,7 @@
             </article>
             <article class="feature">
               <h3>¿Dónde se guardan mis datos?</h3>
-              <p>En tu dispositivo. FinAI no copia tus movimientos financieros a un servidor propio, no vende tus datos y no los usa para publicidad. Las copias de seguridad en Drive son opcionales y van cifradas con AES-256. Si compras Premium o la Suscripción IA, un servicio de verificación conserva el hash del token de compra de Google Play, el producto y su estado; nunca tus gastos ni facturas. El contenido que envías a la IA se procesa sin almacenamiento persistente en nuestros sistemas.</p>
+              <p>Tus movimientos, facturas y ajustes se guardan en la base local de tu móvil. Si creas una cuenta, en Firebase (Google) solo se guardan tu perfil y registros técnicos (hash del token de compra, cuota e idempotencia); nunca el contenido de tus movimientos. Cuando usas la IA, el contenido se envía a través de un proxy en Cloudflare hacia la API de Gemini y no se almacena de forma persistente en nuestros sistemas. Sheets y Drive solo reciben datos si activas esa función con tu cuenta de Google; las copias de Drive van cifradas con AES-256. No vendemos tus datos ni los usamos para publicidad.</p>
             </article>
             <article class="feature">
               <h3>¿Cómo registro un gasto?</h3>

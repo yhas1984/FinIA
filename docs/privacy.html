@@ -22,11 +22,17 @@
   a:focus-visible, summary:focus-visible { outline:3px solid #1a73e8; outline-offset:2px; }
   table { width:100%; border-collapse:collapse; margin: 12px 0 20px; font-size:.94em; }
   caption { text-align:left; font-weight:600; padding-bottom:8px; }
-  th, td { border:1px solid #ddd; padding:8px 10px; text-align:left; vertical-align:top; }
+  th, td { border:1px solid #ddd; padding:8px 10px; text-align:left; vertical-align:top; overflow-wrap:break-word; }
   th { background:#f3e9ff; color:#3f2a70; }
   @media (max-width: 520px) {
     body { padding:16px; }
-    th, td { padding:6px 7px; }
+    .tabla-legal thead { display:none; }
+    .tabla-legal caption { display:block; width:auto; text-align:left; }
+    .tabla-legal, .tabla-legal tbody, .tabla-legal tr, .tabla-legal td { display:block; width:100%; box-sizing:border-box; }
+    .tabla-legal tr { border:1px solid #ddd; border-radius:8px; margin:0 0 14px; padding:4px 0; background:#fff; }
+    .tabla-legal td { border:0; border-bottom:1px solid #eee; padding:8px 12px; }
+    .tabla-legal td:last-child { border-bottom:0; }
+    .tabla-legal td::before { content:attr(data-label); display:block; font-weight:600; color:#3f2a70; font-size:.9em; margin-bottom:2px; }
   }
 </style>
 </head>
@@ -135,24 +141,25 @@
 </ul>
 
 <h2>13. Conservación de los datos</h2>
-<table>
+<table class="tabla-legal">
   <caption>Cuánto tiempo se conserva cada categoría</caption>
   <thead>
     <tr><th scope="col">Dato</th><th scope="col">Dónde</th><th scope="col">Plazo</th></tr>
   </thead>
   <tbody>
-    <tr><td>Movimientos, facturas, fotos y ajustes</td><td>Room, en tu móvil</td><td>Hasta que los borres, borres los datos de la app o la desinstales.</td></tr>
-    <tr><td>Cuenta: <code>uid</code>, correo, proveedor, tipo de perfil y nombre opcional</td><td>Firebase Authentication y <code>users/{uid}</code> en Firestore</td><td>Mientras mantengas la cuenta. Al eliminarla, se borra de inmediato.</td></tr>
-    <tr><td>Registro técnico de compra (<code>entitlements</code>)</td><td>Firestore</td><td>Mientras exista la cuenta: <code>token_hash</code>, <code>product_id</code>, <code>tipo</code>, estado, <code>uid</code>, <code>orderId</code> y dispositivos recientes. Al borrar la cuenta se eliminan <code>uid</code>, correo, <code>orderId</code> y dispositivos; se conservan <code>token_hash</code>, <code>product_id</code>, <code>tipo</code>, <code>estado</code>, las fechas <code>created_at</code>/<code>updated_at</code> y <code>retener_hasta_ms</code> durante 5 años por interés legítimo (reclamaciones y antifraude, art. 1964 CC), con purga programada.</td></tr>
-    <tr><td>Contadores de cuota</td><td>Firestore</td><td>Mientras exista la suscripción. Son anónimos, sin <code>uid</code>, no contienen contenido financiero y se purgan automáticamente a los 60 días.</td></tr>
-    <tr><td>Idempotencia</td><td>Firestore</td><td>Máximo 48 horas (24 h de vigencia + limpieza diaria programada).</td></tr>
-    <tr><td>Marcador técnico de sesión tras el borrado</td><td>Firestore</td><td>48 horas; hasta 30 días si Google no confirma el borrado de la cuenta en Firebase Authentication. Hash SHA-256 irreversible, sin <code>uid</code> ni correo, solo para invalidar sesiones activas; se purga automáticamente.</td></tr>
-    <tr><td>Registros técnicos de acceso: IP, user-agent, ruta y estado</td><td>Cloudflare Workers y Google Cloud</td><td>Hasta 7 días en Cloudflare Workers Logs y 30 días por defecto en Google Cloud Logging, según la configuración de cada proveedor. No incluyen contenido de documentos ni chats.</td></tr>
-    <tr><td>Solicitudes de borrado por correo</td><td>Gmail del responsable</td><td>Hasta resolver la solicitud (máximo 15 días) y después se elimina, salvo obligación legal.</td></tr>
-    <tr><td>Copias cifradas en Drive</td><td>Tu cuenta de Google</td><td>Hasta 5 versiones; las borras desde FinAI o desde tu cuenta de Google.</td></tr>
+    <tr><td data-label="Dato">Movimientos, facturas, fotos y ajustes</td><td data-label="Dónde">Room, en tu móvil</td><td data-label="Plazo">Hasta que los borres, borres los datos de la app o la desinstales.</td></tr>
+    <tr><td data-label="Dato">Cuenta: <code>uid</code>, correo, proveedor, tipo de perfil y nombre opcional</td><td data-label="Dónde">Firebase Authentication y <code>users/{uid}</code> en Firestore</td><td data-label="Plazo">Mientras mantengas la cuenta. Al eliminarla, se borra de inmediato.</td></tr>
+    <tr><td data-label="Dato">Registro técnico de compra (<code>entitlements</code>)</td><td data-label="Dónde">Firestore</td><td data-label="Plazo">Mientras exista la cuenta: <code>token_hash</code>, <code>product_id</code>, <code>tipo</code>, estado, <code>uid</code>, <code>orderId</code> y dispositivos recientes. Al borrar la cuenta se eliminan <code>uid</code>, correo, <code>orderId</code> y dispositivos; se conservan <code>token_hash</code>, <code>product_id</code>, <code>tipo</code>, <code>estado</code>, las fechas <code>created_at</code>/<code>updated_at</code> y <code>retener_hasta_ms</code> durante 5 años por interés legítimo (reclamaciones y antifraude, art. 1964 CC), con purga programada.</td></tr>
+    <tr><td data-label="Dato">Contadores de cuota</td><td data-label="Dónde">Firestore</td><td data-label="Plazo">Mientras exista la suscripción. Son anónimos, sin <code>uid</code>, no contienen contenido financiero y se purgan automáticamente a los 60 días.</td></tr>
+    <tr><td data-label="Dato">Idempotencia</td><td data-label="Dónde">Firestore</td><td data-label="Plazo">Máximo 48 horas (24 h de vigencia + limpieza diaria programada).</td></tr>
+    <tr><td data-label="Dato">Marcador técnico de sesión tras el borrado</td><td data-label="Dónde">Firestore</td><td data-label="Plazo">48 horas; hasta 30 días si Google no confirma el borrado de la cuenta en Firebase Authentication. Hash SHA-256 irreversible, sin <code>uid</code> ni correo, solo para invalidar sesiones activas; se purga automáticamente.</td></tr>
+    <tr><td data-label="Dato">Registros técnicos de acceso: IP, user-agent, ruta y estado</td><td data-label="Dónde">Cloudflare Workers y Google Cloud</td><td data-label="Plazo">Hasta 7 días en Cloudflare Workers Logs y 30 días por defecto en Google Cloud Logging, según la configuración de cada proveedor. No incluyen contenido de documentos ni chats.</td></tr>
+    <tr><td data-label="Dato">Solicitudes de borrado por correo</td><td data-label="Dónde">Gmail del responsable</td><td data-label="Plazo">Respuesta en un máximo de 15 días naturales y ejecución del borrado en un máximo de 48 horas desde la confirmación de la titularidad; la solicitud se conserva hasta resolverla y después se elimina, salvo obligación legal.</td></tr>
+    <tr><td data-label="Dato">Copias cifradas en Drive</td><td data-label="Dónde">Tu cuenta de Google</td><td data-label="Plazo">Hasta 5 versiones; las borras desde FinAI o desde tu cuenta de Google.</td></tr>
   </tbody>
 </table>
 <p>El proxy de IA no registra el contenido de documentos ni de chats, ni correos, NIF o importes; solo metadatos técnicos de acceso. Esa exclusión es una regla de diseño del servicio y no un plazo de conservación.</p>
+<p>Las solicitudes de borrado se responden en un máximo de 15 días naturales; una vez confirmada la titularidad, el borrado se ejecuta en un máximo de 48 horas.</p>
 
 <h2>14. Seguridad</h2>
 <p>Las conexiones con Firebase, Cloudflare y Google usan TLS. Firebase Authentication gestiona las contraseñas con hash y nunca las expone a FinAI. Los tokens de Firebase son de corta duración y el token de sesión de la IA caduca a las 24 horas. El borrado de cuenta exige una reautenticación reciente (menos de 5 minutos).</p>
@@ -189,7 +196,7 @@
   <li><strong>Eliminar las copias cifradas</strong> de Google Drive desde FinAI.</li>
   <li><strong>Dejar de usar la IA</strong> eliminando la API key en Ajustes o retirando el consentimiento en <strong>Ajustes → IA opcional</strong>. Al retirarlo, FinAI deja de enviar datos a Gemini de inmediato y el consentimiento se borra del dispositivo.</li>
 </ul>
-<p>Para ejercerlos por correo, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> desde la dirección asociada a tu cuenta. Responderemos en el plazo máximo de un mes. También puedes reclamar ante la Agencia Española de Protección de Datos (<a href="https://www.aepd.es" rel="noopener noreferrer">aepd.es</a>).</p>
+<p>Para ejercerlos por correo, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> desde la dirección asociada a tu cuenta. Para las solicitudes de borrado, responderemos en un máximo de 15 días naturales y ejecutaremos la eliminación en un máximo de 48 horas desde la confirmación de la titularidad. Para el resto de derechos, responderemos en el plazo máximo de un mes que marca el RGPD. También puedes reclamar ante la Agencia Española de Protección de Datos (<a href="https://www.aepd.es" rel="noopener noreferrer">aepd.es</a>).</p>
 
 <h2>19. Cambios en esta política</h2>
 <p>Esta política puede actualizarse ocasionalmente. La fecha de última actualización aparece al inicio del documento. Si el cambio afecta a datos ya tratados o a una finalidad nueva, se avisará en la app antes de aplicarlo.</p>
