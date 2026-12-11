@@ -6,25 +6,38 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Guard de **ámbito de proceso** para la petición de In-App Review.
  *
  * El estado no puede vivir en la `MainActivity`: el manifest no fija `configChanges`, así que una
- * rotación destruye y recrea la activity. La nueva instancia vería `review_asked` aún en `false`
- * (se escribe al terminar `launchReviewFlow`) y podría lanzar una segunda petición. Al ser un
- * singleton de proceso, la recreación comparte el mismo flag.
+ * rotación destruye y recrea la activity. La nueva instancia podría lanzar una segunda petición
+ * antes de que se persistiera el nuevo ciclo. Al ser un singleton de proceso, la recreación
+ * comparte el mismo flag.
  *
- * - [tryAcquire] devuelve `true` solo la primera vez; el resto se descarta.
- * - [release] se llama únicamente si la petición **no llegó a lanzarse** (sin Play Store, error de
- *   `requestReviewFlow`), para permitir un intento posterior en otra sesión buena.
- * - Si el flujo se lanza, el flag se mantiene tomado: `markReviewAsked()` hará que la elegibilidad
- *   pase a `false` y no se repita.
+ * - [tryAcquire] devuelve `true` solo la primera vez y nunca mientras [isSuppressed].
+ * - [release] se llama **siempre** al terminar la petición (haya mostrado el flujo, fallado o
+ *   persistido el ciclo nuevo). Nunca se queda tomado para siempre.
+ * - [suppressUntilEligibilityClears] cubre el fallo al persistir el ciclo: libera el guard pero
+ *   impide relanzar en la misma ventana de elegibilidad, incluso tras rotar. Se limpia cuando la
+ *   elegibilidad emite `false` o un `markReviewAsked()` posterior tiene éxito.
  */
 class ReviewLaunchCoordinator {
 
     private val inFlight = AtomicBoolean(false)
+    private val suppressed = AtomicBoolean(false)
 
-    fun tryAcquire(): Boolean = inFlight.compareAndSet(false, true)
+    fun tryAcquire(): Boolean =
+        !suppressed.get() && inFlight.compareAndSet(false, true)
 
     fun release() {
         inFlight.set(false)
     }
+
+    fun suppressUntilEligibilityClears() {
+        suppressed.set(true)
+    }
+
+    fun clearSuppression() {
+        suppressed.set(false)
+    }
+
+    fun isSuppressed(): Boolean = suppressed.get()
 
     fun isInFlight(): Boolean = inFlight.get()
 
