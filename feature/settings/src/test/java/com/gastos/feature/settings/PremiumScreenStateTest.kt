@@ -1,5 +1,6 @@
 package com.gastos.feature.settings
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -200,6 +201,37 @@ class PremiumScreenStateTest {
     fun `recovery dialog warns that the replaced phone loses access`() {
         assertTrue(DEVICE_RECOVERY_DIALOG_TEXT.contains("perderá el acceso a la IA"))
         assertTrue(DEVICE_RECOVERY_DIALOG_TEXT.contains("Los otros dos seguirán vinculados"))
+    }
+
+    @Test
+    fun `a stored pro is shown as checking until Play confirms it`() {
+        assertEquals(
+            PremiumPlanStatus.CHECKING,
+            premiumPlanStatus(
+                hasLifetimePro = true,
+                isAiSubscriptionActive = false,
+                isAiSessionLinked = false,
+                isPurchaseStateKnown = false
+            )
+        )
+        assertEquals(
+            PremiumPlanStatus.LIFETIME_PRO,
+            premiumPlanStatus(
+                hasLifetimePro = true,
+                isAiSubscriptionActive = false,
+                isAiSessionLinked = false,
+                isPurchaseStateKnown = true
+            )
+        )
+        assertEquals(
+            PremiumPlanStatus.NONE,
+            premiumPlanStatus(
+                hasLifetimePro = false,
+                isAiSubscriptionActive = false,
+                isAiSessionLinked = false,
+                isPurchaseStateKnown = true
+            )
+        )
     }
 
     @Test

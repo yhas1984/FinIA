@@ -231,7 +231,12 @@ class BillingManager internal constructor(
         prefs.getBoolean(KEY_ACCOUNT_DELETED, false) ||
             legacyPreferences().getBoolean(KEY_ACCOUNT_DELETED, false)
     private val legacyPremium = prefs.getBoolean(KEY_IS_PREMIUM, false)
-    private var playEntitled: Boolean = prefs.getBoolean(KEY_PLAY_PREMIUM, legacyPremium) &&
+    /**
+     * P1: una marca antigua de `play_premium` no concede Pro por sí sola. Solo un grant
+     * verificado o una gracia optimista de esta sesión pueden hacerlo; el resto se
+     * confirma con la primera consulta a Play.
+     */
+    private var playEntitled: Boolean =
         (!entitlementClient.isRequired || entitlementClient.isEnabled) && cachedAccessValid()
     private var debugOverride: Boolean = prefs.getBoolean(KEY_DEBUG_PREMIUM, if (isDebugBuild) legacyPremium else false)
     private var isStartingConnection: Boolean = false
@@ -254,13 +259,14 @@ class BillingManager internal constructor(
                 prefs.getString(KEY_SIGNED_GRANT, null) != null
             )
     )
-    val hasStoredLifetimePro: StateFlow<Boolean> = _hasStoredLifetimePro.asStateFlow()
+    override val hasStoredLifetimePro: StateFlow<Boolean> = _hasStoredLifetimePro.asStateFlow()
     /**
-     * Play ya respondió si hay o no una compra. Mientras sea false la UI no debe
-     * enseñar «Comprar Pro»: una caché fría puede tardar en devolver la compra real.
+     * Play ya respondió si hay o no una compra. Arranca en false siempre: una compra
+     * guardada no se presenta como activa hasta que Play responde en esta sesión.
+     * Mientras sea false la UI no debe enseñar «Comprar Pro» ni «Pro activo».
      */
-    private val _isPurchaseStateKnown = MutableStateFlow(!accountDeleted && playEntitled)
-    val isPurchaseStateKnown: StateFlow<Boolean> = _isPurchaseStateKnown.asStateFlow()
+    private val _isPurchaseStateKnown = MutableStateFlow(false)
+    override val isPurchaseStateKnown: StateFlow<Boolean> = _isPurchaseStateKnown.asStateFlow()
     private var premiumEmptyQueryStreak = 0
     private var premiumConfirmationPending = false
     /** Anula el reintento INAPP ya programado cuando otra vía resuelve la confirmación. */
@@ -422,6 +428,19 @@ class BillingManager internal constructor(
         if (accountDeleted) return
         expireCachedAccess()
         refreshNow(force = false)
+    }
+
+    /**
+     * P0: restaurar la compra guardada sin abrir un checkout. La usan las pantallas que
+     * detectan un grant guardado sin confirmar (Datos, Premium).
+     */
+    override fun restorePremiumPurchase() {
+        if (accountDeleted) return
+        if (_hasLifetimePro.value || _hasStoredLifetimePro.value) {
+            restoreLifetimePurchase()
+        } else {
+            refreshNow(force = true)
+        }
     }
 
     fun queryProductDetails() {
@@ -730,6 +749,10 @@ class BillingManager internal constructor(
                     if (_hasStoredLifetimePro.value) {
                         // Hay una compra guardada que impide ofrecer «Comprar»: la UI puede
                         // mostrar el estado guardado y dejar de girar sin afirmar ausencia.
+                        // Si el grant firmado sigue vigente, se conserva el Pro offline.
+                        if (!playEntitled && verifiedAccessValid()) {
+                            setPlayEntitled(true, verified = false)
+                        }
                         _isPurchaseStateKnown.value = true
                     } else {
                         _purchaseError.value =

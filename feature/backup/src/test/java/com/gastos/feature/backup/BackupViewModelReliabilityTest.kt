@@ -12,6 +12,13 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class BackupViewModelReliabilityTest {
+    private fun premiumMock(isPro: Boolean = false): PremiumStatusProvider = mockk {
+        every { isPremium } returns MutableStateFlow(isPro)
+        every { hasStoredLifetimePro } returns MutableStateFlow(false)
+        every { isPurchaseStateKnown } returns MutableStateFlow(true)
+        every { restorePremiumPurchase() } returns Unit
+    }
+
     @Test fun `successful backup followed by list failure remains a successful backup`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -33,7 +40,7 @@ class BackupViewModelReliabilityTest {
             every { sync.operations } returns MutableStateFlow(emptyList())
             val model = BackupViewModel(context,mockk(relaxed=true),cloud,mockk(relaxed=true),preferences,
                 BackupRestoreCoordinator(),export,sync,mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),
-                mockk { every { isPremium } returns MutableStateFlow(false) }, mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true))
+                premiumMock(), mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true))
             val store = androidx.lifecycle.ViewModelStore().apply { put("vm", model) }
             try {
                 advanceUntilIdle()
@@ -89,7 +96,7 @@ class BackupViewModelReliabilityTest {
             val model = BackupViewModel(context, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
                 prefs, BackupRestoreCoordinator(), export, sync, mockk(relaxed = true), mockk(relaxed = true),
                 mockk(relaxed = true), mockk(relaxed = true),
-                mockk { every { isPremium } returns MutableStateFlow(false) }, mockk(relaxed = true),
+                premiumMock(), mockk(relaxed = true),
                 currency, mockk(relaxed = true), mockk(relaxed = true), fiscalConfigs, defaults, snapshots,
                 fiscalProfilePreference = fiscalProfile)
             val store = androidx.lifecycle.ViewModelStore().apply { put("vm", model) }
@@ -129,7 +136,7 @@ class BackupViewModelReliabilityTest {
             }
             val model = BackupViewModel(mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),prefs,
                 BackupRestoreCoordinator(),export,sync,mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),
-                mockk { every { isPremium } returns MutableStateFlow(false) },mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true))
+                premiumMock(),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true),mockk(relaxed=true))
             val store = androidx.lifecycle.ViewModelStore().apply { put("vm", model) }
             try {
                 advanceUntilIdle()
@@ -197,7 +204,7 @@ class BackupViewModelReliabilityTest {
             context, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             prefs, BackupRestoreCoordinator(), export, sync, mockk(relaxed = true), mockk(relaxed = true),
             mockk(relaxed = true), mockk(relaxed = true),
-            mockk { every { isPremium } returns MutableStateFlow(false) }, mockk(relaxed = true),
+            premiumMock(), mockk(relaxed = true),
             currency, mockk(relaxed = true), mockk(relaxed = true), fiscalConfigs, defaults, snapshots,
             userProfileModePreference = profileProfileOr(profilePref),
             fiscalProfilePreference = fiscalProfile

@@ -356,6 +356,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Reintenta la conexión con Play Billing y refresca compras. */
+    fun restorePremiumPurchase() {
+        billingManager.clearError()
+        billingManager.restorePremiumPurchase()
+    }
+
     fun refreshBilling() {
         billingManager.clearError()
         billingManager.refreshNow(force = true)

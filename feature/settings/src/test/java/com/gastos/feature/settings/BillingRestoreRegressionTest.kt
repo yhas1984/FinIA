@@ -298,6 +298,68 @@ class BillingRestoreRegressionTest {
     }
 
     @Test
+    fun `a valid cached pro is not presented as confirmed until Play answers`() = billingTest {
+        seedVerified()
+        val manager = manager()
+
+        assertTrue("el grant firmado conserva el acceso", manager.hasLifetimePro.value)
+        assertTrue(manager.hasStoredLifetimePro.value)
+        assertFalse(
+            "P1: la UI debe mostrar Comprobando, no Pro activo",
+            manager.isPurchaseStateKnown.value
+        )
+
+        queryResponses.addLast(ok to listOf(purchase("owned-current")))
+        queryResponses.addLast(ok to emptyList())
+        coEvery { entitlementClient.verifyPurchase(any(), any()) } returns
+            EntitlementVerification.Valid("grant", System.currentTimeMillis() + 86_400_000L, "hash")
+
+        manager.queryPurchases()
+        runCurrent()
+
+        assertTrue(manager.hasLifetimePro.value)
+        assertTrue(manager.isPurchaseStateKnown.value)
+    }
+
+    @Test
+    fun `a cross-account stored pro is revoked after two empty queries and allows purchase`() =
+        billingTest {
+            seedVerified()
+            val manager = manager()
+            assertTrue(manager.hasLifetimePro.value)
+            assertFalse(manager.isPurchaseStateKnown.value)
+
+            queryResponses.addLast(ok to emptyList()) // primera consulta fría
+            queryResponses.addLast(ok to emptyList()) // suscripciones IA
+            manager.queryPurchases()
+            runCurrent()
+
+            assertTrue("una consulta vacía no revoca todavía", manager.hasLifetimePro.value)
+
+            queryResponses.addLast(ok to emptyList())
+            queryResponses.addLast(ok to emptyList())
+            advanceTimeBy(4_000L)
+            runCurrent()
+
+            assertFalse("la cuenta actual no tiene la compra", manager.hasLifetimePro.value)
+            assertFalse(manager.hasStoredLifetimePro.value)
+            assertTrue(manager.isPurchaseStateKnown.value)
+            assertTrue(
+                "sin compra confirmada ya se puede ofrecer comprar",
+                premiumBuyVisible(
+                    hasLifetimePro = manager.hasLifetimePro.value,
+                    hasStoredLifetimePro = manager.hasStoredLifetimePro.value,
+                    isPurchaseStateKnown = manager.isPurchaseStateKnown.value,
+                    isBillingConnecting = manager.isConnecting.value,
+                    hasPrice = true,
+                    staticFlow = false
+                )
+            )
+            assertNull(values["signed_grant"])
+            assertEquals(false, values["play_premium"])
+        }
+
+    @Test
     fun `launching a purchase with a stored lifetime pro never reaches Play`() = billingTest {
         seedVerified(at = System.currentTimeMillis() - 8L * 24L * 60L * 60L * 1000L)
         val manager = manager()

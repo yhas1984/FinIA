@@ -1,5 +1,6 @@
 package com.gastos.repository
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Resultado de comprobar el entitlement antes de una tarea Premium en segundo plano. */
@@ -25,6 +26,23 @@ enum class PremiumVerification {
 interface PremiumStatusProvider {
     /** Estado reactivo de Premium. `.value` da la lectura síncrona actual. */
     val isPremium: StateFlow<Boolean>
+
+    /**
+     * Hay una compra de Pro guardada en este móvil, aunque Play todavía no la haya
+     * confirmado en esta sesión. Mientras sea true no se debe ofrecer comprar otra vez.
+     */
+    val hasStoredLifetimePro: StateFlow<Boolean>
+        get() = MutableStateFlow(false)
+
+    /**
+     * Play ya respondió si hay o no una compra en esta sesión. Mientras sea false la UI
+     * debe mostrar «Comprobando», nunca «Pro activo» ni «Comprar».
+     */
+    val isPurchaseStateKnown: StateFlow<Boolean>
+        get() = MutableStateFlow(true)
+
+    /** Fuerza una nueva consulta/restauración de la compra guardada. */
+    fun restorePremiumPurchase() {}
 
     /**
      * Espera, como máximo [timeoutMs], a una verificación fresca de Play cuando el estado
