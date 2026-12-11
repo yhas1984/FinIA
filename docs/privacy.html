@@ -154,12 +154,12 @@
     <tr><td data-label="Dato">Idempotencia</td><td data-label="Dónde">Firestore</td><td data-label="Plazo">Máximo 48 horas (24 h de vigencia + limpieza diaria programada).</td></tr>
     <tr><td data-label="Dato">Marcador técnico de sesión tras el borrado</td><td data-label="Dónde">Firestore</td><td data-label="Plazo">48 horas; hasta 30 días si Google no confirma el borrado de la cuenta en Firebase Authentication. Hash SHA-256 irreversible, sin <code>uid</code> ni correo, solo para invalidar sesiones activas; se purga automáticamente.</td></tr>
     <tr><td data-label="Dato">Registros técnicos de acceso: IP, user-agent, ruta y estado</td><td data-label="Dónde">Cloudflare Workers y Google Cloud</td><td data-label="Plazo">Hasta 7 días en Cloudflare Workers Logs y 30 días por defecto en Google Cloud Logging, según la configuración de cada proveedor. No incluyen contenido de documentos ni chats.</td></tr>
-    <tr><td data-label="Dato">Solicitudes de borrado por correo</td><td data-label="Dónde">Gmail del responsable</td><td data-label="Plazo">Respuesta en un máximo de 15 días naturales y ejecución del borrado en un máximo de 48 horas desde la confirmación de la titularidad; la solicitud se conserva hasta resolverla y después se elimina, salvo obligación legal.</td></tr>
+    <tr><td data-label="Dato">Solicitudes de borrado por correo</td><td data-label="Dónde">Gmail del responsable</td><td data-label="Plazo">Respuesta en un máximo de 15 días naturales; el borrado se ejecuta tras confirmar la titularidad. La solicitud se conserva hasta resolverla y después se elimina, salvo obligación legal.</td></tr>
     <tr><td data-label="Dato">Copias cifradas en Drive</td><td data-label="Dónde">Tu cuenta de Google</td><td data-label="Plazo">Hasta 5 versiones; las borras desde FinAI o desde tu cuenta de Google.</td></tr>
   </tbody>
 </table>
 <p>El proxy de IA no registra el contenido de documentos ni de chats, ni correos, NIF o importes; solo metadatos técnicos de acceso. Esa exclusión es una regla de diseño del servicio y no un plazo de conservación.</p>
-<p>Las solicitudes de borrado se responden en un máximo de 15 días naturales; una vez confirmada la titularidad, el borrado se ejecuta en un máximo de 48 horas.</p>
+<p>Las solicitudes de borrado se responden en un máximo de 15 días naturales; una vez confirmada la titularidad, el borrado se ejecuta.</p>
 
 <h2>14. Seguridad</h2>
 <p>Las conexiones con Firebase, Cloudflare y Google usan TLS. Firebase Authentication gestiona las contraseñas con hash y nunca las expone a FinAI. Los tokens de Firebase son de corta duración y el token de sesión de la IA caduca a las 24 horas. El borrado de cuenta exige una reautenticación reciente (menos de 5 minutos).</p>
@@ -196,7 +196,7 @@
   <li><strong>Eliminar las copias cifradas</strong> de Google Drive desde FinAI.</li>
   <li><strong>Dejar de usar la IA</strong> eliminando la API key en Ajustes o retirando el consentimiento en <strong>Ajustes → IA opcional</strong>. Al retirarlo, FinAI deja de enviar datos a Gemini de inmediato y el consentimiento se borra del dispositivo.</li>
 </ul>
-<p>Para ejercerlos por correo, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> desde la dirección asociada a tu cuenta. Para las solicitudes de borrado, responderemos en un máximo de 15 días naturales y ejecutaremos la eliminación en un máximo de 48 horas desde la confirmación de la titularidad. Para el resto de derechos, responderemos en el plazo máximo de un mes que marca el RGPD. También puedes reclamar ante la Agencia Española de Protección de Datos (<a href="https://www.aepd.es" rel="noopener noreferrer">aepd.es</a>).</p>
+<p>Para ejercerlos por correo, escribe a <a href="mailto:ymiydev@gmail.com">ymiydev@gmail.com</a> desde la dirección asociada a tu cuenta. Para las solicitudes de borrado, responderemos en un máximo de 15 días naturales y ejecutaremos la eliminación tras la confirmación de la titularidad. Para el resto de derechos, responderemos en el plazo máximo de un mes que marca el RGPD. También puedes reclamar ante la Agencia Española de Protección de Datos (<a href="https://www.aepd.es" rel="noopener noreferrer">aepd.es</a>).</p>
 
 <h2>19. Cambios en esta política</h2>
 <p>Esta política puede actualizarse ocasionalmente. La fecha de última actualización aparece al inicio del documento. Si el cambio afecta a datos ya tratados o a una finalidad nueva, se avisará en la app antes de aplicarlo.</p>
