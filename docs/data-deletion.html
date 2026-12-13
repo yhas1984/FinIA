@@ -98,6 +98,7 @@
   <p>Si creaste tu cuenta con Google o con correo y contraseña, puedes eliminarla aquí mismo, sin instalar la app. El proceso pide una confirmación explícita y, por seguridad, una reautenticación reciente (menos de 5 minutos) antes de borrar.</p>
 
   <div class="aviso" id="borrado-no-disponible" hidden>
+    <p id="aviso-inactivo" hidden><strong>El borrado directo no está disponible en este momento.</strong> Usa la <a href="#correo">solicitud por correo verificado</a>.</p>
     <p id="aviso-error" role="alert" hidden><strong>No se pudo iniciar el borrado directo.</strong> Comprueba tu conexión y vuelve a intentarlo, o usa la solicitud por correo.</p>
     <p><button type="button" class="btn btn--secondary" id="btn-reintentar">Reintentar</button></p>
   </div>
@@ -435,14 +436,22 @@
     async function arrancar() {
       const reintentar = $("btn-reintentar");
       if (reintentar) reintentar.addEventListener("click", () => window.location.reload());
-      if (!cfgOk) return;
+      if (!cfgOk) {
+        show(aviso);
+        $("aviso-error").hidden = false;
+        return;
+      }
       if (!BORRADO_WEB_ACTIVO) {
+        show(aviso);
+        const inactivo = $("aviso-inactivo");
+        if (inactivo) inactivo.hidden = false;
         const boton = $("btn-reintentar");
         if (boton) boton.hidden = true;
         return;
       }
       const base = FINAI_WEB_CONFIG.apiBaseUrl.replace(/\/+$/, "");
       if (!(await servicioListo(base))) {
+        show(aviso);
         $("aviso-error").hidden = false;
         return;
       }
