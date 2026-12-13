@@ -17,7 +17,7 @@ import android.widget.Toast
 object AiContentReporter {
 
     /** Correo de contacto que aparece también en la política de privacidad. */
-    private const val CONTACT = "ymi2021@gmail.com"
+    private const val CONTACT = "info@finkit.eu"
 
     enum class Reason(val key: String) {
         OFFENSIVE("offensive"),
