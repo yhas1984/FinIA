@@ -110,6 +110,7 @@
     <string name="settings_data_title">Datos</string>
     <string name="settings_debug_title">Debug</string>
     <string name="settings_version_prefix">Versión %1$s</string>
+    <string name="settings_rate_on_play">Valorar FinAI en Google Play</string>
     <string name="settings_api_key_dialog_title">Gemini API Key</string>
     <string name="settings_api_key_help_title">Cómo obtener tu clave de Gemini:</string>
     <string name="settings_api_key_help_steps">1. Abre Google AI Studio (botón de abajo)

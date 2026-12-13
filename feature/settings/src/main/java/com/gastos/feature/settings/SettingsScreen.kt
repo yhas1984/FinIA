@@ -795,6 +795,15 @@ fun SettingsScreen(
                     ) {
                         Text("Ver guía de inicio")
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { PlayStoreListing.open(context) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Outlined.StarBorder, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.settings_rate_on_play))
+                    }
                 }
             // Footer
             Column(
