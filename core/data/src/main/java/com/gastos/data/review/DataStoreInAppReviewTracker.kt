@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -50,9 +51,11 @@ class DataStoreInAppReviewTracker internal constructor(
         val ASKED = booleanPreferencesKey("review_asked")
         val LAST_ASKED_AT_MS = longPreferencesKey("last_review_asked_at_ms")
         val FIRST_EXPORT_COMPLETED = booleanPreferencesKey("first_export_completed")
+        val SAVED_ENTRIES_COUNT = intPreferencesKey("saved_entries_count")
         val ENTRY_DAYS = stringSetPreferencesKey("distinct_entry_days")
         val CYCLE_ENTRY_DAYS = stringSetPreferencesKey("cycle_distinct_entry_days")
         val CYCLE_EXPORT_COMPLETED = booleanPreferencesKey("cycle_export_completed")
+        val CYCLE_SAVED_ENTRIES_COUNT = intPreferencesKey("cycle_saved_entries_count")
     }
 
     override val isEligibleForReview: Flow<Boolean> = dataStore.data
@@ -88,6 +91,18 @@ class DataStoreInAppReviewTracker internal constructor(
             ) {
                 prefs[Keys.CYCLE_ENTRY_DAYS] = currentCycle + dayToken
             }
+
+            val firstSaved = (prefs[Keys.SAVED_ENTRIES_COUNT] ?: 0)
+                .coerceAtMost(InAppReviewPolicy.MIN_SAVED_ENTRIES)
+            if (firstSaved < InAppReviewPolicy.MIN_SAVED_ENTRIES) {
+                prefs[Keys.SAVED_ENTRIES_COUNT] = firstSaved + 1
+            }
+
+            val cycleSaved = (prefs[Keys.CYCLE_SAVED_ENTRIES_COUNT] ?: 0)
+                .coerceAtMost(InAppReviewPolicy.MIN_SAVED_ENTRIES)
+            if (cycleSaved < InAppReviewPolicy.MIN_SAVED_ENTRIES) {
+                prefs[Keys.CYCLE_SAVED_ENTRIES_COUNT] = cycleSaved + 1
+            }
         }
     }
 
@@ -120,6 +135,7 @@ class DataStoreInAppReviewTracker internal constructor(
                     prefs[Keys.ASKED] = true
                     prefs[Keys.CYCLE_EXPORT_COMPLETED] = false
                     prefs[Keys.CYCLE_ENTRY_DAYS] = emptySet()
+                    prefs[Keys.CYCLE_SAVED_ENTRIES_COUNT] = 0
                 }
             }
         }
@@ -148,15 +164,18 @@ class DataStoreInAppReviewTracker internal constructor(
             prefs[Keys.LAST_ASKED_AT_MS] = nowMs
             prefs[Keys.CYCLE_EXPORT_COMPLETED] = false
             prefs[Keys.CYCLE_ENTRY_DAYS] = emptySet()
+            prefs[Keys.CYCLE_SAVED_ENTRIES_COUNT] = 0
         }
     }
 
     private fun Preferences.toState(nowMs: Long): ReviewEligibilityState = ReviewEligibilityState(
         hasCompletedFirstExport = this[Keys.FIRST_EXPORT_COMPLETED] ?: false,
         distinctEntryDaysCount = (this[Keys.ENTRY_DAYS] ?: emptySet()).size,
+        savedEntriesCount = this[Keys.SAVED_ENTRIES_COUNT] ?: 0,
         lastReviewAskedAtMs = this[Keys.LAST_ASKED_AT_MS],
         nowMs = nowMs,
         hasCompletedCycleExport = this[Keys.CYCLE_EXPORT_COMPLETED] ?: false,
-        cycleDistinctEntryDaysCount = (this[Keys.CYCLE_ENTRY_DAYS] ?: emptySet()).size
+        cycleDistinctEntryDaysCount = (this[Keys.CYCLE_ENTRY_DAYS] ?: emptySet()).size,
+        cycleSavedEntriesCount = this[Keys.CYCLE_SAVED_ENTRIES_COUNT] ?: 0
     )
 }

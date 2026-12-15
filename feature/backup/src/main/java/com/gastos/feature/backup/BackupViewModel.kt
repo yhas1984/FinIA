@@ -75,6 +75,19 @@ internal suspend fun recordReportExportForReview(
     runCatching { tracker?.recordExportCompleted() }
 }
 
+/**
+ * La copia cifrada `.finai` solo cuenta como momento de valor si se crea con datos reales
+ * (al menos un gasto/factura o un ingreso). Una copia vacía recién instalada no hace elegible
+ * la reseña; los errores al registrar el hito nunca rompen la copia.
+ */
+internal suspend fun recordLocalBackupForReview(
+    tracker: com.gastos.domain.review.InAppReviewTracker?,
+    preview: BackupPreview
+) {
+    if (preview.invoiceCount + preview.incomeCount <= 0) return
+    runCatching { tracker?.recordExportCompleted() }
+}
+
 data class BackupUiState(
     val sheetsRecoveryLoading: Boolean = false,
     val sheetsRecoverySnapshots: List<SheetsRecoveryInfo>? = null,
@@ -491,6 +504,7 @@ class BackupViewModel @Inject constructor(
                 val output = context.contentResolver.openOutputStream(uri)
                     ?: error(context.getString(R.string.destination_open_error))
                 val preview = output.use { backupArchiveService.createArchive(it, mode) }
+                recordLocalBackupForReview(inAppReviewTracker, preview)
                 _uiState.update {
                     it.copy(
                         isLoading = false,

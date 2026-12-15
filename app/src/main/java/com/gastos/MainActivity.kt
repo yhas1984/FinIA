@@ -28,6 +28,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +40,7 @@ import com.gastos.extension.SafeLog
 import com.gastos.review.ReviewEligibilityGate
 import com.gastos.review.ReviewLaunchCoordinator
 import com.gastos.review.ReviewLaunchHandler
+import com.gastos.review.ReviewShowGate
 import com.google.android.play.core.review.ReviewManagerFactory
 import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -201,22 +203,6 @@ class MainActivity : ComponentActivity() {
                 val eligible = reviewEligibilityGate.accept(isReviewEligible) ?: return@LaunchedEffect
                 reviewEligibleNow = eligible
             }
-            // Nunca durante el onboarding ni con ajustes aún cargando. Si la elegibilidad llega
-            // antes de terminar el onboarding, se lanza en cuanto el usuario ya tiene perfil.
-            LaunchedEffect(
-                reviewEligibleNow,
-                uiState.isLoading,
-                uiState.settings.onboardingSeen,
-                uiState.settings.userProfileMode
-            ) {
-                if (reviewEligibleNow &&
-                    !uiState.isLoading &&
-                    uiState.settings.onboardingSeen &&
-                    uiState.settings.userProfileMode != null
-                ) {
-                    launchInAppReviewIfEligible()
-                }
-            }
 
             DisposableEffect(lifecycleOwner, settingsViewModel) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -302,7 +288,9 @@ class MainActivity : ComponentActivity() {
                         onFloatingButtonPositionChanged = settingsViewModel::updateFloatingButtonPosition,
                         settingsModel = settingsViewModel,
                         installAttributionStore = installAttributionStore,
-                        hasManagedAiSubscription = hasManagedAiSubscription
+                        hasManagedAiSubscription = hasManagedAiSubscription,
+                        reviewEligibleNow = reviewEligibleNow,
+                        onReviewMoment = { launchInAppReviewIfEligible() }
                     )
                 }
             }
@@ -401,7 +389,9 @@ fun FinAIApp(
     onFloatingButtonPositionChanged: (String, FloatingButtonPosition) -> Unit = { _, _ -> },
     settingsModel: SettingsViewModel = hiltViewModel(),
     installAttributionStore: InstallAttributionStore? = null,
-    hasManagedAiSubscription: Boolean = false
+    hasManagedAiSubscription: Boolean = false,
+    reviewEligibleNow: Boolean = false,
+    onReviewMoment: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
@@ -447,6 +437,36 @@ fun FinAIApp(
     val screens = listOf(Screen.Dashboard, Screen.Invoices, Screen.Incomes)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val reviewLifecycleOwner = LocalLifecycleOwner.current
+    val reviewLifecycleState by reviewLifecycleOwner.lifecycle.currentStateAsState()
+    val reviewOverlayVisible = showExportSheet ||
+        showAddMovement ||
+        activeFirstSave != null ||
+        jitTrigger != null ||
+        pendingProfileMode != null ||
+        backupState.pendingRestore != null ||
+        (settingsState.isDebug && settingsState.showPostExportPaywall)
+    LaunchedEffect(
+        reviewEligibleNow,
+        currentDestination?.route,
+        reviewLifecycleState.isAtLeast(Lifecycle.State.RESUMED),
+        settingsState.isLoading,
+        settingsState.settings.onboardingSeen,
+        selectedProfileMode,
+        reviewOverlayVisible
+    ) {
+        if (ReviewShowGate.canShow(
+                route = currentDestination?.route,
+                isResumed = reviewLifecycleState.isAtLeast(Lifecycle.State.RESUMED),
+                isLoading = settingsState.isLoading,
+                onboardingSeen = settingsState.settings.onboardingSeen,
+                profileSelected = selectedProfileMode != null,
+                overlayVisible = reviewOverlayVisible
+            )
+        ) {
+            onReviewMoment()
+        }
+    }
     val reformBottomRoutes = setOf(
         Screen.Dashboard.route,
         Screen.Movements.route,
