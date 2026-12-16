@@ -48,7 +48,7 @@
     <string name="widget_escaner_etiqueta">Escanear documento</string>
     <string name="widget_escaner_descripcion">Cámara, imagen o PDF a un toque</string>
     <string name="widget_escaner_camara">Cámara</string>
-    <string name="widget_escaner_imagen_pdf">Imagen o PDF</string>
+    <string name="widget_escaner_archivo">Archivo</string>
     <string name="widget_escaner_cd_camara">Escanear documento con la cámara</string>
     <string name="widget_escaner_cd_imagen_pdf">Elegir una imagen o un PDF para escanear</string>
 </resources>

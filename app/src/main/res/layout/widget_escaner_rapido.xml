@@ -8,16 +8,13 @@
     android:gravity="center_vertical"
     android:minHeight="56dp"
     android:orientation="horizontal"
-    android:paddingStart="8dp"
-    android:paddingTop="4dp"
-    android:paddingEnd="8dp"
-    android:paddingBottom="4dp">
+    android:padding="4dp">
 
     <FrameLayout
         android:id="@+id/widget_action_camera"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_marginEnd="8dp"
+        android:layout_marginEnd="6dp"
         android:layout_weight="1"
         android:background="@drawable/widget_escaner_btn_primario"
         android:clickable="true"
@@ -25,29 +22,42 @@
         android:focusable="true"
         android:minHeight="48dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:autoSizeMaxTextSize="14sp"
-            android:autoSizeMinTextSize="8sp"
-            android:autoSizeStepGranularity="1sp"
-            android:autoSizeTextType="uniform"
-            android:drawableStart="@drawable/ic_widget_camara"
-            android:drawablePadding="8dp"
-            android:drawableTint="@color/widget_on_primary"
-            android:ellipsize="end"
-            android:fontFamily="@font/manrope_semibold"
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:gravity="center"
-            android:importantForAccessibility="no"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/widget_escaner_camara"
-            android:textColor="@color/widget_on_primary"
-            android:textSize="14sp"
-            tools:ignore="UseCompatTextViewDrawableXml" />
+            android:orientation="vertical"
+            tools:ignore="UseCompoundDrawables,UselessParent">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center_horizontal"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_camara"
+                android:tint="@color/widget_on_primary"
+                tools:ignore="UseAppTint" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:autoSizeMaxTextSize="14sp"
+                android:autoSizeMinTextSize="5sp"
+                android:autoSizeStepGranularity="1sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="@font/manrope_semibold"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:text="@string/widget_escaner_camara"
+                android:textColor="@color/widget_on_primary"
+                android:textSize="14sp" />
+        </LinearLayout>
     </FrameLayout>
 
     <FrameLayout
@@ -61,28 +71,41 @@
         android:focusable="true"
         android:minHeight="48dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:autoSizeMaxTextSize="14sp"
-            android:autoSizeMinTextSize="8sp"
-            android:autoSizeStepGranularity="1sp"
-            android:autoSizeTextType="uniform"
-            android:drawableStart="@drawable/ic_widget_imagen"
-            android:drawablePadding="8dp"
-            android:drawableTint="@color/widget_on_secondary"
-            android:ellipsize="end"
-            android:fontFamily="@font/manrope_semibold"
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:gravity="center"
-            android:importantForAccessibility="no"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="@string/widget_escaner_imagen_pdf"
-            android:textColor="@color/widget_on_secondary"
-            android:textSize="14sp"
-            tools:ignore="UseCompatTextViewDrawableXml" />
+            android:orientation="vertical"
+            tools:ignore="UseCompoundDrawables,UselessParent">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center_horizontal"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_archivo"
+                android:tint="@color/widget_on_secondary"
+                tools:ignore="UseAppTint" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:autoSizeMaxTextSize="14sp"
+                android:autoSizeMinTextSize="5sp"
+                android:autoSizeStepGranularity="1sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="@font/manrope_semibold"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:text="@string/widget_escaner_archivo"
+                android:textColor="@color/widget_on_secondary"
+                android:textSize="14sp" />
+        </LinearLayout>
     </FrameLayout>
 </LinearLayout>

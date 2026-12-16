@@ -48,7 +48,7 @@
     <string name="widget_escaner_etiqueta">Scan document</string>
     <string name="widget_escaner_descripcion">Camera, image or PDF in one tap</string>
     <string name="widget_escaner_camara">Camera</string>
-    <string name="widget_escaner_imagen_pdf">Image or PDF</string>
+    <string name="widget_escaner_archivo">File</string>
     <string name="widget_escaner_cd_camara">Scan a document with the camera</string>
     <string name="widget_escaner_cd_imagen_pdf">Choose an image or PDF to scan</string>
 </resources>

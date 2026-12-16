@@ -8,7 +8,7 @@ import com.gastos.R
 import com.gastos.common.scan.QuickScanAction
 
 /**
- * Widget 4x1 «Escanear documento»: dos zonas pulsables que abren MainActivity con una
+ * Widget 2x1 «Escanear documento»: dos zonas pulsables que abren MainActivity con una
  * intención explícita. Sin actualizaciones periódicas ni datos financieros.
  */
 class QuickScanWidgetProvider : AppWidgetProvider() {
