@@ -59,7 +59,8 @@ fun SettingsScreen(
     showBack: Boolean = true,
     embeddedInShell: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel(),
-    accountViewModel: AccountViewModel = hiltViewModel()
+    accountViewModel: AccountViewModel = hiltViewModel(),
+    onDialogVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val accountState by accountViewModel.uiState.collectAsStateWithLifecycle()
@@ -98,6 +99,17 @@ fun SettingsScreen(
     var apiKeyInput by remember { mutableStateOf(uiState.settings.geminiApiKey) }
     var showDeleteApiKeyConfirmation by remember { mutableStateOf(false) }
     var apiKeyDialogError by remember { mutableStateOf<String?>(null) }
+    var accountHasOpenDialog by remember { mutableStateOf(false) }
+
+    val hasOpenDialog = settingsHasOpenDialog(
+        apiKeyDialog = showApiKeyDialog,
+        notificationPrePrompt = showNotificationPrePrompt,
+        deleteApiKeyConfirmation = showDeleteApiKeyConfirmation,
+        accountDialog = accountHasOpenDialog
+    )
+    val currentOnDialogVisibilityChanged by rememberUpdatedState(onDialogVisibilityChanged)
+    SideEffect { currentOnDialogVisibilityChanged(hasOpenDialog) }
+    DisposableEffect(Unit) { onDispose { currentOnDialogVisibilityChanged(false) } }
 
     // El campo de instrucciones se sincroniza con el estado persistido en cada
     // carga (evita que quede vacío si las settings llegan asíncronamente).
@@ -783,7 +795,10 @@ fun SettingsScreen(
             }
 
             if (page == SettingsPage.ACCOUNT) {
-                AccountSettingsSection(onAccountDeleted = onNavigateBack)
+                AccountSettingsSection(
+                    onAccountDeleted = onNavigateBack,
+                    onDialogVisibilityChanged = { accountHasOpenDialog = it }
+                )
             }
 
             if (page == SettingsPage.HELP) {

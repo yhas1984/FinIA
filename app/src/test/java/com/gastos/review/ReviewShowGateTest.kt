@@ -74,4 +74,36 @@ class ReviewShowGateTest {
     fun `not resumed blocks review`() {
         assertFalse(canShow(isResumed = false))
     }
+
+    @Test
+    fun `each overlay including screen internal dialogs blocks review`() {
+        val overlays = listOf(
+            isReviewOverlayVisible(showExportSheet = true, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, settingsDialogOpen = false, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = true, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, settingsDialogOpen = false, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = true, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, settingsDialogOpen = false, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = true, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, settingsDialogOpen = false, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = true, pendingRestore = false, showPostExportPaywall = false, settingsDialogOpen = false, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = true, showPostExportPaywall = false, settingsDialogOpen = false, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = true, settingsDialogOpen = false, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, settingsDialogOpen = true, backupDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, settingsDialogOpen = false, backupDialogOpen = true)
+        )
+        overlays.forEach { overlay ->
+            assertTrue(overlay)
+            assertFalse(canShow(overlayVisible = overlay))
+        }
+        assertFalse(
+            isReviewOverlayVisible(
+                showExportSheet = false,
+                showAddMovement = false,
+                activeFirstSave = false,
+                jitTrigger = false,
+                pendingProfileMode = false,
+                pendingRestore = false,
+                showPostExportPaywall = false,
+                settingsDialogOpen = false,
+                backupDialogOpen = false
+            )
+        )
+    }
 }
