@@ -1,111 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_escaner_fondo"
-    android:baselineAligned="false"
-    android:gravity="center_vertical"
-    android:minHeight="56dp"
-    android:orientation="horizontal"
-    android:padding="4dp">
+    android:background="@drawable/widget_min_fondo"
+    android:minHeight="56dp">
 
-    <FrameLayout
-        android:id="@+id/widget_action_camera"
-        android:layout_width="0dp"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginEnd="6dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_escaner_btn_primario"
-        android:clickable="true"
-        android:contentDescription="@string/widget_escaner_cd_camara"
-        android:focusable="true"
-        android:minHeight="48dp">
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="4dp">
 
-        <LinearLayout
-            android:layout_width="match_parent"
+        <FrameLayout
+            android:id="@+id/widget_action_camera"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical"
-            tools:ignore="UseCompoundDrawables,UselessParent">
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_min_pulsado"
+            android:clickable="true"
+            android:contentDescription="@string/widget_escaner_cd_camara"
+            android:focusable="true"
+            android:minHeight="48dp">
 
-            <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:layout_gravity="center_horizontal"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_widget_camara"
-                android:tint="@color/widget_on_primary"
-                tools:ignore="UseAppTint" />
-
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:autoSizeMaxTextSize="14sp"
-                android:autoSizeMinTextSize="5sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
-                android:fontFamily="@font/manrope_semibold"
+                android:layout_height="match_parent"
                 android:gravity="center"
                 android:importantForAccessibility="no"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/widget_escaner_camara"
-                android:textColor="@color/widget_on_primary"
-                android:textSize="14sp" />
-        </LinearLayout>
-    </FrameLayout>
+                android:orientation="vertical"
+                tools:ignore="UseCompoundDrawables,UselessParent">
 
-    <FrameLayout
-        android:id="@+id/widget_action_document"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:background="@drawable/widget_escaner_btn_contorno"
-        android:clickable="true"
-        android:contentDescription="@string/widget_escaner_cd_imagen_pdf"
-        android:focusable="true"
-        android:minHeight="48dp">
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center_horizontal"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_widget_camara"
+                    android:tint="@color/widget_min_icon"
+                    tools:ignore="UseAppTint" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/widget_label_camera"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/manrope_semibold"
+                    android:gravity="center"
+                    android:importantForAccessibility="no"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="@string/widget_escaner_camara"
+                    android:textColor="@color/widget_min_text"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/widget_action_document"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical"
-            tools:ignore="UseCompoundDrawables,UselessParent">
+            android:layout_weight="1"
+            android:background="@drawable/widget_min_pulsado"
+            android:clickable="true"
+            android:contentDescription="@string/widget_escaner_cd_imagen_pdf"
+            android:focusable="true"
+            android:minHeight="48dp">
 
-            <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:layout_gravity="center_horizontal"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_widget_archivo"
-                android:tint="@color/widget_on_secondary"
-                tools:ignore="UseAppTint" />
-
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:autoSizeMaxTextSize="14sp"
-                android:autoSizeMinTextSize="5sp"
-                android:autoSizeStepGranularity="1sp"
-                android:autoSizeTextType="uniform"
-                android:fontFamily="@font/manrope_semibold"
+                android:layout_height="match_parent"
                 android:gravity="center"
                 android:importantForAccessibility="no"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="@string/widget_escaner_archivo"
-                android:textColor="@color/widget_on_secondary"
-                android:textSize="14sp" />
-        </LinearLayout>
-    </FrameLayout>
-</LinearLayout>
+                android:orientation="vertical"
+                tools:ignore="UseCompoundDrawables,UselessParent">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center_horizontal"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_widget_archivo"
+                    android:tint="@color/widget_min_icon"
+                    tools:ignore="UseAppTint" />
+
+                <TextView
+                    android:id="@+id/widget_label_document"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/manrope_semibold"
+                    android:gravity="center"
+                    android:importantForAccessibility="no"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="@string/widget_escaner_archivo"
+                    android:textColor="@color/widget_min_text"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="1dp"
+        android:layout_height="24dp"
+        android:layout_gravity="center"
+        android:background="@color/widget_min_divider"
+        android:importantForAccessibility="no" />
+</FrameLayout>

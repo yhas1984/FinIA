@@ -40,6 +40,23 @@ class GastosApp : Application(), Configuration.Provider {
             else !android.os.Process.isApplicationUid(android.os.Process.myUid())
         if (!isolated) startup.get().start()
     }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (android.os.Build.VERSION.SDK_INT >= 28 && android.os.Process.isIsolated()) return
+        // API 33 no reenvía APPWIDGET_UPDATE al cambiar fontScale: recalcula el cuerpo común.
+        // Usa la escala del nuevo Configuration porque resources aún puede tener la anterior.
+        com.gastos.widget.QuickScanWidgets.refreshAll(this, newConfig.fontScale)
+        // El launcher puede recolocar el widget (p. ej. 176→160 dp) después del cambio de
+        // configuración; un segundo refresco asegura el cálculo con el ancho definitivo.
+        widgetRefreshHandler.removeCallbacks(widgetRefreshRunnable)
+        widgetRefreshHandler.postDelayed(widgetRefreshRunnable, 800L)
+    }
+
+    private val widgetRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val widgetRefreshRunnable = Runnable {
+        com.gastos.widget.QuickScanWidgets.refreshAll(this)
+    }
 }
 
 @Singleton

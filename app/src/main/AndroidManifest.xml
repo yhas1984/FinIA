@@ -68,6 +68,18 @@
                 android:resource="@xml/widget_escaner_rapido_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.QuickScanWidget4x1Provider"
+            android:exported="false"
+            android:label="@string/widget_escaner_etiqueta_4x1">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_escaner_rapido_4x1_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

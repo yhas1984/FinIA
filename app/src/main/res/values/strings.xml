@@ -45,10 +45,11 @@
     <string name="ai_choice_cta_none">Elige una opción para continuar</string>
     <string name="ai_choice_manual">Ahora no, empezar en manual · 0 €</string>
     <string name="ai_choice_price_fallback">Ver planes</string>
-    <string name="widget_escaner_etiqueta">Escanear documento</string>
-    <string name="widget_escaner_descripcion">Cámara, imagen o PDF a un toque</string>
-    <string name="widget_escaner_camara">Cámara</string>
-    <string name="widget_escaner_archivo">Archivo</string>
+    <string name="widget_escaner_etiqueta">Escanear documento (2×1)</string>
+    <string name="widget_escaner_etiqueta_4x1">Escanear documento (4×1)</string>
+    <string name="widget_escaner_descripcion">Escanea con la cámara o adjunta una imagen o PDF</string>
+    <string name="widget_escaner_camara">Escanear</string>
+    <string name="widget_escaner_archivo">Adjuntar</string>
     <string name="widget_escaner_cd_camara">Escanear documento con la cámara</string>
-    <string name="widget_escaner_cd_imagen_pdf">Elegir una imagen o un PDF para escanear</string>
+    <string name="widget_escaner_cd_imagen_pdf">Adjuntar una imagen o un PDF para escanear</string>
 </resources>

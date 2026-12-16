@@ -210,8 +210,9 @@ fun ChatbotScreen(
         onWidgetScanConsumed(action)
         if (!canLaunchWidgetScan(
                 hasCaptureContent = hasCaptureContent,
-                isAiProcessing = uiState.isProcessing,
-                externalScanBusy = externalScanBusy
+                isAiProcessing = isAiResponseInFlight(uiState.isProcessing, uiState.isRestoringHistory),
+                externalScanBusy = externalScanBusy,
+                hasPendingImport = importedUri != null
             )
         ) return@LaunchedEffect
         when (action) {

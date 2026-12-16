@@ -33,6 +33,25 @@ class WidgetScanContractTest {
     }
 
     @Test
+    fun `consumes widget intent and returns cleaned MAIN action for Activity recreation`() {
+        val camera = WidgetScanContract.consume(WidgetScanContract.ACTION_WIDGET_SCAN, WidgetScanContract.TARGET_CAMERA)
+        assertEquals(QuickScanAction.CAMERA, camera?.action)
+        assertEquals(WidgetScanContract.CLEAN_ACTION, camera?.nextAction)
+        assertEquals("android.intent.action.MAIN", camera?.nextAction)
+        assertNull(camera?.nextTarget)
+
+        val document = WidgetScanContract.consume(WidgetScanContract.ACTION_WIDGET_SCAN, WidgetScanContract.TARGET_DOCUMENT)
+        assertEquals(QuickScanAction.DOCUMENT, document?.action)
+        assertEquals(WidgetScanContract.CLEAN_ACTION, document?.nextAction)
+        assertNull(document?.nextTarget)
+
+        // ACTION_SEND y acciones ajenas no se consumen ni se limpian.
+        assertNull(WidgetScanContract.consume("android.intent.action.SEND", WidgetScanContract.TARGET_CAMERA))
+        assertNull(WidgetScanContract.consume(WidgetScanContract.ACTION_WIDGET_SCAN, null))
+        assertNull(WidgetScanContract.consume(null, null))
+    }
+
+    @Test
     fun `new intent replaces pending request and resets confirmation state`() {
         val awaiting = WidgetScanFlowState(
             action = QuickScanAction.CAMERA,

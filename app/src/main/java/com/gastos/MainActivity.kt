@@ -136,14 +136,18 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun receiveWidgetScan(intent: android.content.Intent?) {
-        val action = WidgetScanContract.parse(
-            intent?.action,
-            intent?.getStringExtra(WidgetScanContract.EXTRA_SCAN_TARGET)
-        )
-        if (action != null) {
-            // Una pulsación nueva del widget reemplaza cualquier petición pendiente anterior.
-            widgetScanState = WidgetScanFlow.receive(widgetScanState, action)
-        }
+        if (intent == null) return
+        val consumed = WidgetScanContract.consume(
+            intent.action,
+            intent.getStringExtra(WidgetScanContract.EXTRA_SCAN_TARGET)
+        ) ?: return
+        // Limpiar la acción del widget en el Intent de la Activity: si Android la recrea con
+        // el Intent original (muerte de proceso, Recientes), no debe relanzar el escáner/picker.
+        // ACTION_SEND y el resto de intenciones no se tocan.
+        intent.action = consumed.nextAction
+        intent.removeExtra(WidgetScanContract.EXTRA_SCAN_TARGET)
+        // Una pulsación nueva del widget reemplaza cualquier petición pendiente anterior.
+        widgetScanState = WidgetScanFlow.receive(widgetScanState, consumed.action)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FF7447D5</color>
-    <color name="widget_card">#FFFFFFFF</color>
-    <color name="widget_card_stroke">#FFCAC4D0</color>
-    <color name="widget_primary">#FF6750A4</color>
-    <color name="widget_on_primary">#FFFFFFFF</color>
-    <color name="widget_secondary">#FFFFFFFF</color>
-    <color name="widget_on_secondary">#FF6750A4</color>
-    <color name="widget_secondary_stroke">#FF7A7484</color>
-    <color name="widget_ripple_primary">#29FFFFFF</color>
-    <color name="widget_ripple_secondary">#1F6750A4</color>
+    <color name="widget_min_surface">#FFF3F0F7</color>
+    <color name="widget_min_text">#FF1C1B1F</color>
+    <color name="widget_min_icon">#FF6750A4</color>
+    <color name="widget_min_divider">#FF7A7484</color>
+    <color name="widget_min_ripple">#1F6750A4</color>
 </resources>

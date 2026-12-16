@@ -8,5 +8,10 @@ package com.gastos.feature.chatbot
 internal fun canLaunchWidgetScan(
     hasCaptureContent: Boolean,
     isAiProcessing: Boolean,
-    externalScanBusy: Boolean
-): Boolean = !hasCaptureContent && !isAiProcessing && !externalScanBusy
+    externalScanBusy: Boolean,
+    hasPendingImport: Boolean = false
+): Boolean = !hasCaptureContent && !hasPendingImport && !isAiProcessing && !externalScanBusy
+
+/** `isProcessing` cubre también la restauración inicial del historial; solo bloquea una respuesta real. */
+internal fun isAiResponseInFlight(isProcessing: Boolean, isRestoringHistory: Boolean): Boolean =
+    isProcessing && !isRestoringHistory

@@ -761,6 +761,8 @@ internal object FinancialQueryResolver {
 data class ChatbotUiState(
     val messages: List<ChatMessage> = emptyList(),
     val isProcessing: Boolean = false,
+    /** Carga inicial del historial: `isProcessing` también es true, pero no hay respuesta IA en curso. */
+    val isRestoringHistory: Boolean = false,
     val canRetryIncomplete: Boolean = false,
     val isListening: Boolean = false,
     val correction: PendingCorrection? = null,
@@ -791,7 +793,7 @@ class ChatbotViewModel @Inject constructor(
     private val automation: AutomationCommands? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ChatbotUiState(isProcessing = true))
+    private val _uiState = MutableStateFlow(ChatbotUiState(isProcessing = true, isRestoringHistory = true))
     val uiState: StateFlow<ChatbotUiState> = _uiState.asStateFlow()
     private var pendingProductClarification: PendingProductClarification? = null
     private var hasRestoredMessages = false
@@ -817,7 +819,7 @@ class ChatbotViewModel @Inject constructor(
                     throw e
                 } catch (e: Exception) {
                     SafeLog.e(TAG, "Error restoring chat", e)
-                    _uiState.update { it.copy(isProcessing = false) }
+                    _uiState.update { it.copy(isProcessing = false, isRestoringHistory = false) }
                 }
             }
         }
@@ -846,7 +848,7 @@ class ChatbotViewModel @Inject constructor(
         if (!hasRestoredMessages) {
             incompletePrompt = messages.lastOrNull { it.role != "document" }?.takeIf { it.role == "model_incomplete" }?.contextText
             _uiState.update {
-                it.copy(messages = messages.toUiMessages().takeLast(200), isProcessing = false, canRetryIncomplete = incompletePrompt != null)
+                it.copy(messages = messages.toUiMessages().takeLast(200), isProcessing = false, isRestoringHistory = false, canRetryIncomplete = incompletePrompt != null)
             }
             commandOperations.latestPending()?.let { pending ->
                 retryOperationUuid = pending.uuid
