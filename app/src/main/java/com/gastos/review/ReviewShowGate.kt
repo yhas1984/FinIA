@@ -14,8 +14,7 @@ fun isReviewOverlayVisible(
     pendingProfileMode: Boolean,
     pendingRestore: Boolean,
     showPostExportPaywall: Boolean,
-    settingsDialogOpen: Boolean,
-    backupDialogOpen: Boolean
+    screenDialogOpen: Boolean
 ): Boolean =
     showExportSheet ||
         showAddMovement ||
@@ -24,8 +23,7 @@ fun isReviewOverlayVisible(
         pendingProfileMode ||
         pendingRestore ||
         showPostExportPaywall ||
-        settingsDialogOpen ||
-        backupDialogOpen
+        screenDialogOpen
 
 /**
  * Último resultado de [ReviewShowGate.canShow] compartido entre la composición y

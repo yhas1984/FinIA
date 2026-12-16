@@ -71,8 +71,7 @@ class ReviewMomentLauncherTest {
                     pendingProfileMode = false,
                     pendingRestore = false,
                     showPostExportPaywall = false,
-                    settingsDialogOpen = true,
-                    backupDialogOpen = false
+                    screenDialogOpen = true
                 )
             )
         )

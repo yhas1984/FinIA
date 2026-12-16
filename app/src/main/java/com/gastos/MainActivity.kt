@@ -37,6 +37,7 @@ import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
 import com.gastos.extension.SafeLog
+import com.gastos.review.DialogVisibilityTracker
 import com.gastos.review.ReviewEligibilityGate
 import com.gastos.review.ReviewLaunchCoordinator
 import com.gastos.review.ReviewLaunchHandler
@@ -429,8 +430,12 @@ fun FinAIApp(
     var skipWelcomeAfterAiChoice by rememberSaveable { mutableStateOf(false) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var restorePassword by remember { mutableStateOf("") }
-    var settingsHasOpenDialog by remember { mutableStateOf(false) }
-    var backupHasOpenDialog by remember { mutableStateOf(false) }
+    val dialogVisibility = remember { DialogVisibilityTracker() }
+    var screenHasOpenDialog by remember { mutableStateOf(false) }
+    val onScreenDialogVisibilityChanged: (Any, Boolean) -> Unit = { instanceKey, open ->
+        dialogVisibility.update(instanceKey, open)
+        screenHasOpenDialog = dialogVisibility.hasOpenDialog()
+    }
     DisposableEffect(Unit) {
         onDispose { onReviewGateChanged(false) }
     }
@@ -464,8 +469,7 @@ fun FinAIApp(
         pendingProfileMode = pendingProfileMode != null,
         pendingRestore = backupState.pendingRestore != null,
         showPostExportPaywall = settingsState.isDebug && settingsState.showPostExportPaywall,
-        settingsDialogOpen = settingsHasOpenDialog,
-        backupDialogOpen = backupHasOpenDialog
+        screenDialogOpen = screenHasOpenDialog
     )
     val reviewCanShow = ReviewShowGate.canShow(
         route = currentDestination?.route,
@@ -1025,7 +1029,7 @@ fun FinAIApp(
                     onNavigateToPersonalize = { navController.navigate(Routes.PERSONALIZE) },
                     onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
                     onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) },
-                    onDialogVisibilityChanged = { settingsHasOpenDialog = it }
+                    onDialogVisibilityChanged = onScreenDialogVisibilityChanged
                 )
             }
             composable(Routes.SETTINGS_PAGE) { entry ->
@@ -1041,7 +1045,7 @@ fun FinAIApp(
                     },
                     onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
                     onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) },
-                    onDialogVisibilityChanged = { settingsHasOpenDialog = it }
+                    onDialogVisibilityChanged = onScreenDialogVisibilityChanged
                 )
             }
             composable(Routes.PERSONALIZE) {
@@ -1079,7 +1083,7 @@ fun FinAIApp(
                         onNavigateToRegionalSettings = {
                             navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
                         },
-                        onDialogVisibilityChanged = { backupHasOpenDialog = it })
+                        onDialogVisibilityChanged = onScreenDialogVisibilityChanged)
                 }
                 composable(Routes.DATA_PAGE) { entry ->
                     val parent = remember(entry) { navController.getBackStackEntry("data_graph") }
@@ -1091,7 +1095,7 @@ fun FinAIApp(
                         onNavigateToRegionalSettings = {
                             navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
                         },
-                        onDialogVisibilityChanged = { backupHasOpenDialog = it })
+                        onDialogVisibilityChanged = onScreenDialogVisibilityChanged)
                 }
             }
             composable(

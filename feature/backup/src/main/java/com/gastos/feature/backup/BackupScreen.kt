@@ -45,7 +45,7 @@ fun BackupScreen(
     /** Atajo a Ajustes → Preferencias, donde se eligen el país fiscal y la moneda. */
     onNavigateToRegionalSettings: () -> Unit = {},
     viewModel: BackupViewModel = hiltViewModel(),
-    onDialogVisibilityChanged: (Boolean) -> Unit = {}
+    onDialogVisibilityChanged: (Any, Boolean) -> Unit = { _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     BackHandler(enabled = uiState.isRestoring) { /* Restore cancellation uses its explicit progress action. */ }
@@ -75,6 +75,7 @@ fun BackupScreen(
     var showProDataPrompt by rememberSaveable { mutableStateOf(false) }
     var showPremiumVerificationPrompt by rememberSaveable { mutableStateOf(false) }
 
+    val dialogInstanceKey = remember { Any() }
     val hasOpenDialog = backupHasOpenDialog(
         reportDialog = showReportDialog,
         sheetsRecoveryDialog = uiState.sheetsRecoverySnapshots != null && uiState.sheetsRecoveryPreview == null,
@@ -87,8 +88,10 @@ fun BackupScreen(
         deleteCloudConfirmation = showDeleteCloudConfirmation
     )
     val currentOnDialogVisibilityChanged by rememberUpdatedState(onDialogVisibilityChanged)
-    SideEffect { currentOnDialogVisibilityChanged(hasOpenDialog) }
-    DisposableEffect(Unit) { onDispose { currentOnDialogVisibilityChanged(false) } }
+    SideEffect { currentOnDialogVisibilityChanged(dialogInstanceKey, hasOpenDialog) }
+    DisposableEffect(dialogInstanceKey) {
+        onDispose { currentOnDialogVisibilityChanged(dialogInstanceKey, false) }
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(BACKUP_MIME_TYPE)
