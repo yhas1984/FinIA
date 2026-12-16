@@ -50,7 +50,8 @@ fun PremiumScreen(
         hasLifetimePro = uiState.hasLifetimePro,
         isAiSubscriptionActive = uiState.isAiSubscriptionActive,
         isAiSessionLinked = isAiSessionLinked,
-        isAiSessionStale = isAiSessionStale
+        isAiSessionStale = isAiSessionStale,
+        isPurchaseStateKnown = uiState.isPurchaseStateKnown
     )
     val context = LocalContext.current
     val staticPro = com.gastos.domain.onboarding.OnboardingConfig.STATIC_PRO_FLOW
@@ -249,6 +250,48 @@ fun PremiumScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             when (planStatus) {
+                PremiumPlanStatus.CHECKING -> {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Comprobando tu compra…",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Estamos confirmando tu compra de Pro con Google Play. " +
+                                    "No hace falta comprar otra vez.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.restorePremiumPurchase() },
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text("Restaurar compra")
+                    }
+                    if (!staticPro) uiState.billingNotice?.let { notice ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 PremiumPlanStatus.LIFETIME_PRO -> {
                 // S09.2 Estado activo: sin párrafo de venta repetido
                 Card(
@@ -935,14 +978,17 @@ internal fun premiumBuyVisible(
     isPurchaseStateKnown && !isBillingConnecting && hasPrice
 
 /** Los estados que puede mostrar la cabecera de Premium. */
-internal enum class PremiumPlanStatus { LIFETIME_PRO, AI_INCLUDED_PRO, AI_INCLUDED_STALE, NONE }
+internal enum class PremiumPlanStatus { CHECKING, LIFETIME_PRO, AI_INCLUDED_PRO, AI_INCLUDED_STALE, NONE }
 
 internal fun premiumPlanStatus(
     hasLifetimePro: Boolean,
     isAiSubscriptionActive: Boolean,
     isAiSessionLinked: Boolean,
-    isAiSessionStale: Boolean = false
+    isAiSessionStale: Boolean = false,
+    isPurchaseStateKnown: Boolean = true
 ): PremiumPlanStatus = when {
+    // P1: una compra guardada no se pinta «Pro activo» hasta que Play responde.
+    hasLifetimePro && !isPurchaseStateKnown -> PremiumPlanStatus.CHECKING
     hasLifetimePro -> PremiumPlanStatus.LIFETIME_PRO
     isAiSubscriptionActive || isAiSessionLinked -> PremiumPlanStatus.AI_INCLUDED_PRO
     isAiSessionStale -> PremiumPlanStatus.AI_INCLUDED_STALE

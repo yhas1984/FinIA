@@ -36,6 +36,7 @@ import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
 import com.gastos.extension.SafeLog
+import com.gastos.review.ReviewEligibilityGate
 import com.gastos.review.ReviewLaunchCoordinator
 import com.gastos.review.ReviewLaunchHandler
 import com.google.android.play.core.review.ReviewManagerFactory
@@ -87,15 +88,23 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Guard de proceso (compartido entre recreaciones de la activity) para no lanzar la review dos
-     * veces al rotar antes de que se escriba `markReviewAsked()`. Se libera solo si la petición falla.
+     * veces al rotar antes de que se escriba `markReviewAsked()`. Se libera siempre al terminar,
+     * para permitir una nueva petición tras el ciclo de 60 días.
      */
     private val reviewLaunchCoordinator = ReviewLaunchCoordinator.process
 
     /**
      * Cablea el `Task` de `launchReviewFlow` al guard: solo marca la reseña como pedida si el
-     * `Task` termina con éxito (el fallo puede ser asíncrono); si falla, libera el guard.
+     * `Task` termina con éxito (el fallo puede ser asíncrono), libera el guard después de
+     * persistir el ciclo nuevo y suprime relanzamientos si la persistencia falla.
      */
     private val reviewLaunchHandler = ReviewLaunchHandler(reviewLaunchCoordinator)
+
+    /**
+     * La elegibilidad persistida arranca en `null` (aún sin lectura). Ese `null` no debe limpiar la
+     * supresión de un fallo de `markReviewAsked()` al recrear la activity: solo un `false` real.
+     */
+    private val reviewEligibilityGate = ReviewEligibilityGate(reviewLaunchCoordinator)
     private fun receiveDocument(intent: android.content.Intent?) {
         if (intent?.action == android.content.Intent.ACTION_SEND && (intent.type == "application/pdf" || intent.type?.startsWith("image/") == true)) {
             @Suppress("DEPRECATION")
@@ -149,9 +158,7 @@ class MainActivity : ComponentActivity() {
                 }
                 reviewLaunchHandler.launch(
                     launchAction = { manager.launchReviewFlow(this@MainActivity, request.result) },
-                    onMarkAsked = {
-                        lifecycleScope.launch { runCatching { inAppReviewTracker.markReviewAsked() } }
-                    }
+                    markAsked = { inAppReviewTracker.markReviewAsked() }
                 )
             }
         }.onFailure {
@@ -183,11 +190,30 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel()
             val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-            val isReviewEligible by inAppReviewTracker.isEligibleForReview.collectAsStateWithLifecycle(initialValue = false)
+            val isReviewEligible by inAppReviewTracker.isEligibleForReview
+                .collectAsStateWithLifecycle<Boolean?>(initialValue = null)
             val lifecycleOwner = LocalLifecycleOwner.current
+            var reviewEligibleNow by remember { mutableStateOf(false) }
 
             LaunchedEffect(isReviewEligible) {
-                if (isReviewEligible) {
+                // `null` = DataStore aún no ha emitido; una composición recreada no debe limpiar la
+                // supresión de un fallo de persistencia con el valor de relleno.
+                val eligible = reviewEligibilityGate.accept(isReviewEligible) ?: return@LaunchedEffect
+                reviewEligibleNow = eligible
+            }
+            // Nunca durante el onboarding ni con ajustes aún cargando. Si la elegibilidad llega
+            // antes de terminar el onboarding, se lanza en cuanto el usuario ya tiene perfil.
+            LaunchedEffect(
+                reviewEligibleNow,
+                uiState.isLoading,
+                uiState.settings.onboardingSeen,
+                uiState.settings.userProfileMode
+            ) {
+                if (reviewEligibleNow &&
+                    !uiState.isLoading &&
+                    uiState.settings.onboardingSeen &&
+                    uiState.settings.userProfileMode != null
+                ) {
                     launchInAppReviewIfEligible()
                 }
             }
@@ -199,6 +225,12 @@ class MainActivity : ComponentActivity() {
                         // Refresca /v2 si la sesión lleva más de 24 h sin comprobarse.
                         this@MainActivity.accountCoordinator.onAppResumed()
                         this@MainActivity.reviveWalletCapture()
+                        // La espera de 60 días puede vencer con la app en primer plano: el Flow
+                        // no emite sin cambios de DataStore, así que se reevalúa al reanudar.
+                        lifecycleScope.launch {
+                            reviewEligibleNow = runCatching { inAppReviewTracker.isEligibleNow() }
+                                .getOrDefault(false)
+                        }
                     } else if (event == Lifecycle.Event.ON_PAUSE) {
                         settingsViewModel.onAppPaused()
                     }

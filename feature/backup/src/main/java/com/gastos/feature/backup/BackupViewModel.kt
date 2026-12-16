@@ -45,6 +45,23 @@ import java.util.*
 import javax.inject.Inject
 
 
+/** Decisión única de la pantalla de Datos para Sheets/Drive. */
+internal enum class PremiumDataGate { ALLOW, VERIFY, BUY }
+
+/**
+ * P0: si hay una compra guardada sin confirmar, la pantalla de Datos nunca abre el
+ * diálogo de venta. Se muestra «Comprobando/Restaurar» hasta que Play responda.
+ */
+internal fun premiumDataGate(
+    isPremium: Boolean,
+    hasStoredLifetimePro: Boolean,
+    isPurchaseStateKnown: Boolean
+): PremiumDataGate = when {
+    isPremium && (!hasStoredLifetimePro || isPurchaseStateKnown) -> PremiumDataGate.ALLOW
+    hasStoredLifetimePro || !isPurchaseStateKnown -> PremiumDataGate.VERIFY
+    else -> PremiumDataGate.BUY
+}
+
 /**
  * La reseña in-app se gana con una exportación real, no con la vista previa.
  * [preview] abre el informe con `ACTION_VIEW`; no crea ni comparte un archivo
@@ -79,6 +96,10 @@ data class BackupUiState(
     val email: String? = null,
     val hasSheetLink: Boolean = false,
     val isPremium: Boolean = false,
+    /** Hay un Pro guardado en el móvil, aunque Play no lo haya confirmado aún. */
+    val hasStoredLifetimePro: Boolean = false,
+    /** Play ya respondió si hay o no compra en esta sesión. */
+    val isPurchaseStateKnown: Boolean = true,
     val isLoading: Boolean = false,
     val isExporting: Boolean = false,
     val isExportingSheets: Boolean = false,
@@ -206,6 +227,16 @@ class BackupViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            premiumStatus.hasStoredLifetimePro.collect { stored ->
+                _uiState.update { it.copy(hasStoredLifetimePro = stored) }
+            }
+        }
+        viewModelScope.launch {
+            premiumStatus.isPurchaseStateKnown.collect { known ->
+                _uiState.update { it.copy(isPurchaseStateKnown = known) }
+            }
+        }
+        viewModelScope.launch {
             restoreCoordinator.state.collect { restoreState ->
                 _uiState.update { it.copy(restoreState = restoreState) }
             }
@@ -249,6 +280,11 @@ class BackupViewModel @Inject constructor(
                 cloudBackupStatus = cloudBackupPreferences.status()
             )
         }
+    }
+
+    /** Restaura la compra guardada sin abrir el paywall (Datos > Sheets/Drive). */
+    fun restorePremiumPurchase() {
+        premiumStatus.restorePremiumPurchase()
     }
 
     /** Devuelve el Intent para lanzar el flujo de Sign-In de Google con scope Sheets. */

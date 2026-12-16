@@ -72,6 +72,7 @@ fun BackupScreen(
     var showDeleteCloudConfirmation by rememberSaveable { mutableStateOf(false) }
     var externalLinkError by remember { mutableStateOf<String?>(null) }
     var showProDataPrompt by rememberSaveable { mutableStateOf(false) }
+    var showPremiumVerificationPrompt by rememberSaveable { mutableStateOf(false) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(BACKUP_MIME_TYPE)
@@ -237,18 +238,35 @@ fun BackupScreen(
                     HorizontalDivider()
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_reports), stringResource(com.gastos.common.R.string.essential_reports_hint), Icons.Default.Description, { onNavigateToSection(DataPage.REPORTS) })
                     HorizontalDivider()
+                    val dataGate = premiumDataGate(
+                        isPremium = uiState.isPremium,
+                        hasStoredLifetimePro = uiState.hasStoredLifetimePro,
+                        isPurchaseStateKnown = uiState.isPurchaseStateKnown
+                    )
                     EssentialRow(
                         title = stringResource(com.gastos.common.R.string.essential_sheets),
                         subtitle = if (uiState.isPremium) stringResource(com.gastos.common.R.string.essential_sheets_hint) else "Pro",
                         icon = Icons.Default.TableChart,
-                        onClick = { if (uiState.isPremium) onNavigateToSection(DataPage.SHEETS) else showProDataPrompt = true }
+                        onClick = {
+                            when (dataGate) {
+                                PremiumDataGate.ALLOW -> onNavigateToSection(DataPage.SHEETS)
+                                PremiumDataGate.VERIFY -> showPremiumVerificationPrompt = true
+                                PremiumDataGate.BUY -> showProDataPrompt = true
+                            }
+                        }
                     )
                     HorizontalDivider()
                     EssentialRow(
                         title = stringResource(com.gastos.common.R.string.essential_drive),
                         subtitle = if (uiState.isPremium) stringResource(com.gastos.common.R.string.essential_drive_hint) else "Pro",
                         icon = Icons.Default.CloudQueue,
-                        onClick = { if (uiState.isPremium) onNavigateToSection(DataPage.DRIVE) else showProDataPrompt = true }
+                        onClick = {
+                            when (dataGate) {
+                                PremiumDataGate.ALLOW -> onNavigateToSection(DataPage.DRIVE)
+                                PremiumDataGate.VERIFY -> showPremiumVerificationPrompt = true
+                                PremiumDataGate.BUY -> showProDataPrompt = true
+                            }
+                        }
                     )
                 } }
             }
@@ -298,6 +316,34 @@ fun BackupScreen(
                 }
             }
 
+            }
+
+            if (showPremiumVerificationPrompt) {
+                AlertDialog(
+                    onDismissRequest = { showPremiumVerificationPrompt = false },
+                    title = { Text("Comprobando tu compra") },
+                    text = {
+                        Text(
+                            "Estamos confirmando tu compra de Pro con Google Play. " +
+                                "Si la compra está en otra cuenta, cambia a esa cuenta en Play Store y pulsa Restaurar compra. " +
+                                "No hace falta comprar otra vez."
+                        )
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            showPremiumVerificationPrompt = false
+                            viewModel.restorePremiumPurchase()
+                            onNavigateToPremium()
+                        }) {
+                            Text("Restaurar compra")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showPremiumVerificationPrompt = false }) {
+                            Text("Ahora no")
+                        }
+                    }
+                )
             }
 
             if (showProDataPrompt) {

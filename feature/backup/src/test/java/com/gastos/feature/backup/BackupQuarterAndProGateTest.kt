@@ -95,6 +95,9 @@ class BackupQuarterAndProGateTest {
         coEvery { snapshots.financialSnapshot() } returns mockk(relaxed = true)
         val premiumStatus = mockk<PremiumStatusProvider>()
         every { premiumStatus.isPremium } returns MutableStateFlow(isPro)
+        every { premiumStatus.hasStoredLifetimePro } returns MutableStateFlow(false)
+        every { premiumStatus.isPurchaseStateKnown } returns MutableStateFlow(true)
+        every { premiumStatus.restorePremiumPurchase() } returns Unit
         val currencyPref = mockk<CurrencyPreference>()
         every { currencyPref.defaultCurrency } returns MutableStateFlow("EUR")
         val fiscalRepo = mockk<CountryFiscalConfigRepository>(relaxed = true)
@@ -282,5 +285,19 @@ class BackupQuarterAndProGateTest {
             invoices = listOf(includedExpense), incomes = emptyList()
         )
         assertEquals("T4 2026 · 1 documento", formatExportSummarySubtitle(summarySingle))
+    }
+
+    @Test
+    fun `a stored pro without Play confirmation never opens the purchase dialog`() {
+        // Compra guardada sin confirmar: se verifica/restaura, nunca se compra.
+        assertEquals(PremiumDataGate.VERIFY, premiumDataGate(false, true, false))
+        // Play respondió que no hay compra: ya se puede ofrecer comprar.
+        assertEquals(PremiumDataGate.BUY, premiumDataGate(false, false, true))
+        // Caché fría de un usuario sin compra guardada: tampoco se compra aún.
+        assertEquals(PremiumDataGate.VERIFY, premiumDataGate(false, false, false))
+        // Pro confirmado por Play: se abre Sheets/Drive.
+        assertEquals(PremiumDataGate.ALLOW, premiumDataGate(true, false, true))
+        // Pro guardado y Play aún sin responder: se espera aunque isPremium venga de caché.
+        assertEquals(PremiumDataGate.VERIFY, premiumDataGate(true, true, false))
     }
 }
