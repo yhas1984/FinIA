@@ -1,6 +1,7 @@
 package com.gastos.feature.chatbot
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -23,8 +24,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.gastos.common.image.calculateImageSampleSize
 import com.gastos.domain.model.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /** Direct capture stays in the conversation; only read failures and duplicates need actions. */
@@ -152,18 +155,37 @@ private fun DuplicateDialog(state: CaptureUiState, onOpen: (DocumentIdentity) ->
 @Composable
 internal fun DocumentPhoto(uri: String) {
     val context = LocalContext.current
-    val bitmap by produceState<android.graphics.Bitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) { runCatching {
-            context.contentResolver.openInputStream(Uri.parse(uri))?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })
-            }
-        }.getOrNull() }
+    val bitmap by produceState<Bitmap?>(null, uri) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val parsed = Uri.parse(uri)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = calculateImageSampleSize(bounds.outWidth, bounds.outHeight, PHOTO_PREVIEW_MAX_DIMENSION)
+                }
+                context.contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, options) }
+            }.getOrNull()
+        }
+        if (!isActive) {
+            loaded?.takeIf { !it.isRecycled }?.recycle()
+            return@produceState
+        }
+        value = loaded
+        awaitDispose {
+            value?.takeIf { !it.isRecycled }?.recycle()
+        }
     }
-    bitmap?.let { image -> Image(image.asImageBitmap(), contentDescription = stringResource(R.string.capture_photo),
-        modifier = Modifier.fillMaxWidth().height(180.dp).clickable {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
-        }) }
+    bitmap?.takeIf { !it.isRecycled }?.let { image ->
+        Image(image.asImageBitmap(), contentDescription = stringResource(R.string.capture_photo),
+            modifier = Modifier.fillMaxWidth().height(180.dp).clickable {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+            })
+    }
 }
+
+private const val PHOTO_PREVIEW_MAX_DIMENSION = 1024
 
 @Composable
 private fun DuplicateRecords(matches: List<DuplicateMatch>, onOpen: (DocumentIdentity) -> Unit) {

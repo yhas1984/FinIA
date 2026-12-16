@@ -108,8 +108,11 @@ class DocumentCaptureViewModel @Inject constructor(
         mutableState.update { it.copy(enrichmentConflict = null, selected = null, evidence = null, issues = emptyList(), message = null, duplicates = emptyList(), saved = null, walletChoices = emptyList(), bankIncomeChoices = emptyList(), canRetryLastCapture = false) }
         launchOperation {
             when (val start: CaptureStart = store.start(uri)) {
-                is CaptureStart.Duplicate -> mutableState.update { it.copy(
-                    selected = null, evidence = null, duplicates = start.records.map { record -> DuplicateMatch(record, DuplicateStrength.STRONG, DuplicateReason.SAME_FILE) }) }
+                is CaptureStart.Duplicate -> {
+                    images.deleteTemporaryCameraCopy(uri)
+                    mutableState.update { it.copy(
+                        selected = null, evidence = null, duplicates = start.records.map { record -> DuplicateMatch(record, DuplicateStrength.STRONG, DuplicateReason.SAME_FILE) }) }
+                }
                 is CaptureStart.Draft -> {
                     images.deleteTemporaryCameraCopy(uri)
                     select(start.value)
@@ -222,6 +225,11 @@ class DocumentCaptureViewModel @Inject constructor(
     }
 
     /** Reintenta el último escaneo que falló antes de crear el borrador. */
+    /** Descarta la foto temporal de cámara cuando el usuario cancela sin procesarla. */
+    fun discardTemporaryCapture(uri: Uri?) {
+        images.deleteTemporaryCameraCopy(uri)
+    }
+
     fun retryLastCapture() {
         val uri = lastCaptureUri ?: return
         if (state.value.busy) return

@@ -15,6 +15,7 @@ import android.os.SystemClock
 import android.util.Base64
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import com.gastos.common.image.calculateImageSampleSize
 import com.gastos.feature.ai.R
 import com.gastos.domain.model.ChatMessageRecord
 import com.gastos.domain.model.CountryFiscalConfig
@@ -63,17 +64,8 @@ data class AIResult(
     val automationCommand: String? = null
 )
 
-internal fun calculateDecodeSampleSize(width: Int, height: Int, maxDimension: Int): Int {
-    require(width > 0 && height > 0) { "Image dimensions must be positive" }
-    require(maxDimension > 0) { "Maximum image dimension must be positive" }
-    var sampleSize = 1
-    val targetDimension = maxDimension.toLong() * DECODE_OVERSAMPLE_FACTOR
-    val sourceDimension = maxOf(width.toLong(), height.toLong())
-    while (sourceDimension / sampleSize > targetDimension) {
-        sampleSize *= 2
-    }
-    return sampleSize
-}
+internal fun calculateDecodeSampleSize(width: Int, height: Int, maxDimension: Int): Int =
+    calculateImageSampleSize(width, height, maxDimension * DECODE_OVERSAMPLE_FACTOR)
 
 private const val DECODE_OVERSAMPLE_FACTOR = 2
 
@@ -630,15 +622,20 @@ class AIService @Inject constructor(
         } else {
             if (declaredLength != null && declaredLength > MAX_PROXY_IMAGE_SOURCE_BYTES) return@withContext null
             val bitmap = uriToBitmap(uri) ?: return@withContext null
-            val opaque = if (bitmap.hasAlpha()) bitmap.toOpaqueBitmap() else bitmap
-            val output = ByteArrayOutputStream()
-            val ok = opaque.compress(CompressFormat.JPEG, IMAGE_COMPRESSION_QUALITY, output)
-            if (opaque !== bitmap && !opaque.isRecycled) opaque.recycle()
-            if (!bitmap.isRecycled) bitmap.recycle()
-            if (!ok) return@withContext null
-            val bytes = output.toByteArray()
-            if (bytes.size > MAX_PROXY_IMAGE_BYTES) return@withContext null
-            AiFile(bytes, "documento.jpg", MIME_TYPE_JPEG)
+            var opaque: Bitmap? = null
+            try {
+                val working = if (bitmap.hasAlpha()) bitmap.toOpaqueBitmap().also { opaque = it } else bitmap
+                val output = ByteArrayOutputStream()
+                val ok = working.compress(CompressFormat.JPEG, IMAGE_COMPRESSION_QUALITY, output)
+                if (!ok) return@withContext null
+                val bytes = output.toByteArray()
+                if (bytes.size > MAX_PROXY_IMAGE_BYTES) return@withContext null
+                AiFile(bytes, "documento.jpg", MIME_TYPE_JPEG)
+            } finally {
+                val extra = opaque
+                if (extra != null && extra !== bitmap && !extra.isRecycled) extra.recycle()
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
         }
     }
 
@@ -1158,18 +1155,24 @@ class AIService @Inject constructor(
     )
 
     private fun uriToBitmap(uri: Uri): Bitmap? {
+        var decoded: Bitmap? = null
+        var pending: Bitmap? = null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { input: InputStream -> BitmapFactory.decodeStream(input, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val sampleSize = calculateDecodeSampleSize(bounds.outWidth, bounds.outHeight, MAX_IMAGE_DIMENSION)
             val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val decoded = context.contentResolver.openInputStream(uri)?.use { input: InputStream ->
+            decoded = context.contentResolver.openInputStream(uri)?.use { input: InputStream ->
                 BitmapFactory.decodeStream(input, null, options)
             } ?: return null
             val bitmap = orientBitmap(decoded, uri)
+            decoded = null
+            pending = bitmap
             if (maxOf(bitmap.width, bitmap.height) <= MAX_IMAGE_DIMENSION) {
-                bitmap
+                val ready = bitmap
+                pending = null
+                ready
             } else {
                 val scale = MAX_IMAGE_DIMENSION.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
                 val resized = bitmap.scale(
@@ -1178,9 +1181,12 @@ class AIService @Inject constructor(
                     filter = true
                 )
                 if (resized !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+                pending = null
                 resized
             }
         } catch (_: Exception) {
+            pending?.takeIf { !it.isRecycled }?.recycle()
+            decoded?.takeIf { !it.isRecycled }?.recycle()
             null
         }
     }
