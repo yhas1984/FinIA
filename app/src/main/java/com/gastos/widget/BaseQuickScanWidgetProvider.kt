@@ -19,6 +19,7 @@ abstract class BaseQuickScanWidgetProvider : AppWidgetProvider() {
     protected abstract val widgetSize: WidgetSize
     protected abstract val textLabelIds: List<Int>
     protected abstract val textLabelResIds: List<Int>
+    protected abstract val contentDescriptionResIds: List<Int>
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { appWidgetId ->
@@ -67,18 +68,25 @@ abstract class BaseQuickScanWidgetProvider : AppWidgetProvider() {
         val heightDp = WidgetScanTextSize.heightDp(
             options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
         )
-        val labels = textLabelResIds.map(context::getString)
+        // El contexto de la app fuerza español; medir y mostrar con la locale del host evita
+        // que en inglés se elija el cuerpo de «Escanear»/«Adjuntar» y se muestre «Scan»/«Attach».
+        val hostContext = WidgetScanLocale.localizedContext(context, WidgetScanLocale.hostLocale())
+        val labels = textLabelResIds.map(hostContext::getString)
+        val descriptions = contentDescriptionResIds.map(hostContext::getString)
         val sizes = WidgetScanTextSize.commonTextSizes(
             size = widgetSize,
             widthDp = widthDp,
             heightDp = heightDp,
             fontScale = currentFontScale(context, fontScaleOverride),
             labels = labels,
-            widthDpPerSp = { label -> WidgetScanTextSize.widthDpPerSp(context, label) }
+            widthDpPerSp = { label -> WidgetScanTextSize.widthDpPerSp(hostContext, label) }
         )
+        val actionIds = listOf(R.id.widget_action_camera, R.id.widget_action_document)
         textLabelIds.forEachIndexed { index, id ->
             val sizeSp = if (index == 0) sizes.cameraSp else sizes.documentSp
+            views.setTextViewText(id, labels[index])
             views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, sizeSp)
+            views.setContentDescription(actionIds[index], descriptions[index])
         }
         return views
     }
@@ -112,6 +120,10 @@ class QuickScanWidgetProvider : BaseQuickScanWidgetProvider() {
         R.string.widget_escaner_camara,
         R.string.widget_escaner_archivo
     )
+    override val contentDescriptionResIds: List<Int> = listOf(
+        R.string.widget_escaner_cd_camara,
+        R.string.widget_escaner_cd_imagen_pdf
+    )
 }
 
 /** Widgets 4×1 «Escanear documento»: dos acciones en una fila con icono y etiqueta en línea. */
@@ -125,6 +137,10 @@ class QuickScanWidget4x1Provider : BaseQuickScanWidgetProvider() {
     override val textLabelResIds: List<Int> = listOf(
         R.string.widget_escaner_camara,
         R.string.widget_escaner_archivo
+    )
+    override val contentDescriptionResIds: List<Int> = listOf(
+        R.string.widget_escaner_cd_camara,
+        R.string.widget_escaner_cd_imagen_pdf
     )
 }
 

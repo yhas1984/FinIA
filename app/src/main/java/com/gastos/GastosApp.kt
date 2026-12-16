@@ -16,6 +16,14 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Misma detección de proceso aislado en todas las APIs (en <28 no existe Process.isIsolated). */
+internal fun isIsolatedWidgetProcess(
+    sdkInt: Int,
+    isIsolatedApi28: () -> Boolean,
+    myUid: Int,
+    isApplicationUid: (Int) -> Boolean
+): Boolean = if (sdkInt >= 28) isIsolatedApi28() else !isApplicationUid(myUid)
+
 @HiltAndroidApp
 class GastosApp : Application(), Configuration.Provider {
     // The isolated PDF process must not construct repositories or access private preferences.
@@ -36,14 +44,12 @@ class GastosApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        val isolated = if (android.os.Build.VERSION.SDK_INT >= 28) android.os.Process.isIsolated()
-            else !android.os.Process.isApplicationUid(android.os.Process.myUid())
-        if (!isolated) startup.get().start()
+        if (!isIsolatedProcess()) startup.get().start()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (android.os.Build.VERSION.SDK_INT >= 28 && android.os.Process.isIsolated()) return
+        if (isIsolatedProcess()) return
         // API 33 no reenvía APPWIDGET_UPDATE al cambiar fontScale: recalcula el cuerpo común.
         // Usa la escala del nuevo Configuration porque resources aún puede tener la anterior.
         com.gastos.widget.QuickScanWidgets.refreshAll(this, newConfig.fontScale)
@@ -52,6 +58,14 @@ class GastosApp : Application(), Configuration.Provider {
         widgetRefreshHandler.removeCallbacks(widgetRefreshRunnable)
         widgetRefreshHandler.postDelayed(widgetRefreshRunnable, 800L)
     }
+
+    @android.annotation.SuppressLint("NewApi") // isIsolatedWidgetProcess solo llama a isIsolated en API >= 28
+    private fun isIsolatedProcess(): Boolean = isIsolatedWidgetProcess(
+        sdkInt = android.os.Build.VERSION.SDK_INT,
+        isIsolatedApi28 = { android.os.Process.isIsolated() },
+        myUid = android.os.Process.myUid(),
+        isApplicationUid = { uid -> android.os.Process.isApplicationUid(uid) }
+    )
 
     private val widgetRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val widgetRefreshRunnable = Runnable {
