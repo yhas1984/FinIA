@@ -85,6 +85,7 @@ class ReviewShowGateTest {
             isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = true, pendingRestore = false, showPostExportPaywall = false, screenDialogOpen = false),
             isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = true, showPostExportPaywall = false, screenDialogOpen = false),
             isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = true, screenDialogOpen = false),
+            isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, screenDialogOpen = false, widgetJitOpen = true),
             isReviewOverlayVisible(showExportSheet = false, showAddMovement = false, activeFirstSave = false, jitTrigger = false, pendingProfileMode = false, pendingRestore = false, showPostExportPaywall = false, screenDialogOpen = true)
         )
         overlays.forEach { overlay ->

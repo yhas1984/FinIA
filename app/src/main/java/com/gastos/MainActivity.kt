@@ -45,6 +45,11 @@ import com.gastos.review.ReviewMomentLauncher
 import com.gastos.review.ReviewShowGate
 import com.gastos.review.ReviewShowGateState
 import com.gastos.review.isReviewOverlayVisible
+import com.gastos.widget.WidgetScanContract
+import com.gastos.widget.WidgetScanDecision
+import com.gastos.widget.WidgetScanFlow
+import com.gastos.widget.WidgetScanFlowState
+import com.gastos.widget.WidgetScanPhase
 import com.google.android.play.core.review.ReviewManagerFactory
 import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -82,6 +87,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** QA: `adb shell am start ... --ez force_reform true|false` (solo debug). */
         const val EXTRA_FORCE_REFORM = "force_reform"
+        private const val KEY_WIDGET_SCAN_ACTION = "widget_scan_action"
+        private const val KEY_WIDGET_SCAN_PHASE = "widget_scan_phase"
+        private const val KEY_WIDGET_SCAN_SETUP_VISITED = "widget_scan_setup_visited"
     }
 
     @Inject lateinit var installAttributionStore: InstallAttributionStore
@@ -91,6 +99,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var accountCoordinator: com.gastos.feature.settings.AccountCoordinator
 
     private var importedDocument by mutableStateOf<android.net.Uri?>(null)
+    private var widgetScanState by mutableStateOf(WidgetScanFlowState())
 
     /**
      * Guard de proceso (compartido entre recreaciones de la activity) para no lanzar la review dos
@@ -126,10 +135,22 @@ class MainActivity : ComponentActivity() {
             if (source?.scheme == "content") importedDocument = source
         }
     }
+    private fun receiveWidgetScan(intent: android.content.Intent?) {
+        val action = WidgetScanContract.parse(
+            intent?.action,
+            intent?.getStringExtra(WidgetScanContract.EXTRA_SCAN_TARGET)
+        )
+        if (action != null) {
+            // Una pulsación nueva del widget reemplaza cualquier petición pendiente anterior.
+            widgetScanState = WidgetScanFlow.receive(widgetScanState, action)
+        }
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         receiveDocument(intent)
+        receiveWidgetScan(intent)
         if (applyReformOverride(intent)) recreate()
     }
 
@@ -144,6 +165,11 @@ class MainActivity : ComponentActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         importedDocument?.let { outState.putString("pending_document", it.toString()) }
+        widgetScanState.action?.let { outState.putString(KEY_WIDGET_SCAN_ACTION, it.name) }
+        if (widgetScanState.isActive) {
+            outState.putString(KEY_WIDGET_SCAN_PHASE, widgetScanState.phase.name)
+            outState.putBoolean(KEY_WIDGET_SCAN_SETUP_VISITED, widgetScanState.setupVisited)
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -197,8 +223,17 @@ class MainActivity : ComponentActivity() {
             runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
         }
         // S12.1: No pedir POST_NOTIFICATIONS en el arranque; se difiere hasta activar Recordatorios.
-        if (savedInstanceState == null) receiveDocument(intent)
-        else importedDocument = savedInstanceState.getString("pending_document")?.let(android.net.Uri::parse)
+        if (savedInstanceState == null) {
+            receiveDocument(intent)
+            receiveWidgetScan(intent)
+        } else {
+            importedDocument = savedInstanceState.getString("pending_document")?.let(android.net.Uri::parse)
+            widgetScanState = WidgetScanFlow.restore(
+                actionName = savedInstanceState.getString(KEY_WIDGET_SCAN_ACTION),
+                phaseName = savedInstanceState.getString(KEY_WIDGET_SCAN_PHASE),
+                setupVisited = savedInstanceState.getBoolean(KEY_WIDGET_SCAN_SETUP_VISITED, false)
+            )
+        }
         enableEdgeToEdge()
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel()
@@ -302,7 +337,9 @@ class MainActivity : ComponentActivity() {
                         hasManagedAiSubscription = hasManagedAiSubscription,
                         reviewEligibleNow = reviewEligibleNow,
                         onReviewMoment = { launchInAppReviewIfEligible() },
-                        onReviewGateChanged = reviewShowGateState::update
+                        onReviewGateChanged = reviewShowGateState::update,
+                        widgetScanState = widgetScanState,
+                        onWidgetScanStateChange = { widgetScanState = it }
                     )
                 }
             }
@@ -404,7 +441,9 @@ fun FinAIApp(
     hasManagedAiSubscription: Boolean = false,
     reviewEligibleNow: Boolean = false,
     onReviewMoment: () -> Unit = {},
-    onReviewGateChanged: (Boolean) -> Unit = {}
+    onReviewGateChanged: (Boolean) -> Unit = {},
+    widgetScanState: WidgetScanFlowState = WidgetScanFlowState(),
+    onWidgetScanStateChange: (WidgetScanFlowState) -> Unit = {}
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
@@ -459,6 +498,45 @@ fun FinAIApp(
     val screens = listOf(Screen.Dashboard, Screen.Invoices, Screen.Incomes)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val hasWidgetAiAccess = HomeAiAccess.shouldOpenChat(
+        byokKey = settingsState.settings.geminiApiKey,
+        hasManagedSubscription = hasManagedAiSubscription
+    )
+    val onWidgetSetupScreen = WidgetScanFlow.isAccessSetupScreen(
+        route = currentDestination?.route,
+        section = navBackStackEntry?.arguments?.getString("section")
+    )
+    val widgetReconcile = WidgetScanFlow.reconcile(
+        state = widgetScanState,
+        settingsLoading = settingsState.isLoading,
+        profileSelected = selectedProfileMode != null,
+        hasAiAccess = hasWidgetAiAccess,
+        isSetupScreen = onWidgetSetupScreen
+    )
+    val showWidgetJit = widgetScanState.action != null &&
+        widgetScanState.phase == WidgetScanPhase.NEEDS_JIT &&
+        !settingsState.isLoading &&
+        selectedProfileMode != null &&
+        !hasWidgetAiAccess
+    LaunchedEffect(widgetReconcile) {
+        val result = widgetReconcile
+        when (result.decision) {
+            WidgetScanDecision.OPEN_CHAT -> {
+                if (currentDestination?.route != Routes.CHATBOT) {
+                    navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+                }
+            }
+            WidgetScanDecision.SHOW_JIT -> {
+                if (result.state != widgetScanState) onWidgetScanStateChange(result.state)
+                if (jitTrigger != null) jitTrigger = null
+            }
+            WidgetScanDecision.WAIT -> {
+                if (result.state != widgetScanState) onWidgetScanStateChange(result.state)
+            }
+            WidgetScanDecision.DISMISS -> onWidgetScanStateChange(result.state)
+            WidgetScanDecision.NONE -> Unit
+        }
+    }
     val reviewLifecycleOwner = LocalLifecycleOwner.current
     val reviewLifecycleState by reviewLifecycleOwner.lifecycle.currentStateAsState()
     val reviewOverlayVisible = isReviewOverlayVisible(
@@ -469,7 +547,8 @@ fun FinAIApp(
         pendingProfileMode = pendingProfileMode != null,
         pendingRestore = backupState.pendingRestore != null,
         showPostExportPaywall = settingsState.isDebug && settingsState.showPostExportPaywall,
-        screenDialogOpen = screenHasOpenDialog
+        screenDialogOpen = screenHasOpenDialog,
+        widgetJitOpen = showWidgetJit
     )
     val reviewCanShow = ReviewShowGate.canShow(
         route = currentDestination?.route,
@@ -715,7 +794,8 @@ fun FinAIApp(
                 onChoose = { choice ->
                     settingsModel.updateUserProfileMode(onboardingMode)
                     settingsModel.markOnboardingSeen()
-                    val route = com.gastos.ui.welcome.postOnboardingRouteFor(choice)
+                    // Con una petición del widget pendiente, el escáner o su JIT deciden el destino.
+                    val route = if (widgetScanState.isActive) null else com.gastos.ui.welcome.postOnboardingRouteFor(choice)
                     if (route != null) skipWelcomeAfterAiChoice = true
                     pendingPostOnboardingRoute = route
                 },
@@ -996,7 +1076,13 @@ fun FinAIApp(
                             launchSingleTop = true
                         }
                     },
-                    onNavigateBack = { navController.popBackStack() }
+                    onNavigateBack = { navController.popBackStack() },
+                    widgetScanAction = widgetScanState.action.takeIf {
+                        hasWidgetAiAccess && !settingsState.isLoading && selectedProfileMode != null
+                    },
+                    onWidgetScanConsumed = { consumed ->
+                        onWidgetScanStateChange(WidgetScanFlow.consume(widgetScanState, consumed))
+                    }
                 )
             }
             composable(Routes.AUTOMATION) { com.gastos.automation.AutomationScreen(onBack = { navController.popBackStack() }, onOpenMovement = { openByUuid(it, "EXPENSE") }) }
@@ -1351,7 +1437,32 @@ fun FinAIApp(
     }
 
     // S10.2: JIT de IA cuando no hay clave ni plan
-    jitTrigger?.let { trigger ->
+    if (showWidgetJit) {
+        com.gastos.feature.chatbot.AiJitSheet(
+            trigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN,
+            isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
+            aiMonthlyPrice = settingsState.aiPlanOffers
+                .firstOrNull { it.basePlanId == com.gastos.feature.settings.BillingCatalog.AI_BASE_PLAN_MONTHLY }
+                ?.priceSummary,
+            onUseOwnGeminiKey = {
+                onWidgetScanStateChange(WidgetScanFlow.waitingForAccess(widgetScanState))
+                navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.GEMINI.name}") { launchSingleTop = true }
+            },
+            onActivateAiIncluded = {
+                onWidgetScanStateChange(WidgetScanFlow.waitingForAccess(widgetScanState))
+                navController.navigate("premium?focus=ai") { launchSingleTop = true }
+            },
+            onContinueManual = {
+                onWidgetScanStateChange(WidgetScanFlow.clear(widgetScanState))
+                navController.navigate("edit_invoice/0") { launchSingleTop = true }
+            },
+            onOpenPrivacyInfo = {
+                onWidgetScanStateChange(WidgetScanFlow.clear(widgetScanState))
+                navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.HELP.name}") { launchSingleTop = true }
+            },
+            onDismiss = { onWidgetScanStateChange(WidgetScanFlow.clear(widgetScanState)) }
+        )
+    } else jitTrigger?.let { trigger ->
         com.gastos.feature.chatbot.AiJitSheet(
             trigger = trigger,
             isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
@@ -1359,14 +1470,16 @@ fun FinAIApp(
                 .firstOrNull { it.basePlanId == com.gastos.feature.settings.BillingCatalog.AI_BASE_PLAN_MONTHLY }
                 ?.priceSummary,
             onUseOwnGeminiKey = {
+                jitTrigger = null
                 navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.GEMINI.name}") { launchSingleTop = true }
             },
             onActivateAiIncluded = {
                 jitTrigger = null
                 navController.navigate("premium?focus=ai") { launchSingleTop = true }
             },
-            onContinueManual = {},
+            onContinueManual = { jitTrigger = null },
             onOpenPrivacyInfo = {
+                jitTrigger = null
                 navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.HELP.name}") { launchSingleTop = true }
             },
             onDismiss = { jitTrigger = null }

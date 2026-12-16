@@ -91,10 +91,7 @@ fun AiJitSheet(
                     onClick = { selected = JitChoice.FINAI }
                 )
                 TextButton(
-                    onClick = {
-                        onDismiss()
-                        onActivateAiIncluded()
-                    },
+                    onClick = { onActivateAiIncluded() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
                     Text("Ver planes", color = MaterialTheme.colorScheme.primary)
@@ -124,7 +121,6 @@ fun AiJitSheet(
             }
 
             val selectedAction: () -> Unit = {
-                onDismiss()
                 when (selected) {
                     JitChoice.FINAI -> onActivateAiIncluded()
                     JitChoice.OWN_KEY -> onUseOwnGeminiKey()
@@ -145,20 +141,14 @@ fun AiJitSheet(
             }
 
             TextButton(
-                onClick = {
-                    onDismiss()
-                    onContinueManual()
-                },
+                onClick = { onContinueManual() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text("Seguir en manual · 0 €", color = MaterialTheme.colorScheme.primary)
             }
 
             TextButton(
-                onClick = {
-                    onDismiss()
-                    onOpenPrivacyInfo()
-                },
+                onClick = { onOpenPrivacyInfo() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Text("Saber cómo se usan mis datos")

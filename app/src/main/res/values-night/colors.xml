@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_card">#FF1D2026</color>
+    <color name="widget_card_stroke">#FF49454F</color>
+    <color name="widget_primary">#FFCDB7F7</color>
+    <color name="widget_on_primary">#FF381E72</color>
+    <color name="widget_secondary">#FF1D2026</color>
+    <color name="widget_on_secondary">#FFCDB7F7</color>
+    <color name="widget_secondary_stroke">#FF938F99</color>
+    <color name="widget_ripple_primary">#29381E72</color>
+    <color name="widget_ripple_secondary">#1FCDB7F7</color>
+</resources>
