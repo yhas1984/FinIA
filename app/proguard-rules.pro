@@ -29,6 +29,3 @@
 -keep class dagger.hilt.**
 -keep class javax.inject.**
 -keep class * extends dagger.hilt.android.internal.managers.ViewComponentManager$FragmentContextWrapper
-
-# Google AI
--keep class com.google.ai.client.generativeai.** { *; }

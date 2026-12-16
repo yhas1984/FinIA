@@ -107,6 +107,9 @@ fun ChatbotScreen(
     ) { success ->
         if (success && capturedImageUri != null) {
             captureModel.processImage(capturedImageUri)
+        } else {
+            captureModel.discardTemporaryCapture(capturedImageUri)
+            capturedImageUriText = null
         }
     }
 

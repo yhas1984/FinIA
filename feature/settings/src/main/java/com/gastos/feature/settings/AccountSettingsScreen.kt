@@ -31,7 +31,8 @@ import com.gastos.domain.account.SubscriptionInfo
 @Composable
 fun AccountSettingsSection(
     viewModel: AccountViewModel = hiltViewModel(),
-    onAccountDeleted: () -> Unit = {}
+    onAccountDeleted: () -> Unit = {},
+    onDialogVisibilityChanged: (Any, Boolean) -> Unit = { _, _ -> }
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -45,6 +46,18 @@ fun AccountSettingsSection(
     var showRecoverDevice by remember { mutableStateOf(false) }
     var legalAccepted by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
+
+    val dialogInstanceKey = remember { Any() }
+    val hasOpenDialog = accountHasOpenDialog(
+        deleteAccountDialog = showDelete,
+        reauthDialog = showReauth,
+        recoverDeviceDialog = showRecoverDevice
+    )
+    val currentOnDialogVisibilityChanged by rememberUpdatedState(onDialogVisibilityChanged)
+    SideEffect { currentOnDialogVisibilityChanged(dialogInstanceKey, hasOpenDialog) }
+    DisposableEffect(dialogInstanceKey) {
+        onDispose { currentOnDialogVisibilityChanged(dialogInstanceKey, false) }
+    }
 
     LaunchedEffect(state.reauthRequired) {
         if (state.reauthRequired) showReauth = true

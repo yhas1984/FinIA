@@ -1,5 +1,69 @@
 package com.gastos.review
 
+import com.google.android.gms.tasks.Task
+
+/**
+ * Resume si hay algún overlay o diálogo abierto que deba bloquear la reseña. Incluye los
+ * diálogos internos de Ajustes y Datos, que viven dentro de esas pantallas y no en MainActivity.
+ */
+fun isReviewOverlayVisible(
+    showExportSheet: Boolean,
+    showAddMovement: Boolean,
+    activeFirstSave: Boolean,
+    jitTrigger: Boolean,
+    pendingProfileMode: Boolean,
+    pendingRestore: Boolean,
+    showPostExportPaywall: Boolean,
+    screenDialogOpen: Boolean
+): Boolean =
+    showExportSheet ||
+        showAddMovement ||
+        activeFirstSave ||
+        jitTrigger ||
+        pendingProfileMode ||
+        pendingRestore ||
+        showPostExportPaywall ||
+        screenDialogOpen
+
+/**
+ * Último resultado de [ReviewShowGate.canShow] compartido entre la composición y
+ * `MainActivity`. `requestReviewFlow()` es asíncrono: al llegar el callback se vuelve a consultar
+ * para no lanzar el flujo si el usuario cambió de pantalla o abrió un diálogo mientras tanto.
+ */
+class ReviewShowGateState {
+    @Volatile
+    private var safe: Boolean = false
+
+    fun update(canShow: Boolean) {
+        safe = canShow
+    }
+
+    fun canShowNow(): Boolean = safe
+}
+
+/**
+ * Resuelve el callback asíncrono de `ReviewManager.requestReviewFlow()`.
+ * Si la petición falló o la pantalla dejó de ser segura durante la espera, libera el guard de
+ * [ReviewLaunchCoordinator] sin llamar a `launchReviewFlow` ni marcar la reseña como pedida.
+ */
+class ReviewMomentLauncher(
+    private val coordinator: ReviewLaunchCoordinator,
+    private val gateState: ReviewShowGateState,
+    private val handler: ReviewLaunchHandler
+) {
+    fun onRequestCompleted(
+        successful: Boolean,
+        launchReview: () -> Task<Void>,
+        markAsked: suspend () -> Unit
+    ) {
+        if (!successful || !gateState.canShowNow()) {
+            coordinator.release()
+            return
+        }
+        handler.launch(launchAction = launchReview, markAsked = markAsked)
+    }
+}
+
 /**
  * Puerta de presentación de la reseña in-app: además de la elegibilidad persistida, exige que la
  * app esté en una pantalla de aterrizaje estable y sin hojas/diálogos abiertos. Así el aviso no

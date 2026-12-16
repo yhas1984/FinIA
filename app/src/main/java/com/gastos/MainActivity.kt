@@ -37,10 +37,14 @@ import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
 import com.gastos.extension.SafeLog
+import com.gastos.review.DialogVisibilityTracker
 import com.gastos.review.ReviewEligibilityGate
 import com.gastos.review.ReviewLaunchCoordinator
 import com.gastos.review.ReviewLaunchHandler
+import com.gastos.review.ReviewMomentLauncher
 import com.gastos.review.ReviewShowGate
+import com.gastos.review.ReviewShowGateState
+import com.gastos.review.isReviewOverlayVisible
 import com.google.android.play.core.review.ReviewManagerFactory
 import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -95,12 +99,20 @@ class MainActivity : ComponentActivity() {
      */
     private val reviewLaunchCoordinator = ReviewLaunchCoordinator.process
 
+    /** Último estado de la puerta de pantalla segura, reconsultado al volver el callback de Play. */
+    private val reviewShowGateState = ReviewShowGateState()
+
     /**
      * Cablea el `Task` de `launchReviewFlow` al guard: solo marca la reseña como pedida si el
      * `Task` termina con éxito (el fallo puede ser asíncrono), libera el guard después de
      * persistir el ciclo nuevo y suprime relanzamientos si la persistencia falla.
      */
     private val reviewLaunchHandler = ReviewLaunchHandler(reviewLaunchCoordinator)
+    private val reviewMomentLauncher = ReviewMomentLauncher(
+        coordinator = reviewLaunchCoordinator,
+        gateState = reviewShowGateState,
+        handler = reviewLaunchHandler
+    )
 
     /**
      * La elegibilidad persistida arranca en `null` (aún sin lectura). Ese `null` no debe limpiar la
@@ -154,12 +166,11 @@ class MainActivity : ComponentActivity() {
         }
         runCatching {
             manager.requestReviewFlow().addOnCompleteListener { request ->
-                if (!request.isSuccessful) {
-                    reviewLaunchCoordinator.release()
-                    return@addOnCompleteListener
-                }
-                reviewLaunchHandler.launch(
-                    launchAction = { manager.launchReviewFlow(this@MainActivity, request.result) },
+                // requestReviewFlow() es asíncrono: si durante la espera el usuario cambió a una
+                // pantalla no segura o abrió un diálogo, se libera el guard sin marcar la reseña.
+                reviewMomentLauncher.onRequestCompleted(
+                    successful = request.isSuccessful,
+                    launchReview = { manager.launchReviewFlow(this@MainActivity, request.result) },
                     markAsked = { inAppReviewTracker.markReviewAsked() }
                 )
             }
@@ -290,7 +301,8 @@ class MainActivity : ComponentActivity() {
                         installAttributionStore = installAttributionStore,
                         hasManagedAiSubscription = hasManagedAiSubscription,
                         reviewEligibleNow = reviewEligibleNow,
-                        onReviewMoment = { launchInAppReviewIfEligible() }
+                        onReviewMoment = { launchInAppReviewIfEligible() },
+                        onReviewGateChanged = reviewShowGateState::update
                     )
                 }
             }
@@ -391,7 +403,8 @@ fun FinAIApp(
     installAttributionStore: InstallAttributionStore? = null,
     hasManagedAiSubscription: Boolean = false,
     reviewEligibleNow: Boolean = false,
-    onReviewMoment: () -> Unit = {}
+    onReviewMoment: () -> Unit = {},
+    onReviewGateChanged: (Boolean) -> Unit = {}
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
@@ -417,6 +430,15 @@ fun FinAIApp(
     var skipWelcomeAfterAiChoice by rememberSaveable { mutableStateOf(false) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var restorePassword by remember { mutableStateOf("") }
+    val dialogVisibility = remember { DialogVisibilityTracker() }
+    var screenHasOpenDialog by remember { mutableStateOf(false) }
+    val onScreenDialogVisibilityChanged: (Any, Boolean) -> Unit = { instanceKey, open ->
+        dialogVisibility.update(instanceKey, open)
+        screenHasOpenDialog = dialogVisibility.hasOpenDialog()
+    }
+    DisposableEffect(Unit) {
+        onDispose { onReviewGateChanged(false) }
+    }
 
     val restoreBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -439,31 +461,28 @@ fun FinAIApp(
     val currentDestination = navBackStackEntry?.destination
     val reviewLifecycleOwner = LocalLifecycleOwner.current
     val reviewLifecycleState by reviewLifecycleOwner.lifecycle.currentStateAsState()
-    val reviewOverlayVisible = showExportSheet ||
-        showAddMovement ||
-        activeFirstSave != null ||
-        jitTrigger != null ||
-        pendingProfileMode != null ||
-        backupState.pendingRestore != null ||
-        (settingsState.isDebug && settingsState.showPostExportPaywall)
-    LaunchedEffect(
-        reviewEligibleNow,
-        currentDestination?.route,
-        reviewLifecycleState.isAtLeast(Lifecycle.State.RESUMED),
-        settingsState.isLoading,
-        settingsState.settings.onboardingSeen,
-        selectedProfileMode,
-        reviewOverlayVisible
-    ) {
-        if (ReviewShowGate.canShow(
-                route = currentDestination?.route,
-                isResumed = reviewLifecycleState.isAtLeast(Lifecycle.State.RESUMED),
-                isLoading = settingsState.isLoading,
-                onboardingSeen = settingsState.settings.onboardingSeen,
-                profileSelected = selectedProfileMode != null,
-                overlayVisible = reviewOverlayVisible
-            )
-        ) {
+    val reviewOverlayVisible = isReviewOverlayVisible(
+        showExportSheet = showExportSheet,
+        showAddMovement = showAddMovement,
+        activeFirstSave = activeFirstSave != null,
+        jitTrigger = jitTrigger != null,
+        pendingProfileMode = pendingProfileMode != null,
+        pendingRestore = backupState.pendingRestore != null,
+        showPostExportPaywall = settingsState.isDebug && settingsState.showPostExportPaywall,
+        screenDialogOpen = screenHasOpenDialog
+    )
+    val reviewCanShow = ReviewShowGate.canShow(
+        route = currentDestination?.route,
+        isResumed = reviewLifecycleState.isAtLeast(Lifecycle.State.RESUMED),
+        isLoading = settingsState.isLoading,
+        onboardingSeen = settingsState.settings.onboardingSeen,
+        profileSelected = selectedProfileMode != null,
+        overlayVisible = reviewOverlayVisible
+    )
+    SideEffect { onReviewGateChanged(reviewCanShow) }
+    LaunchedEffect(reviewEligibleNow, reviewCanShow) {
+        onReviewGateChanged(reviewCanShow)
+        if (reviewEligibleNow && reviewCanShow) {
             onReviewMoment()
         }
     }
@@ -1009,7 +1028,8 @@ fun FinAIApp(
                     onNavigateToSection = { section -> navController.navigate("settings/${section.name}") },
                     onNavigateToPersonalize = { navController.navigate(Routes.PERSONALIZE) },
                     onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
-                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
+                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) },
+                    onDialogVisibilityChanged = onScreenDialogVisibilityChanged
                 )
             }
             composable(Routes.SETTINGS_PAGE) { entry ->
@@ -1024,7 +1044,8 @@ fun FinAIApp(
                         navController.navigate("premium?focus=ai") { launchSingleTop = true }
                     },
                     onNavigateToWelcome = { navController.navigate(Routes.WELCOME) { launchSingleTop = true } },
-                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) }
+                    onReformActivated = { navController.popBackStack(Screen.Dashboard.route, inclusive = false) },
+                    onDialogVisibilityChanged = onScreenDialogVisibilityChanged
                 )
             }
             composable(Routes.PERSONALIZE) {
@@ -1061,7 +1082,8 @@ fun FinAIApp(
                         onNavigateToPremium = { navController.navigate(Routes.PREMIUM) },
                         onNavigateToRegionalSettings = {
                             navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
-                        })
+                        },
+                        onDialogVisibilityChanged = onScreenDialogVisibilityChanged)
                 }
                 composable(Routes.DATA_PAGE) { entry ->
                     val parent = remember(entry) { navController.getBackStackEntry("data_graph") }
@@ -1072,7 +1094,8 @@ fun FinAIApp(
                         onNavigateToPremium = { navController.navigate(Routes.PREMIUM) },
                         onNavigateToRegionalSettings = {
                             navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
-                        })
+                        },
+                        onDialogVisibilityChanged = onScreenDialogVisibilityChanged)
                 }
             }
             composable(

@@ -1,0 +1,18 @@
+<es-ES>
+• La valoración en Google Play solo aparece en pantallas tranquilas: nunca mientras editas un gasto, ves Premium o tienes un diálogo abierto.
+• Las fotos y los PDF de tus facturas se cargan con menos memoria y se liberan al cerrar la vista previa.
+• Mejoras internas de rendimiento y limpieza de recursos para la próxima actualización.
+• Tus datos, importes y facturas no cambian.
+</es-ES>
+<es-419>
+• La valoración en Google Play solo aparece en pantallas tranquilas: nunca mientras editas un gasto, ves Premium o tienes un diálogo abierto.
+• Las fotos y los PDF de tus facturas se cargan con menos memoria y se liberan al cerrar la vista previa.
+• Mejoras internas de rendimiento y limpieza de recursos para la próxima actualización.
+• Tus datos, importes y facturas no cambian.
+</es-419>
+<en-US>
+• Google Play review prompts only appear on calm screens: never while you edit an expense, view Premium or have a dialog open.
+• Invoice photos and PDFs use less memory and are released when you close the preview.
+• Internal performance and resource cleanup improvements for the next update.
+• Your data, amounts and invoices stay unchanged.
+</en-US>

@@ -23,6 +23,7 @@ class DocumentCaptureViewModelTest {
     private lateinit var model: DocumentCaptureViewModel
     private val reader = mockk<AIService>(relaxed = true)
     private val store = mockk<DocumentCaptureStore>(relaxed = true)
+    private val images = mockk<InvoiceImageStorage>(relaxed = true)
     private val sheets = mockk<SheetsSyncManager>(relaxed = true)
     private val uri = mockk<Uri>(relaxed = true)
     private val draft = DocumentDraftEntity("uuid", "hash", "photo")
@@ -34,7 +35,7 @@ class DocumentCaptureViewModelTest {
         mockkStatic(Uri::class)
         every { Uri.parse(any()) } returns uri
         every { store.observe() } returns flowOf(emptyList())
-        model = DocumentCaptureViewModel(mockk<Context>(relaxed = true), reader, store, mockk(relaxed = true), sheets)
+        model = DocumentCaptureViewModel(mockk<Context>(relaxed = true), reader, store, images, sheets)
     }
     @After fun cleanup() { model.viewModelScope.cancel(); unmockkStatic(Uri::class); Dispatchers.resetMain() }
 
@@ -46,6 +47,14 @@ class DocumentCaptureViewModelTest {
         assertEquals(7L, model.state.value.duplicates.single().existing.localId)
         coVerify(exactly = 0) { reader.readDocument(any(), any()) }
         coVerify(exactly = 0) { sheets.syncExpense(any(), any()) }
+        verify(exactly = 1) { images.deleteTemporaryCameraCopy(uri) }
+    }
+
+    @Test fun `cancelled camera capture deletes its temporary file`() = runTest(dispatcher) {
+        model.discardTemporaryCapture(uri)
+        verify(exactly = 1) { images.deleteTemporaryCameraCopy(uri) }
+        model.discardTemporaryCapture(null)
+        verify(exactly = 1) { images.deleteTemporaryCameraCopy(null) }
     }
 
     @Test fun `existing draft resumes without another model request`() = runTest(dispatcher) {

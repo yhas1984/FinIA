@@ -34,8 +34,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.gastos.common.image.calculateImageSampleSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -55,13 +58,20 @@ class DocumentImageViewModel @Inject constructor(private val cache: DriveImageCa
             val source = preview ?: file
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(source.absolutePath, bounds)
-            var sample = 1
-            while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
-            BitmapFactory.decodeFile(source.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw ImageAccessException("INVALID_IMAGE")
+            val sample = calculateImageSampleSize(bounds.outWidth, bounds.outHeight, DOCUMENT_PREVIEW_MAX_DIMENSION)
+            val decoded = BitmapFactory.decodeFile(source.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: throw ImageAccessException("INVALID_IMAGE")
+            if (!currentCoroutineContext().isActive) {
+                if (!decoded.isRecycled) decoded.recycle()
+                throw CancellationException("Document preview load cancelled")
+            }
+            decoded
         } finally { preview?.delete() }
     }
 }
+
+internal const val DOCUMENT_PREVIEW_MAX_DIMENSION = 2048
 
 internal class DocumentZoomState(scale: Float = 1f, panX: Float = 0f, panY: Float = 0f) {
     var scale by mutableFloatStateOf(scale)
@@ -96,6 +106,12 @@ fun DocumentImageButton(localUri: String?, fileId: String?, accountId: String?, 
         var error by remember { mutableStateOf<String?>(null) }
         var failedPage by remember { mutableStateOf<Int?>(null) }
         var pageCount by remember(fileId, localUri) { mutableIntStateOf(0) }
+        // La vista previa puede ser una foto de cámara o un PNG de hasta 2048 px (≈16 MB).
+        // Se libera en cuanto se sustituye por otra página o se cierra el visor.
+        DisposableEffect(bitmap) {
+            val held = bitmap
+            onDispose { if (held != null && !held.isRecycled) held.recycle() }
+        }
         LaunchedEffect(fileId, localUri, accountId, contentHash, retry) {
             error = null
             failedPage = null
