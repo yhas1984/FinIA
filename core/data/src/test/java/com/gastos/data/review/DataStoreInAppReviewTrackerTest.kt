@@ -5,11 +5,14 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.gastos.domain.review.InAppReviewPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,20 +35,42 @@ class DataStoreInAppReviewTrackerTest {
         )
 
     @Test
-    fun `multiple entries on same day count once and 5th distinct day unlocks review`() = runTest {
+    fun `three entries on same day unlock review via saved entries count`() = runTest {
         val tracker = DataStoreInAppReviewTracker(store("same_day"), nowProvider = { baseNow })
 
-        repeat(6) { tracker.recordEntryCreated(epochDay = 20_000L) }
+        tracker.recordEntryCreated(epochDay = 20_000L)
+        tracker.recordEntryCreated(epochDay = 20_000L)
         assertFalse(tracker.isEligibleNow())
 
-        tracker.recordEntryCreated(20_001L)
-        tracker.recordEntryCreated(20_002L)
-        tracker.recordEntryCreated(20_003L)
-        assertFalse(tracker.isEligibleNow())
-
-        tracker.recordEntryCreated(20_004L)
+        tracker.recordEntryCreated(20_000L)
         assertTrue(tracker.isEligibleNow())
         assertTrue(tracker.isEligibleForReview.first())
+    }
+
+    @Test
+    fun `saved entries count is capped at three and distinct days still count once`() = runTest {
+        val dataStore = store("saved_cap")
+        val tracker = DataStoreInAppReviewTracker(dataStore, nowProvider = { baseNow })
+
+        repeat(6) { tracker.recordEntryCreated(epochDay = 20_000L) }
+        val prefs = dataStore.data.first()
+
+        assertEquals(3, prefs[intPreferencesKey("saved_entries_count")])
+        assertEquals(3, prefs[intPreferencesKey("cycle_saved_entries_count")])
+        assertEquals(setOf("20000"), prefs[stringSetPreferencesKey("distinct_entry_days")])
+    }
+
+    @Test
+    fun `legacy four persisted distinct days unlock on the fifth day with one new entry`() = runTest {
+        val dataStore = store("legacy_days")
+        dataStore.edit { prefs ->
+            prefs[stringSetPreferencesKey("distinct_entry_days")] =
+                setOf("20000", "20001", "20002", "20003")
+        }
+        val tracker = DataStoreInAppReviewTracker(dataStore, nowProvider = { baseNow })
+
+        tracker.recordEntryCreated(epochDay = 20_004L)
+        assertTrue(tracker.isEligibleNow())
     }
 
     @Test
@@ -224,6 +249,43 @@ class DataStoreInAppReviewTrackerTest {
         // Sin tocar DataStore: una nueva recolección usa el reloj actualizado.
         now = baseNow + 60 * day
         assertTrue(tracker.isEligibleForReview.first())
+    }
+
+    @Test
+    fun `marking asked resets cycle saved entries counter`() = runTest {
+        var now = baseNow
+        val tracker = DataStoreInAppReviewTracker(store("cycle_saved_reset"), nowProvider = { now })
+
+        tracker.recordExportCompleted()
+        tracker.markReviewAsked()
+
+        tracker.recordEntryCreated(epochDay = 33_000L)
+        tracker.recordEntryCreated(epochDay = 33_000L)
+        now = baseNow + 60 * day
+        assertFalse(tracker.isEligibleNow())
+
+        tracker.recordEntryCreated(epochDay = 33_000L)
+        assertTrue(tracker.isEligibleNow())
+    }
+
+    @Test
+    fun `legacy migration resets cycle saved entries without surprise eligibility`() = runTest {
+        var now = baseNow
+        val dataStore = store("legacy_cycle_saved")
+        dataStore.edit { prefs ->
+            prefs[booleanPreferencesKey("review_asked")] = true
+            prefs[intPreferencesKey("cycle_saved_entries_count")] = 3
+        }
+        val tracker = DataStoreInAppReviewTracker(dataStore, nowProvider = { now })
+
+        assertFalse(tracker.isEligibleNow())
+        now = baseNow + 60 * day
+        assertFalse(tracker.isEligibleNow())
+
+        tracker.recordEntryCreated(epochDay = 34_000L)
+        tracker.recordEntryCreated(epochDay = 34_001L)
+        tracker.recordEntryCreated(epochDay = 34_002L)
+        assertTrue(tracker.isEligibleNow())
     }
 
     @Test

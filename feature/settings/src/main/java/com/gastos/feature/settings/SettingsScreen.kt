@@ -158,6 +158,7 @@ fun SettingsScreen(
                         { onNavigateToSection(SettingsPage.ACCOUNT) }
                     )
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_help), stringResource(com.gastos.common.R.string.essential_help_hint), Icons.Outlined.HelpOutline, { onNavigateToSection(SettingsPage.HELP) })
+                    EssentialRow(stringResource(R.string.settings_rate_on_play), null, Icons.Outlined.StarBorder, { PlayStoreListing.open(context) })
                 } }
             }
             if (page == SettingsPage.GEMINI) {

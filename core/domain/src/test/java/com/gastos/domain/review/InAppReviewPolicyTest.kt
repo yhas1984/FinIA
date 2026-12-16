@@ -38,6 +38,68 @@ class InAppReviewPolicyTest {
     }
 
     @Test
+    fun `eligible after 3 saved entries even on same day without export`() {
+        assertFalse(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    savedEntriesCount = 2,
+                    distinctEntryDaysCount = 1,
+                    nowMs = askedAt
+                )
+            )
+        )
+        assertTrue(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    savedEntriesCount = 3,
+                    distinctEntryDaysCount = 1,
+                    nowMs = askedAt
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `never eligible before 60 days even with 3 new saved entries`() {
+        assertFalse(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 59 * day,
+                    cycleSavedEntriesCount = 3
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `eligible at 60 days with 3 new saved entries in the cycle`() {
+        assertTrue(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 60 * day,
+                    cycleSavedEntriesCount = 3
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `legacy saved entries counter cannot retrigger after a request`() {
+        assertFalse(
+            InAppReviewPolicy.isEligible(
+                ReviewEligibilityState(
+                    savedEntriesCount = 10,
+                    lastReviewAskedAtMs = askedAt,
+                    nowMs = askedAt + 60 * day,
+                    cycleSavedEntriesCount = 0
+                )
+            )
+        )
+    }
+
+    @Test
     fun `eligible on 5th entry across distinct days without export`() {
         assertTrue(
             InAppReviewPolicy.isEligible(
