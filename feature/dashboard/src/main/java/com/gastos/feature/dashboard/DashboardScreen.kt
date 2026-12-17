@@ -71,7 +71,11 @@ fun DashboardScreen(
     customizationOnly: Boolean = false,
     onNavigateBack: () -> Unit = {},
     isPro: Boolean = false,
-    onOpenPro: () -> Unit = {}
+    onOpenPro: () -> Unit = {},
+    widgetPromo: WidgetPromoUiState = WidgetPromoUiState.HIDDEN,
+    onWidgetPromoAdd: () -> Unit = {},
+    onWidgetPromoDismiss: () -> Unit = {},
+    onWidgetPinFallbackDismiss: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(customizationOnly) { if (customizationOnly) viewModel.setEditMode(true) }
@@ -182,6 +186,16 @@ fun DashboardScreen(
                 }
             }
 
+            if (!customizationOnly && widgetPromo != WidgetPromoUiState.HIDDEN) {
+                item(key = "widget_promo") {
+                    WidgetPromoCard(
+                        state = widgetPromo,
+                        onAddToHome = onWidgetPromoAdd,
+                        onDismissOffer = onWidgetPromoDismiss,
+                        onDismissFallback = onWidgetPinFallbackDismiss
+                    )
+                }
+            }
 
             val excluded = uiState.conversions.values.flatMap { it.excluded }.distinctBy { it.id }
             if (excluded.isNotEmpty()) {

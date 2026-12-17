@@ -15,7 +15,8 @@ fun isReviewOverlayVisible(
     pendingRestore: Boolean,
     showPostExportPaywall: Boolean,
     screenDialogOpen: Boolean,
-    widgetJitOpen: Boolean = false
+    widgetJitOpen: Boolean = false,
+    widgetPromoVisible: Boolean = false
 ): Boolean =
     showExportSheet ||
         showAddMovement ||
@@ -25,7 +26,8 @@ fun isReviewOverlayVisible(
         pendingRestore ||
         showPostExportPaywall ||
         screenDialogOpen ||
-        widgetJitOpen
+        widgetJitOpen ||
+        widgetPromoVisible
 
 /**
  * Último resultado de [ReviewShowGate.canShow] compartido entre la composición y

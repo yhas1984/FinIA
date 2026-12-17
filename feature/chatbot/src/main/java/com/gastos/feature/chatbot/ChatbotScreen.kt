@@ -70,7 +70,8 @@ fun ChatbotScreen(
     captureModel: DocumentCaptureViewModel = hiltViewModel(),
     viewModel: ChatbotViewModel = hiltViewModel(),
     widgetScanAction: QuickScanAction? = null,
-    onWidgetScanConsumed: (QuickScanAction) -> Unit = {}
+    onWidgetScanConsumed: (QuickScanAction) -> Unit = {},
+    onCaptureSaved: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val captureState by captureModel.state.collectAsStateWithLifecycle()
@@ -205,6 +206,12 @@ fun ChatbotScreen(
 
     // Petición puntual del widget: se consume sola antes de lanzar y se descarta si ya hay
     // trabajo en curso para no pisar borradores ni respuestas.
+    // Señal de valor: el escaneo o gasto con foto se guardó correctamente. El aviso del widget
+    // solo podrá ofrecerse después de esta señal y al volver a Inicio, nunca en arranque en frío.
+    LaunchedEffect(captureState.saved?.uuid) {
+        if (captureState.saved != null) onCaptureSaved()
+    }
+
     LaunchedEffect(widgetScanAction) {
         val action = widgetScanAction ?: return@LaunchedEffect
         onWidgetScanConsumed(action)

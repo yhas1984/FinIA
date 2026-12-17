@@ -36,6 +36,8 @@ import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.attribution.InstallAttributionStore
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.review.InAppReviewTracker
+import com.gastos.domain.widget.WidgetPromoState
+import com.gastos.domain.widget.WidgetPromoStore
 import com.gastos.extension.SafeLog
 import com.gastos.review.DialogVisibilityTracker
 import com.gastos.review.ReviewEligibilityGate
@@ -45,11 +47,18 @@ import com.gastos.review.ReviewMomentLauncher
 import com.gastos.review.ReviewShowGate
 import com.gastos.review.ReviewShowGateState
 import com.gastos.review.isReviewOverlayVisible
+import com.gastos.feature.dashboard.WidgetPromoUiState
+import com.gastos.widget.QuickScanWidgets
+import com.gastos.widget.WidgetPin
+import com.gastos.widget.WidgetPinOutcome
 import com.gastos.widget.WidgetScanContract
 import com.gastos.widget.WidgetScanDecision
 import com.gastos.widget.WidgetScanFlow
 import com.gastos.widget.WidgetScanFlowState
 import com.gastos.widget.WidgetScanPhase
+import com.gastos.widget.shouldShowWidgetPinFallback
+import com.gastos.widget.shouldShowWidgetPromo
+import com.gastos.widget.widgetPromoContextReady
 import com.google.android.play.core.review.ReviewManagerFactory
 import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -95,6 +104,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var installAttributionStore: InstallAttributionStore
     @Inject lateinit var installReferrerGateway: InstallReferrerGateway
     @Inject lateinit var inAppReviewTracker: InAppReviewTracker
+    @Inject lateinit var widgetPromoStore: WidgetPromoStore
     @Inject lateinit var aiSessionProvider: AiSessionProvider
     @Inject lateinit var accountCoordinator: com.gastos.feature.settings.AccountCoordinator
 
@@ -244,6 +254,8 @@ class MainActivity : ComponentActivity() {
             val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
             val isReviewEligible by inAppReviewTracker.isEligibleForReview
                 .collectAsStateWithLifecycle<Boolean?>(initialValue = null)
+            val widgetPromoState by widgetPromoStore.state
+                .collectAsStateWithLifecycle<WidgetPromoState?>(initialValue = null)
             val lifecycleOwner = LocalLifecycleOwner.current
             var reviewEligibleNow by remember { mutableStateOf(false) }
 
@@ -343,7 +355,18 @@ class MainActivity : ComponentActivity() {
                         onReviewMoment = { launchInAppReviewIfEligible() },
                         onReviewGateChanged = reviewShowGateState::update,
                         widgetScanState = widgetScanState,
-                        onWidgetScanStateChange = { widgetScanState = it }
+                        onWidgetScanStateChange = { widgetScanState = it },
+                        widgetPromoState = widgetPromoState,
+                        onCaptureSaved = {
+                            lifecycleScope.launch {
+                                runCatching { widgetPromoStore.recordCaptureSaved() }
+                            }
+                        },
+                        onWidgetPromoResolved = {
+                            lifecycleScope.launch {
+                                runCatching { widgetPromoStore.markResolved() }
+                            }
+                        }
                     )
                 }
             }
@@ -447,7 +470,10 @@ fun FinAIApp(
     onReviewMoment: () -> Unit = {},
     onReviewGateChanged: (Boolean) -> Unit = {},
     widgetScanState: WidgetScanFlowState = WidgetScanFlowState(),
-    onWidgetScanStateChange: (WidgetScanFlowState) -> Unit = {}
+    onWidgetScanStateChange: (WidgetScanFlowState) -> Unit = {},
+    widgetPromoState: WidgetPromoState? = null,
+    onCaptureSaved: () -> Unit = {},
+    onWidgetPromoResolved: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
@@ -467,6 +493,11 @@ fun FinAIApp(
     var showExportSheet by remember { mutableStateOf(false) }
     var showAddMovement by rememberSaveable { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
+    // Señal de contexto de esta sesión: solo se activa al guardar un escaneo/foto en el chat.
+    // rememberSaveable la conserva al rotar, pero un arranque en frío siempre parte de false.
+    var captureSavedInSession by rememberSaveable { mutableStateOf(false) }
+    var widgetPinFallback by rememberSaveable { mutableStateOf(false) }
+    var widgetAlreadyPinned by remember { mutableStateOf<Boolean?>(null) }
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
     var pendingProfileMode by rememberSaveable { mutableStateOf<UserProfileMode?>(null) }
     var pendingPostOnboardingRoute by rememberSaveable { mutableStateOf<String?>(null) }
@@ -543,6 +574,48 @@ fun FinAIApp(
     }
     val reviewLifecycleOwner = LocalLifecycleOwner.current
     val reviewLifecycleState by reviewLifecycleOwner.lifecycle.currentStateAsState()
+    val onDashboard = currentDestination?.route == Screen.Dashboard.route
+    val reviewResumed = reviewLifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val widgetFlowActive = widgetScanState.isActive || showWidgetJit
+    val promoContextReady = widgetPromoContextReady(
+        onboardingSeen = settingsState.settings.onboardingSeen,
+        profileSelected = selectedProfileMode != null,
+        isLoading = settingsState.isLoading,
+        onDashboard = onDashboard,
+        isResumed = reviewResumed,
+        captureSavedInSession = captureSavedInSession,
+        promoState = widgetPromoState,
+        widgetFlowActive = widgetFlowActive
+    )
+    LaunchedEffect(promoContextReady) {
+        if (promoContextReady) {
+            // Si el widget ya está colocado (2×1 o 4×1) no se ofrece: se resuelve para no repetir.
+            val pinned = QuickScanWidgets.isAnyPlaced(context)
+            widgetAlreadyPinned = pinned
+            if (pinned) {
+                widgetPinFallback = false
+                onWidgetPromoResolved()
+            }
+        } else {
+            widgetAlreadyPinned = null
+        }
+    }
+    val showWidgetPinFallback = shouldShowWidgetPinFallback(
+        onboardingSeen = settingsState.settings.onboardingSeen,
+        profileSelected = selectedProfileMode != null,
+        isLoading = settingsState.isLoading,
+        onDashboard = onDashboard,
+        isResumed = reviewResumed,
+        fallbackRequested = widgetPinFallback,
+        widgetFlowActive = widgetFlowActive
+    )
+    val showWidgetPromoCard = !showWidgetPinFallback &&
+        shouldShowWidgetPromo(contextReady = promoContextReady, widgetAlreadyPinned = widgetAlreadyPinned)
+    val widgetPromoUiState = when {
+        showWidgetPinFallback -> WidgetPromoUiState.PIN_FALLBACK
+        showWidgetPromoCard -> WidgetPromoUiState.OFFER
+        else -> WidgetPromoUiState.HIDDEN
+    }
     val reviewOverlayVisible = isReviewOverlayVisible(
         showExportSheet = showExportSheet,
         showAddMovement = showAddMovement,
@@ -552,7 +625,8 @@ fun FinAIApp(
         pendingRestore = backupState.pendingRestore != null,
         showPostExportPaywall = settingsState.isDebug && settingsState.showPostExportPaywall,
         screenDialogOpen = screenHasOpenDialog,
-        widgetJitOpen = showWidgetJit
+        widgetJitOpen = showWidgetJit,
+        widgetPromoVisible = widgetPromoUiState != WidgetPromoUiState.HIDDEN
     )
     val reviewCanShow = ReviewShowGate.canShow(
         route = currentDestination?.route,
@@ -984,7 +1058,23 @@ fun FinAIApp(
                     },
                     onOpenReference = ::openMovement,
                     isPro = settingsState.isPremium,
-                    onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } }
+                    onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } },
+                    widgetPromo = widgetPromoUiState,
+                    onWidgetPromoAdd = {
+                        captureSavedInSession = false
+                        onWidgetPromoResolved()
+                        when (WidgetPin.request2x1(context)) {
+                            WidgetPinOutcome.REQUESTED -> widgetPinFallback = false
+                            WidgetPinOutcome.UNSUPPORTED,
+                            WidgetPinOutcome.FAILED -> widgetPinFallback = true
+                        }
+                    },
+                    onWidgetPromoDismiss = {
+                        captureSavedInSession = false
+                        widgetPinFallback = false
+                        onWidgetPromoResolved()
+                    },
+                    onWidgetPinFallbackDismiss = { widgetPinFallback = false }
                 )
             }
             composable(Screen.Movements.route) {
@@ -1086,6 +1176,10 @@ fun FinAIApp(
                     },
                     onWidgetScanConsumed = { consumed ->
                         onWidgetScanStateChange(WidgetScanFlow.consume(widgetScanState, consumed))
+                    },
+                    onCaptureSaved = {
+                        captureSavedInSession = true
+                        onCaptureSaved()
                     }
                 )
             }
