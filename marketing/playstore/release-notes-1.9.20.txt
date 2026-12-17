@@ -1,0 +1,15 @@
+<es-ES>
+• Ahora, al guardar un escaneo o un gasto con foto, Inicio te ofrece una vez añadir el widget «Escanear documento» a tu pantalla de inicio.
+• Con «Añadir a inicio» lo colocas directamente; si tu lanzador no lo permite, verás los pasos manuales.
+• Tus datos, importes y facturas no cambian.
+</es-ES>
+<es-419>
+• Ahora, al guardar un escaneo o un gasto con foto, Inicio te ofrece una vez añadir el widget «Escanear documento» a tu pantalla de inicio.
+• Con «Añadir a inicio» lo colocas directamente; si tu lanzador no lo permite, verás los pasos manuales.
+• Tus datos, importes y facturas no cambian.
+</es-419>
+<en-US>
+• Now, after saving a scan or an expense with a photo, Home offers once to add the “Scan document” widget to your home screen.
+• Tap “Add to home screen” to place it directly; if your launcher doesn’t support it, you’ll see manual steps.
+• Your data, amounts and invoices stay unchanged.
+</en-US>
