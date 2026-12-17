@@ -45,11 +45,11 @@ class DataStoreWidgetPromoStoreTest {
     }
 
     @Test
-    fun `initial state has no context signal and no resolved flag`() = runTest {
+    fun `initial state has no context signal and is not shown`() = runTest {
         val store = DataStoreWidgetPromoStore(store("initial"))
         val state = store.state.first()
 
-        assertEquals(WidgetPromoState(scanCompleted = false, resolved = false), state)
+        assertEquals(WidgetPromoState(scanCompleted = false, shown = false), state)
         assertFalse(state.canOffer)
     }
 
@@ -68,32 +68,32 @@ class DataStoreWidgetPromoStoreTest {
         val reopened = DataStoreWidgetPromoStore(reopenedDataStore)
         val state = reopened.state.first()
         assertTrue(state.scanCompleted)
-        assertFalse(state.resolved)
+        assertFalse(state.shown)
         assertTrue(state.canOffer)
         reopenedJob.cancelAndJoin()
     }
 
     @Test
-    fun `resolved promo never unlocks again even after more captures`() = runTest {
-        val store = DataStoreWidgetPromoStore(store("resolved"))
+    fun `shown promo never unlocks again even after more captures`() = runTest {
+        val store = DataStoreWidgetPromoStore(store("shown"))
 
         store.recordCaptureSaved()
-        store.markResolved()
-        val afterResolve = store.state.first()
-        assertTrue(afterResolve.scanCompleted)
-        assertTrue(afterResolve.resolved)
-        assertFalse(afterResolve.canOffer)
+        store.markShown()
+        val afterShown = store.state.first()
+        assertTrue(afterShown.scanCompleted)
+        assertTrue(afterShown.shown)
+        assertFalse(afterShown.canOffer)
 
         store.recordCaptureSaved()
         assertFalse(store.state.first().canOffer)
     }
 
     @Test
-    fun `resolved state persists across reopen and ignores later captures`() = runTest {
-        val file = newFile("resolved_persisted")
+    fun `shown state persists across reopen and ignores later captures`() = runTest {
+        val file = newFile("shown_persisted")
         val (firstDataStore, firstJob) = openFile(file)
         val first = DataStoreWidgetPromoStore(firstDataStore)
-        first.markResolved()
+        first.markShown()
         firstJob.cancelAndJoin()
 
         val (reopenedDataStore, reopenedJob) = openFile(file)
@@ -102,7 +102,7 @@ class DataStoreWidgetPromoStoreTest {
         reopened.recordCaptureSaved()
         val state = reopened.state.first()
         assertFalse(state.scanCompleted)
-        assertTrue(state.resolved)
+        assertTrue(state.shown)
         assertFalse(state.canOffer)
         reopenedJob.cancelAndJoin()
     }
@@ -115,20 +115,23 @@ class DataStoreWidgetPromoStoreTest {
         store.recordCaptureSaved()
         assertTrue(store.state.first().canOffer)
 
-        store.markResolved()
-        store.markResolved()
+        store.markShown()
+        store.markShown()
         val state = store.state.first()
-        assertTrue(state.resolved)
+        assertTrue(state.shown)
         assertFalse(state.canOffer)
     }
 
     @Test
-    fun `legacy unresolved capture persisted without resolved keeps offering once`() = runTest {
+    fun `persisted capture signal without shown keeps offering once`() = runTest {
         val dataStore = store("legacy")
         dataStore.edit { prefs ->
             prefs[booleanPreferencesKey("scan_completed")] = true
         }
         val store = DataStoreWidgetPromoStore(dataStore)
-        assertTrue(store.state.first().canOffer)
+        val state = store.state.first()
+        assertTrue(state.scanCompleted)
+        assertFalse(state.shown)
+        assertTrue(state.canOffer)
     }
 }

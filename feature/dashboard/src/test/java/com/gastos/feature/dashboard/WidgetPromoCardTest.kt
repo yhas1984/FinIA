@@ -16,7 +16,7 @@ class WidgetPromoCardTest {
     }
 
     @Test
-    fun `promo copy exists in Spanish and English resources`() {
+    fun `promo copy matches final Spanish and English wording`() {
         val keys = listOf(
             "widget_promo_title",
             "widget_promo_body",
@@ -33,13 +33,32 @@ class WidgetPromoCardTest {
             assertTrue("falta $key en values-en", en.contains("name=\"$key\""))
         }
         assertTrue(es.contains("¿Escaneas facturas a menudo?"))
-        assertTrue(es.contains("Añade Escanear documento a tu pantalla de inicio"))
+        assertTrue(es.contains("Añade Escanear documento a tu pantalla de inicio y escanea con la cámara o adjunta una imagen o PDF sin buscar la app."))
         assertTrue(es.contains("Añadir a inicio"))
         assertTrue(es.contains("Ahora no"))
+        assertTrue(es.contains("Añade Escanear documento a tu inicio"))
+        assertTrue(es.contains("Mantén pulsado un espacio libre en tu pantalla de inicio, entra en Widgets, busca FinAI y elige Escanear documento."))
+        assertTrue(es.contains("Entendido"))
+
         assertTrue(en.contains("Do you scan invoices often?"))
-        assertTrue(en.contains("Add Scan document to your home screen"))
+        assertTrue(en.contains("Add Scan document to your home screen and scan with the camera or attach an image or PDF without searching for the app."))
         assertTrue(en.contains("Add to home screen"))
         assertTrue(en.contains("Not now"))
+        assertTrue(en.contains("Add Scan document to your home screen"))
+        assertTrue(en.contains("Touch and hold an empty space on your home screen, open Widgets, find FinAI, then choose Scan document."))
+        assertTrue(en.contains("Got it"))
+    }
+
+    @Test
+    fun `card has no extra close affordance and uses A Tinta tonal surface`() {
+        val source = File("src/main/java/com/gastos/feature/dashboard/WidgetPromoCard.kt").readText()
+        assertFalse(source.contains("Icons.Default.Close"))
+        assertFalse(source.contains("IconButton("))
+        assertTrue(source.contains("RoundedCornerShape(24.dp)"))
+        assertTrue(source.contains("MaterialTheme.colorScheme.surfaceVariant"))
+        assertTrue(source.contains("heightIn(min = 48.dp)"))
+        assertTrue(source.contains("Icons.Default.PhotoCamera"))
+        assertTrue(source.contains("widget_promo_fallback_dismiss"))
     }
 
     @Test

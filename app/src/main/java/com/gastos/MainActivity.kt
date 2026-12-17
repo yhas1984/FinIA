@@ -55,10 +55,15 @@ import com.gastos.widget.WidgetScanContract
 import com.gastos.widget.WidgetScanDecision
 import com.gastos.widget.WidgetScanFlow
 import com.gastos.widget.WidgetScanFlowState
+import com.gastos.widget.WidgetPromoCardKind
+import com.gastos.widget.WidgetPromoDecision
+import com.gastos.widget.WidgetPromoSessionViewModel
+import com.gastos.widget.WidgetPromoWriter
 import com.gastos.widget.WidgetScanPhase
-import com.gastos.widget.shouldShowWidgetPinFallback
-import com.gastos.widget.shouldShowWidgetPromo
-import com.gastos.widget.widgetPromoContextReady
+import com.gastos.widget.decideWidgetPromoOnHome
+import com.gastos.widget.widgetPromoBaseReady
+import com.gastos.widget.widgetPromoCardKind
+import com.gastos.widget.widgetPromoOfferEligible
 import com.google.android.play.core.review.ReviewManagerFactory
 import javax.inject.Inject
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -105,6 +110,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var installReferrerGateway: InstallReferrerGateway
     @Inject lateinit var inAppReviewTracker: InAppReviewTracker
     @Inject lateinit var widgetPromoStore: WidgetPromoStore
+    @Inject lateinit var widgetPromoWriter: WidgetPromoWriter
     @Inject lateinit var aiSessionProvider: AiSessionProvider
     @Inject lateinit var accountCoordinator: com.gastos.feature.settings.AccountCoordinator
 
@@ -357,16 +363,8 @@ class MainActivity : ComponentActivity() {
                         widgetScanState = widgetScanState,
                         onWidgetScanStateChange = { widgetScanState = it },
                         widgetPromoState = widgetPromoState,
-                        onCaptureSaved = {
-                            lifecycleScope.launch {
-                                runCatching { widgetPromoStore.recordCaptureSaved() }
-                            }
-                        },
-                        onWidgetPromoResolved = {
-                            lifecycleScope.launch {
-                                runCatching { widgetPromoStore.markResolved() }
-                            }
-                        }
+                        onCaptureSaved = widgetPromoWriter::recordCaptureSaved,
+                        onWidgetPromoShown = widgetPromoWriter::markShown
                     )
                 }
             }
@@ -473,12 +471,15 @@ fun FinAIApp(
     onWidgetScanStateChange: (WidgetScanFlowState) -> Unit = {},
     widgetPromoState: WidgetPromoState? = null,
     onCaptureSaved: () -> Unit = {},
-    onWidgetPromoResolved: () -> Unit = {}
+    onWidgetPromoShown: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val navigationModel: MovementNavigationViewModel = hiltViewModel()
     val backupModel: com.gastos.feature.backup.BackupViewModel = hiltViewModel()
     val dashboardModel: com.gastos.feature.dashboard.DashboardViewModel = hiltViewModel()
+    // Estado de sesión del aviso del widget: el ViewModel de la Activity sobrevive a rotación y
+    // cambios de configuración, pero no a la muerte del proceso (un arranque en frío parte limpio).
+    val widgetPromoSession: WidgetPromoSessionViewModel = hiltViewModel()
     val settingsState by settingsModel.uiState.collectAsStateWithLifecycle()
     val backupState by backupModel.uiState.collectAsStateWithLifecycle()
     val dashboardState by dashboardModel.uiState.collectAsStateWithLifecycle()
@@ -493,11 +494,8 @@ fun FinAIApp(
     var showExportSheet by remember { mutableStateOf(false) }
     var showAddMovement by rememberSaveable { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
-    // Señal de contexto de esta sesión: solo se activa al guardar un escaneo/foto en el chat.
-    // rememberSaveable la conserva al rotar, pero un arranque en frío siempre parte de false.
-    var captureSavedInSession by rememberSaveable { mutableStateOf(false) }
-    var widgetPinFallback by rememberSaveable { mutableStateOf(false) }
-    var widgetAlreadyPinned by remember { mutableStateOf<Boolean?>(null) }
+    // La tarjeta queda fija durante la visita a Inicio con estado local del ViewModel; al salir de
+    // Inicio la impresión ya está consumida y no reaparece aunque se vuelva en la misma sesión.
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
     var pendingProfileMode by rememberSaveable { mutableStateOf<UserProfileMode?>(null) }
     var pendingPostOnboardingRoute by rememberSaveable { mutableStateOf<String?>(null) }
@@ -574,47 +572,67 @@ fun FinAIApp(
     }
     val reviewLifecycleOwner = LocalLifecycleOwner.current
     val reviewLifecycleState by reviewLifecycleOwner.lifecycle.currentStateAsState()
-    val onDashboard = currentDestination?.route == Screen.Dashboard.route
+    val currentRoute = currentDestination?.route
+    val onDashboard = currentRoute == Screen.Dashboard.route
     val reviewResumed = reviewLifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val widgetFlowActive = widgetScanState.isActive || showWidgetJit
-    val promoContextReady = widgetPromoContextReady(
+    val promoBaseReady = widgetPromoBaseReady(
         onboardingSeen = settingsState.settings.onboardingSeen,
         profileSelected = selectedProfileMode != null,
         isLoading = settingsState.isLoading,
         onDashboard = onDashboard,
         isResumed = reviewResumed,
-        captureSavedInSession = captureSavedInSession,
-        promoState = widgetPromoState,
         widgetFlowActive = widgetFlowActive
     )
-    LaunchedEffect(promoContextReady) {
-        if (promoContextReady) {
-            // Si el widget ya está colocado (2×1 o 4×1) no se ofrece: se resuelve para no repetir.
-            val pinned = QuickScanWidgets.isAnyPlaced(context)
-            widgetAlreadyPinned = pinned
-            if (pinned) {
-                widgetPinFallback = false
-                onWidgetPromoResolved()
-            }
-        } else {
-            widgetAlreadyPinned = null
+    val promoOfferEligible = widgetPromoOfferEligible(
+        baseReady = promoBaseReady,
+        captureSavedInSession = widgetPromoSession.captureSavedInSession,
+        promoState = widgetPromoState
+    )
+    // Decisión única al llegar a Inicio tras el escaneo: si ya hay widget 2×1 o 4×1 no se muestra
+    // ni se gasta la impresión; si el lanzador no admite anclaje se muestran las instrucciones
+    // directamente (sin CTA que fallaría). La impresión se persiste como mostrada cuando la tarjeta
+    // entra realmente en composición en Inicio reanudado (onWidgetPromoDisplayed), no al escanear.
+    LaunchedEffect(promoOfferEligible) {
+        val decision = decideWidgetPromoOnHome(
+            eligible = promoOfferEligible,
+            alreadyVisibleInVisit = widgetPromoSession.visibleInVisit,
+            widgetAlreadyPinned = QuickScanWidgets.isAnyPlaced(context),
+            pinSupported = WidgetPin.isSupported(context)
+        )
+        when (decision) {
+            WidgetPromoDecision.SHOW_OFFER -> widgetPromoSession.showOffer()
+            WidgetPromoDecision.SHOW_FALLBACK -> widgetPromoSession.showFallback()
+            WidgetPromoDecision.SKIP_PINNED,
+            WidgetPromoDecision.NONE -> Unit
         }
     }
-    val showWidgetPinFallback = shouldShowWidgetPinFallback(
-        onboardingSeen = settingsState.settings.onboardingSeen,
-        profileSelected = selectedProfileMode != null,
-        isLoading = settingsState.isLoading,
-        onDashboard = onDashboard,
-        isResumed = reviewResumed,
-        fallbackRequested = widgetPinFallback,
-        widgetFlowActive = widgetFlowActive
-    )
-    val showWidgetPromoCard = !showWidgetPinFallback &&
-        shouldShowWidgetPromo(contextReady = promoContextReady, widgetAlreadyPinned = widgetAlreadyPinned)
-    val widgetPromoUiState = when {
-        showWidgetPinFallback -> WidgetPromoUiState.PIN_FALLBACK
-        showWidgetPromoCard -> WidgetPromoUiState.OFFER
-        else -> WidgetPromoUiState.HIDDEN
+    // Salir de Inicio consume la visita: si se ignoró o se canceló el diálogo, no reaparece.
+    // No se limpia con ruta null (primer frame tras recrear la Activity por tema/rotación/fuente).
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != null && currentRoute != Screen.Dashboard.route) {
+            widgetPromoSession.clearVisit()
+        }
+    }
+    // Al volver del diálogo del lanzador, si el widget quedó anclado se oculta al instante; si se
+    // canceló, la tarjeta sigue disponible durante esta visita.
+    LaunchedEffect(onDashboard, reviewResumed, widgetPromoSession.visibleInVisit) {
+        if (onDashboard && reviewResumed && widgetPromoSession.visibleInVisit &&
+            QuickScanWidgets.isAnyPlaced(context)
+        ) {
+            widgetPromoSession.clearVisit()
+        }
+    }
+    val widgetPromoUiState = when (
+        widgetPromoCardKind(
+            baseReady = promoBaseReady,
+            visibleInVisit = widgetPromoSession.visibleInVisit,
+            fallbackInVisit = widgetPromoSession.fallbackInVisit
+        )
+    ) {
+        WidgetPromoCardKind.HIDDEN -> WidgetPromoUiState.HIDDEN
+        WidgetPromoCardKind.OFFER -> WidgetPromoUiState.OFFER
+        WidgetPromoCardKind.PIN_FALLBACK -> WidgetPromoUiState.PIN_FALLBACK
     }
     val reviewOverlayVisible = isReviewOverlayVisible(
         showExportSheet = showExportSheet,
@@ -1060,21 +1078,18 @@ fun FinAIApp(
                     isPro = settingsState.isPremium,
                     onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } },
                     widgetPromo = widgetPromoUiState,
+                    onWidgetPromoDisplayed = onWidgetPromoShown,
                     onWidgetPromoAdd = {
-                        captureSavedInSession = false
-                        onWidgetPromoResolved()
+                        // La tarjeta espera detrás del diálogo del lanzador: si se cancela, sigue
+                        // disponible en esta visita; si se ancla, la comprobación al reanudar la oculta.
                         when (WidgetPin.request2x1(context)) {
-                            WidgetPinOutcome.REQUESTED -> widgetPinFallback = false
+                            WidgetPinOutcome.REQUESTED -> Unit
                             WidgetPinOutcome.UNSUPPORTED,
-                            WidgetPinOutcome.FAILED -> widgetPinFallback = true
+                            WidgetPinOutcome.FAILED -> widgetPromoSession.switchToFallback()
                         }
                     },
-                    onWidgetPromoDismiss = {
-                        captureSavedInSession = false
-                        widgetPinFallback = false
-                        onWidgetPromoResolved()
-                    },
-                    onWidgetPinFallbackDismiss = { widgetPinFallback = false }
+                    onWidgetPromoDismiss = { widgetPromoSession.clearVisit() },
+                    onWidgetPinFallbackDismiss = { widgetPromoSession.clearVisit() }
                 )
             }
             composable(Screen.Movements.route) {
@@ -1178,7 +1193,7 @@ fun FinAIApp(
                         onWidgetScanStateChange(WidgetScanFlow.consume(widgetScanState, consumed))
                     },
                     onCaptureSaved = {
-                        captureSavedInSession = true
+                        widgetPromoSession.onCaptureSaved()
                         onCaptureSaved()
                     }
                 )

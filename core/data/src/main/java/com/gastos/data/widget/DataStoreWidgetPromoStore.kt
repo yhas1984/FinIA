@@ -18,8 +18,8 @@ private val Context.widgetPromoDataStore: DataStore<Preferences> by preferencesD
 
 /**
  * Persistencia del aviso del widget en su propio DataStore. Al vivir en el almacenamiento de la
- * app, sobrevive a rotaciones, muerte de proceso y actualizaciones: una vez gestionado no se
- * vuelve a ofrecer.
+ * app, sobrevive a rotaciones, muerte de proceso y actualizaciones: una vez mostrado no se vuelve
+ * a ofrecer.
  */
 @Singleton
 class DataStoreWidgetPromoStore internal constructor(
@@ -31,26 +31,26 @@ class DataStoreWidgetPromoStore internal constructor(
 
     private object Keys {
         val SCAN_COMPLETED = booleanPreferencesKey("scan_completed")
-        val RESOLVED = booleanPreferencesKey("promo_resolved")
+        val SHOWN = booleanPreferencesKey("promo_shown")
     }
 
     override val state: Flow<WidgetPromoState> = dataStore.data.map { prefs ->
         WidgetPromoState(
             scanCompleted = prefs[Keys.SCAN_COMPLETED] ?: false,
-            resolved = prefs[Keys.RESOLVED] ?: false
+            shown = prefs[Keys.SHOWN] ?: false
         )
     }
 
     override suspend fun recordCaptureSaved() {
         dataStore.edit { prefs ->
-            if (prefs[Keys.RESOLVED] == true) return@edit
+            if (prefs[Keys.SHOWN] == true) return@edit
             prefs[Keys.SCAN_COMPLETED] = true
         }
     }
 
-    override suspend fun markResolved() {
+    override suspend fun markShown() {
         dataStore.edit { prefs ->
-            prefs[Keys.RESOLVED] = true
+            prefs[Keys.SHOWN] = true
         }
     }
 }

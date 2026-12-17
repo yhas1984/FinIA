@@ -102,10 +102,10 @@
     <string name="rate_missing_short">N/A</string>
 
     <string name="widget_promo_title">Do you scan invoices often?</string>
-    <string name="widget_promo_body">Add Scan document to your home screen</string>
+    <string name="widget_promo_body">Add Scan document to your home screen and scan with the camera or attach an image or PDF without searching for the app.</string>
     <string name="widget_promo_add">Add to home screen</string>
     <string name="widget_promo_dismiss">Not now</string>
-    <string name="widget_promo_fallback_title">Add it by hand on your home screen</string>
-    <string name="widget_promo_fallback_body">Touch and hold an empty spot, choose Widgets, look for FinAI and tap Scan document (2×1).</string>
+    <string name="widget_promo_fallback_title">Add Scan document to your home screen</string>
+    <string name="widget_promo_fallback_body">Touch and hold an empty space on your home screen, open Widgets, find FinAI, then choose Scan document.</string>
     <string name="widget_promo_fallback_dismiss">Got it</string>
 </resources>

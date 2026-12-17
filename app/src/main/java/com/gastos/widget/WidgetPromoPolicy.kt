@@ -3,47 +3,65 @@ package com.gastos.widget
 import com.gastos.domain.widget.WidgetPromoState
 
 /**
- * Lógica pura de visibilidad del aviso del widget en Inicio. Separada de Compose y Android para
- * cubrir con tests los casos de arranque en frío, onboarding, widget ya colocado, flujo del widget
- * activo y aviso ya resuelto.
+ * Lógica pura de visibilidad y decisión del aviso del widget en Inicio. Separada de Compose y
+ * Android para cubrir con tests arranque en frío, onboarding, widget ya colocado, flujo del widget
+ * activo, lanzador sin anclaje y aviso ya mostrado.
  */
-internal fun widgetPromoContextReady(
+internal fun widgetPromoBaseReady(
     onboardingSeen: Boolean,
     profileSelected: Boolean,
     isLoading: Boolean,
     onDashboard: Boolean,
     isResumed: Boolean,
+    widgetFlowActive: Boolean
+): Boolean =
+    onboardingSeen &&
+        profileSelected &&
+        !isLoading &&
+        onDashboard &&
+        isResumed &&
+        !widgetFlowActive
+
+internal fun widgetPromoOfferEligible(
+    baseReady: Boolean,
     captureSavedInSession: Boolean,
-    promoState: WidgetPromoState?,
-    widgetFlowActive: Boolean
-): Boolean =
-    onboardingSeen &&
-        profileSelected &&
-        !isLoading &&
-        onDashboard &&
-        isResumed &&
-        captureSavedInSession &&
-        promoState?.canOffer == true &&
-        !widgetFlowActive
+    promoState: WidgetPromoState?
+): Boolean = baseReady && captureSavedInSession && promoState?.canOffer == true
 
-internal fun shouldShowWidgetPromo(
-    contextReady: Boolean,
-    widgetAlreadyPinned: Boolean?
-): Boolean = contextReady && widgetAlreadyPinned == false
+/** Decisión única al llegar a Inicio tras la señal de contexto. */
+internal enum class WidgetPromoDecision {
+    NONE,
+    /** El widget ya está colocado: no se muestra ni se gasta la impresión. */
+    SKIP_PINNED,
+    SHOW_OFFER,
+    /** El lanzador no admite anclaje directo: se muestran las instrucciones sin CTA que fallaría. */
+    SHOW_FALLBACK
+}
 
-internal fun shouldShowWidgetPinFallback(
-    onboardingSeen: Boolean,
-    profileSelected: Boolean,
-    isLoading: Boolean,
-    onDashboard: Boolean,
-    isResumed: Boolean,
-    fallbackRequested: Boolean,
-    widgetFlowActive: Boolean
-): Boolean =
-    onboardingSeen &&
-        profileSelected &&
-        !isLoading &&
-        onDashboard &&
-        isResumed &&
-        fallbackRequested &&
-        !widgetFlowActive
+internal fun decideWidgetPromoOnHome(
+    eligible: Boolean,
+    alreadyVisibleInVisit: Boolean,
+    widgetAlreadyPinned: Boolean,
+    pinSupported: Boolean
+): WidgetPromoDecision = when {
+    !eligible || alreadyVisibleInVisit -> WidgetPromoDecision.NONE
+    widgetAlreadyPinned -> WidgetPromoDecision.SKIP_PINNED
+    pinSupported -> WidgetPromoDecision.SHOW_OFFER
+    else -> WidgetPromoDecision.SHOW_FALLBACK
+}
+
+internal enum class WidgetPromoCardKind {
+    HIDDEN,
+    OFFER,
+    PIN_FALLBACK
+}
+
+internal fun widgetPromoCardKind(
+    baseReady: Boolean,
+    visibleInVisit: Boolean,
+    fallbackInVisit: Boolean
+): WidgetPromoCardKind = when {
+    !baseReady || !visibleInVisit -> WidgetPromoCardKind.HIDDEN
+    fallbackInVisit -> WidgetPromoCardKind.PIN_FALLBACK
+    else -> WidgetPromoCardKind.OFFER
+}

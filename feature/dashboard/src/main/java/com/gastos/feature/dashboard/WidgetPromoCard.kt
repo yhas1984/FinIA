@@ -2,16 +2,17 @@ package com.gastos.feature.dashboard
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -35,7 +37,7 @@ enum class WidgetPromoUiState {
     HIDDEN,
     /** Tarjeta para añadir «Escanear documento» a la pantalla de inicio. */
     OFFER,
-    /** Instrucciones manuales si el lanzador no admite el anclaje directo. */
+    /** Instrucciones manuales cuando el lanzador no admite el anclaje directo. */
     PIN_FALLBACK
 }
 
@@ -44,8 +46,9 @@ internal fun widgetPromoActionsStacked(fontScale: Float): Boolean = fontScale > 
 
 /**
  * Tarjeta discreta en Inicio, en el mismo lenguaje A·Tinta del widget: superficie tonal, radio
- * 24 dp, sin borde ni sombra, icono de 20 dp en color primario y acciones con objetivo táctil de
- * al menos 48 dp. Se muestra una sola vez y no es modal ni atrapa el foco.
+ * 24 dp, sin borde ni sombra, icono de cámara de 24 dp en color primario, título 16/24 SemiBold,
+ * cuerpo 14/20 y acciones con objetivo táctil de al menos 48 dp. Sin adornos de promoción ni
+ * botón X: «Ahora no» es el único descarte. No es modal ni atrapa el foco.
  */
 @Composable
 internal fun WidgetPromoCard(
@@ -53,12 +56,16 @@ internal fun WidgetPromoCard(
     onAddToHome: () -> Unit,
     onDismissOffer: () -> Unit,
     onDismissFallback: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDisplayed: () -> Unit = {}
 ) {
     if (state == WidgetPromoUiState.HIDDEN) return
+    // La impresión única se consume cuando la tarjeta entra de verdad en composición en Inicio
+    // reanudado (el ítem solo existe en la lista en ese caso), nunca al guardar el escaneo.
+    LaunchedEffect(state) { onDisplayed() }
     val stacked = widgetPromoActionsStacked(LocalDensity.current.fontScale)
     // En horizontal la tarjeta queda a la altura del FAB del asistente: se reserva su carril
-    // para que no tape «Añadir a inicio» en pantallas bajas.
+    // para que no tape las acciones en pantallas bajas.
     val compactHeight = LocalConfiguration.current.screenHeightDp < 480
     Surface(
         modifier = modifier
@@ -73,76 +80,53 @@ internal fun WidgetPromoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(16.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PhotoCamera,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = stringResource(
+                        if (state == WidgetPromoUiState.OFFER) R.string.widget_promo_title
+                        else R.string.widget_promo_fallback_title
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(
+                    if (state == WidgetPromoUiState.OFFER) R.string.widget_promo_body
+                    else R.string.widget_promo_fallback_body
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(12.dp))
             if (state == WidgetPromoUiState.OFFER) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Widgets,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(20.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.widget_promo_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = stringResource(R.string.widget_promo_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
                 PromoActions(
                     stacked = stacked,
                     onAddToHome = onAddToHome,
                     onDismissOffer = onDismissOffer
                 )
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Widgets,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(20.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.widget_promo_fallback_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = stringResource(R.string.widget_promo_fallback_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
                 TextButton(
                     onClick = onDismissFallback,
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     modifier = Modifier
-                        .align(if (stacked) Alignment.Start else Alignment.End)
+                        .then(if (stacked) Modifier.fillMaxWidth() else Modifier)
                         .heightIn(min = 48.dp)
                 ) {
                     Text(stringResource(R.string.widget_promo_fallback_dismiss))
@@ -165,6 +149,8 @@ private fun PromoActions(
         ) {
             Button(
                 onClick = onAddToHome,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -173,6 +159,8 @@ private fun PromoActions(
             }
             TextButton(
                 onClick = onDismissOffer,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -184,20 +172,23 @@ private fun PromoActions(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton(
-                onClick = onDismissOffer,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text(stringResource(R.string.widget_promo_dismiss))
-            }
-            Spacer(modifier = Modifier.width(4.dp))
             Button(
                 onClick = onAddToHome,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text(stringResource(R.string.widget_promo_add))
+            }
+            TextButton(
+                onClick = onDismissOffer,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(stringResource(R.string.widget_promo_dismiss))
             }
         }
     }

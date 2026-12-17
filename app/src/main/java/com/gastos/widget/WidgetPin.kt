@@ -21,17 +21,25 @@ internal fun widgetPinOutcome(supported: Boolean, requested: Boolean): WidgetPin
 }
 
 internal object WidgetPin {
+    private fun manager(context: Context): AppWidgetManager? =
+        runCatching { AppWidgetManager.getInstance(context) }.getOrNull()
+
+    /** true solo si el lanzador admite anclar widgets con requestPinAppWidget. */
+    fun isSupported(context: Context): Boolean {
+        val manager = manager(context) ?: return false
+        return runCatching { manager.isRequestPinAppWidgetSupported() }.getOrDefault(false)
+    }
+
     /**
      * Pide anclar el widget 2×1. Debe llamarse con la app en primer plano (minSdk 26 cumple el
      * requisito de API de requestPinAppWidget). Nunca lanza: los fallos se traducen en un resultado
      * para ofrecer la alternativa manual.
      */
     fun request2x1(context: Context): WidgetPinOutcome {
-        val manager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull()
-            ?: return WidgetPinOutcome.FAILED
-        val provider = ComponentName(context, QuickScanWidgetProvider::class.java)
+        val manager = manager(context) ?: return WidgetPinOutcome.FAILED
         val supported = runCatching { manager.isRequestPinAppWidgetSupported() }.getOrDefault(false)
         if (!supported) return widgetPinOutcome(supported = false, requested = false)
+        val provider = ComponentName(context, QuickScanWidgetProvider::class.java)
         val requested = runCatching { manager.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
         return widgetPinOutcome(supported = true, requested = requested)
     }

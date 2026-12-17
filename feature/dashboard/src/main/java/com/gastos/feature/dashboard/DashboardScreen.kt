@@ -73,6 +73,7 @@ fun DashboardScreen(
     isPro: Boolean = false,
     onOpenPro: () -> Unit = {},
     widgetPromo: WidgetPromoUiState = WidgetPromoUiState.HIDDEN,
+    onWidgetPromoDisplayed: () -> Unit = {},
     onWidgetPromoAdd: () -> Unit = {},
     onWidgetPromoDismiss: () -> Unit = {},
     onWidgetPinFallbackDismiss: () -> Unit = {}
@@ -190,6 +191,7 @@ fun DashboardScreen(
                 item(key = "widget_promo") {
                     WidgetPromoCard(
                         state = widgetPromo,
+                        onDisplayed = onWidgetPromoDisplayed,
                         onAddToHome = onWidgetPromoAdd,
                         onDismissOffer = onWidgetPromoDismiss,
                         onDismissFallback = onWidgetPinFallbackDismiss

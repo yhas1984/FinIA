@@ -8,96 +8,119 @@ import org.junit.Test
 
 class WidgetPromoPolicyTest {
 
-    private fun ready(
+    private fun baseReady(
         onboardingSeen: Boolean = true,
         profileSelected: Boolean = true,
         isLoading: Boolean = false,
         onDashboard: Boolean = true,
         isResumed: Boolean = true,
-        captureSavedInSession: Boolean = true,
-        promoState: WidgetPromoState? = WidgetPromoState(scanCompleted = true, resolved = false),
         widgetFlowActive: Boolean = false
-    ) = widgetPromoContextReady(
+    ) = widgetPromoBaseReady(
         onboardingSeen = onboardingSeen,
         profileSelected = profileSelected,
         isLoading = isLoading,
         onDashboard = onDashboard,
         isResumed = isResumed,
-        captureSavedInSession = captureSavedInSession,
-        promoState = promoState,
         widgetFlowActive = widgetFlowActive
     )
 
     @Test
-    fun `offer appears on home after saving a scan in this session`() {
-        assertTrue(ready())
-        assertTrue(shouldShowWidgetPromo(contextReady = ready(), widgetAlreadyPinned = false))
+    fun `base ready only on a resumed home with profile, onboarding done and no widget flow`() {
+        assertTrue(baseReady())
+        assertFalse(baseReady(onboardingSeen = false))
+        assertFalse(baseReady(profileSelected = false))
+        assertFalse(baseReady(isLoading = true))
+        assertFalse(baseReady(onDashboard = false))
+        assertFalse(baseReady(isResumed = false))
+        assertFalse(baseReady(widgetFlowActive = true))
     }
 
     @Test
-    fun `cold start never offers even with a persisted unresolved scan signal`() {
-        assertFalse(ready(captureSavedInSession = false))
-        assertFalse(
-            shouldShowWidgetPromo(
-                contextReady = ready(captureSavedInSession = false),
-                widgetAlreadyPinned = false
+    fun `eligible only after saving a capture in this session while offer is available`() {
+        val offer = WidgetPromoState(scanCompleted = true, shown = false)
+        assertTrue(widgetPromoOfferEligible(baseReady = true, captureSavedInSession = true, promoState = offer))
+
+        // Arranque en frío: no hay señal de sesión aunque esté persistido el escaneo.
+        assertFalse(widgetPromoOfferEligible(baseReady = true, captureSavedInSession = false, promoState = offer))
+        // Ya mostrado, sin señal de escaneo o estado aún cargando.
+        assertFalse(widgetPromoOfferEligible(baseReady = true, captureSavedInSession = true, promoState = WidgetPromoState(true, shown = true)))
+        assertFalse(widgetPromoOfferEligible(baseReady = true, captureSavedInSession = true, promoState = WidgetPromoState(false, shown = false)))
+        assertFalse(widgetPromoOfferEligible(baseReady = true, captureSavedInSession = true, promoState = null))
+        assertFalse(widgetPromoOfferEligible(baseReady = false, captureSavedInSession = true, promoState = offer))
+    }
+
+    @Test
+    fun `decision skips when already pinned without consuming the impression`() {
+        assertEquals(
+            WidgetPromoDecision.SKIP_PINNED,
+            decideWidgetPromoOnHome(
+                eligible = true,
+                alreadyVisibleInVisit = false,
+                widgetAlreadyPinned = true,
+                pinSupported = true
             )
         )
-        // Aún no se ha podido comprobar si el widget está colocado: no se muestra todavía.
-        assertFalse(shouldShowWidgetPromo(contextReady = ready(), widgetAlreadyPinned = null))
-    }
-
-    @Test
-    fun `never offers during onboarding, without profile, while loading or off home`() {
-        assertFalse(ready(onboardingSeen = false))
-        assertFalse(ready(profileSelected = false))
-        assertFalse(ready(isLoading = true))
-        assertFalse(ready(onDashboard = false))
-        assertFalse(ready(isResumed = false))
-    }
-
-    @Test
-    fun `resolved promo or capture without context signal never offers`() {
-        assertFalse(ready(promoState = WidgetPromoState(scanCompleted = true, resolved = true)))
-        assertFalse(ready(promoState = WidgetPromoState(scanCompleted = false, resolved = false)))
-        assertFalse(ready(promoState = null))
-    }
-
-    @Test
-    fun `already pinned widget hides the card and widget scan flow takes precedence`() {
-        assertFalse(shouldShowWidgetPromo(contextReady = ready(), widgetAlreadyPinned = true))
-        assertFalse(ready(widgetFlowActive = true))
-        assertFalse(ready(widgetFlowActive = true, promoState = WidgetPromoState(true, false)))
-    }
-
-    @Test
-    fun `pin fallback only shows when requested on a resumed home with onboarding done`() {
-        fun fallback(
-            onboardingSeen: Boolean = true,
-            profileSelected: Boolean = true,
-            isLoading: Boolean = false,
-            onDashboard: Boolean = true,
-            isResumed: Boolean = true,
-            fallbackRequested: Boolean = true,
-            widgetFlowActive: Boolean = false
-        ) = shouldShowWidgetPinFallback(
-            onboardingSeen = onboardingSeen,
-            profileSelected = profileSelected,
-            isLoading = isLoading,
-            onDashboard = onDashboard,
-            isResumed = isResumed,
-            fallbackRequested = fallbackRequested,
-            widgetFlowActive = widgetFlowActive
+        assertEquals(
+            WidgetPromoDecision.SKIP_PINNED,
+            decideWidgetPromoOnHome(
+                eligible = true,
+                alreadyVisibleInVisit = false,
+                widgetAlreadyPinned = true,
+                pinSupported = false
+            )
         )
+    }
 
-        assertTrue(fallback())
-        assertFalse(fallback(fallbackRequested = false))
-        assertFalse(fallback(onboardingSeen = false))
-        assertFalse(fallback(profileSelected = false))
-        assertFalse(fallback(isLoading = true))
-        assertFalse(fallback(onDashboard = false))
-        assertFalse(fallback(isResumed = false))
-        assertFalse(fallback(widgetFlowActive = true))
+    @Test
+    fun `decision shows offer when launcher supports pinning and fallback directly when it does not`() {
+        assertEquals(
+            WidgetPromoDecision.SHOW_OFFER,
+            decideWidgetPromoOnHome(
+                eligible = true,
+                alreadyVisibleInVisit = false,
+                widgetAlreadyPinned = false,
+                pinSupported = true
+            )
+        )
+        assertEquals(
+            WidgetPromoDecision.SHOW_FALLBACK,
+            decideWidgetPromoOnHome(
+                eligible = true,
+                alreadyVisibleInVisit = false,
+                widgetAlreadyPinned = false,
+                pinSupported = false
+            )
+        )
+    }
+
+    @Test
+    fun `decision is none when not eligible or already shown in this visit`() {
+        assertEquals(
+            WidgetPromoDecision.NONE,
+            decideWidgetPromoOnHome(
+                eligible = false,
+                alreadyVisibleInVisit = false,
+                widgetAlreadyPinned = false,
+                pinSupported = true
+            )
+        )
+        assertEquals(
+            WidgetPromoDecision.NONE,
+            decideWidgetPromoOnHome(
+                eligible = true,
+                alreadyVisibleInVisit = true,
+                widgetAlreadyPinned = false,
+                pinSupported = true
+            )
+        )
+    }
+
+    @Test
+    fun `card stays visible during the visit even after persisted shown and respects fallback variant`() {
+        assertEquals(WidgetPromoCardKind.OFFER, widgetPromoCardKind(baseReady = true, visibleInVisit = true, fallbackInVisit = false))
+        assertEquals(WidgetPromoCardKind.PIN_FALLBACK, widgetPromoCardKind(baseReady = true, visibleInVisit = true, fallbackInVisit = true))
+        assertEquals(WidgetPromoCardKind.HIDDEN, widgetPromoCardKind(baseReady = true, visibleInVisit = false, fallbackInVisit = true))
+        assertEquals(WidgetPromoCardKind.HIDDEN, widgetPromoCardKind(baseReady = false, visibleInVisit = true, fallbackInVisit = false))
     }
 
     @Test
