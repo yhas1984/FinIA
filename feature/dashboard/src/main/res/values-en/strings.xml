@@ -100,4 +100,12 @@
     <string name="partial_charts_notice">Balances, charts and comparisons only include transactions with available exchange rates. Excluded:</string>
     <string name="refresh_exchange_rates">Refresh exchange rates</string>
     <string name="rate_missing_short">N/A</string>
+
+    <string name="widget_promo_title">Do you scan invoices often?</string>
+    <string name="widget_promo_body">Add Scan document to your home screen and scan with the camera or attach an image or PDF without searching for the app.</string>
+    <string name="widget_promo_add">Add to home screen</string>
+    <string name="widget_promo_dismiss">Not now</string>
+    <string name="widget_promo_fallback_title">Add Scan document to your home screen</string>
+    <string name="widget_promo_fallback_body">Touch and hold an empty space on your home screen, open Widgets, find FinAI, then choose Scan document.</string>
+    <string name="widget_promo_fallback_dismiss">Got it</string>
 </resources>

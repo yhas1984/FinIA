@@ -66,4 +66,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindInAppReviewTracker(impl: com.gastos.data.review.DataStoreInAppReviewTracker): com.gastos.domain.review.InAppReviewTracker
+
+    @Binds
+    @Singleton
+    abstract fun bindWidgetPromoStore(impl: com.gastos.data.widget.DataStoreWidgetPromoStore): com.gastos.domain.widget.WidgetPromoStore
 }

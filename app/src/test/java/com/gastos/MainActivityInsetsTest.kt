@@ -30,7 +30,7 @@ class MainActivityInsetsTest {
     fun `main snackbar applies the inset only when there is no bottom bar`() {
         val source = File("src/main/java/com/gastos/MainActivity.kt").readText()
         assertTrue(source.contains("snackbarUsesNavigationInset(showBottomBar)"))
-        assertTrue(source.contains("snackbarBottomPadding(floatingButton != null)"))
+        assertTrue(source.contains("snackbarBottomPadding(visibleFloatingButton != null)"))
         assertFalse(source.contains("navigationBarsPadding().padding(bottom = 80.dp)"))
     }
 

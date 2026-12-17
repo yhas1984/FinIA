@@ -101,4 +101,12 @@
     <string name="partial_charts_notice">Los balances, gráficos y comparaciones solo incluyen movimientos con tasa disponible. Excluidos:</string>
     <string name="refresh_exchange_rates">Actualizar tasas</string>
     <string name="rate_missing_short">N/D</string>
+
+    <string name="widget_promo_title">¿Escaneas facturas a menudo?</string>
+    <string name="widget_promo_body">Añade Escanear documento a tu pantalla de\u00A0inicio y escanea con la cámara o adjunta una imagen o PDF sin buscar la app.</string>
+    <string name="widget_promo_add">Añadir a inicio</string>
+    <string name="widget_promo_dismiss">Ahora no</string>
+    <string name="widget_promo_fallback_title">Añádelo a tu pantalla de\u00A0inicio</string>
+    <string name="widget_promo_fallback_body">Mantén pulsado un espacio libre en tu pantalla de\u00A0inicio, entra en Widgets, busca FinAI y elige Escanear documento.</string>
+    <string name="widget_promo_fallback_dismiss">Entendido</string>
 </resources>

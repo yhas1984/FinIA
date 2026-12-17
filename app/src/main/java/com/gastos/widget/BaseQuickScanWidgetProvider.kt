@@ -146,6 +146,19 @@ class QuickScanWidget4x1Provider : BaseQuickScanWidgetProvider() {
 
 /** Refresca ambos formatos colocados (p. ej. al cambiar fontScale en API antiguas). */
 object QuickScanWidgets {
+    /** true si el usuario ya tiene colocado el widget «Escanear documento» en 2×1 o 4×1. */
+    fun isAnyPlaced(context: Context): Boolean {
+        val manager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return false
+        val providers = listOf(
+            QuickScanWidgetProvider::class.java,
+            QuickScanWidget4x1Provider::class.java
+        )
+        return providers.any { provider ->
+            val component = android.content.ComponentName(context, provider)
+            runCatching { manager.getAppWidgetIds(component).isNotEmpty() }.getOrDefault(false)
+        }
+    }
+
     fun refreshAll(context: Context, fontScaleOverride: Float? = null) {
         val manager = AppWidgetManager.getInstance(context)
         val providers = listOf<Pair<BaseQuickScanWidgetProvider, android.content.ComponentName>>(
