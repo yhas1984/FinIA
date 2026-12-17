@@ -1,0 +1,15 @@
+<es-ES>
+• Nuevo widget «Escanear documento» en dos tamaños (2×1 y 4×1): pulsa «Escanear» para abrir la cámara o «Adjuntar» para elegir una imagen o PDF.
+• El widget abre directamente el escáner o el selector desde la pantalla de inicio.
+• Tus datos, importes y facturas no cambian.
+</es-ES>
+<es-419>
+• Nuevo widget «Escanear documento» en dos tamaños (2×1 y 4×1): pulsa «Escanear» para abrir la cámara o «Adjuntar» para elegir una imagen o PDF.
+• El widget abre directamente el escáner o el selector desde la pantalla de inicio.
+• Tus datos, importes y facturas no cambian.
+</es-419>
+<en-US>
+• New “Scan document” widget in two sizes (2×1 and 4×1): tap “Scan” to open the camera or “Attach” to pick an image or PDF.
+• The widget opens the scanner or picker directly from your home screen.
+• Your data, amounts and invoices stay unchanged.
+</en-US>
