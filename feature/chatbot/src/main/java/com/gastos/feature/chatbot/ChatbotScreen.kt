@@ -39,6 +39,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.result.IntentSenderRequest
+import com.gastos.common.scan.QuickScanAction
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -67,7 +68,9 @@ fun ChatbotScreen(
     onNavigateToAiIncluded: () -> Unit = {},
     onNavigateToGeminiSettings: () -> Unit = onNavigateToSettings,
     captureModel: DocumentCaptureViewModel = hiltViewModel(),
-    viewModel: ChatbotViewModel = hiltViewModel()
+    viewModel: ChatbotViewModel = hiltViewModel(),
+    widgetScanAction: QuickScanAction? = null,
+    onWidgetScanConsumed: (QuickScanAction) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val captureState by captureModel.state.collectAsStateWithLifecycle()
@@ -85,10 +88,14 @@ fun ChatbotScreen(
     }
 
     LaunchedEffect(importedUri, captureState.busy) { if (!captureState.busy) importedUri?.let { captureModel.processImage(it); onImportConsumed() } }
+    // Un solo lanzador externo a la vez (escáner ML Kit, cámara o selector de archivos), sea
+    // abierto desde el menú del chat o desde el widget.
+    var externalScanBusy by rememberSaveable { mutableStateOf(false) }
     // Image picker launcher (galería)
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
+        externalScanBusy = false
         uri?.let { captureModel.processImage(it) }
     }
 
@@ -105,6 +112,7 @@ fun ChatbotScreen(
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
+        externalScanBusy = false
         if (success && capturedImageUri != null) {
             captureModel.processImage(capturedImageUri)
         } else {
@@ -118,6 +126,7 @@ fun ChatbotScreen(
     val documentScannerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        externalScanBusy = false
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val pagina = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
                 ?.pages?.firstOrNull()
@@ -132,10 +141,13 @@ fun ChatbotScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
+            externalScanBusy = true
             launchCamera(context) { uri ->
                 capturedImageUriText = uri.toString()
                 cameraLauncher.launch(uri)
             }
+        } else {
+            externalScanBusy = false
         }
     }
 
@@ -150,6 +162,7 @@ fun ChatbotScreen(
 
     // Cámara del sistema: plan B si el escáner de ML Kit no está disponible (sin Play Services)
     val abrirCamaraDelSistema: () -> Unit = {
+        externalScanBusy = true
         when (PackageManager.PERMISSION_GRANTED) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) -> {
                 launchCamera(context) { uri ->
@@ -165,6 +178,7 @@ fun ChatbotScreen(
 
     // Escáner de documentos (ML Kit): bordes detectados, recorte y enderezado antes del OCR
     val abrirEscaner: () -> Unit = {
+        externalScanBusy = true
         val actividad = context.activityOrNull()
         if (actividad == null) {
             // Sin Activity no se puede resolver el IntentSender del escáner
@@ -181,6 +195,29 @@ fun ChatbotScreen(
                     documentScannerLauncher.launch(IntentSenderRequest.Builder(sender).build())
                 }
                 .addOnFailureListener { abrirCamaraDelSistema() }
+        }
+    }
+
+    val launchDocumentPicker: () -> Unit = {
+        externalScanBusy = true
+        imagePickerLauncher.launch(arrayOf("image/*", "application/pdf"))
+    }
+
+    // Petición puntual del widget: se consume sola antes de lanzar y se descarta si ya hay
+    // trabajo en curso para no pisar borradores ni respuestas.
+    LaunchedEffect(widgetScanAction) {
+        val action = widgetScanAction ?: return@LaunchedEffect
+        onWidgetScanConsumed(action)
+        if (!canLaunchWidgetScan(
+                hasCaptureContent = hasCaptureContent,
+                isAiProcessing = isAiResponseInFlight(uiState.isProcessing, uiState.isRestoringHistory),
+                externalScanBusy = externalScanBusy,
+                hasPendingImport = importedUri != null
+            )
+        ) return@LaunchedEffect
+        when (action) {
+            QuickScanAction.CAMERA -> abrirEscaner()
+            QuickScanAction.DOCUMENT -> launchDocumentPicker()
         }
     }
 
@@ -268,7 +305,7 @@ fun ChatbotScreen(
                                 text = { Text(stringResource(R.string.attach_document)) },
                                 onClick = {
                                     showScanMenu = false
-                                    imagePickerLauncher.launch(arrayOf("image/*", "application/pdf"))
+                                    launchDocumentPicker()
                                 }
                             )
                             HorizontalDivider()

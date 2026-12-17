@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_min_surface">#FF29252F</color>
+    <color name="widget_min_text">#FFE6E1E9</color>
+    <color name="widget_min_icon">#FFCDB7F7</color>
+    <color name="widget_min_divider">#FF938F99</color>
+    <color name="widget_min_ripple">#29CDB7F7</color>
+</resources>
