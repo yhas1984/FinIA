@@ -16,6 +16,15 @@ class WidgetPromoCardTest {
     }
 
     @Test
+    fun `compact horizontal layout applies on short screens up to 130 percent`() {
+        assertTrue(shouldUseCompactHorizontalLayout(screenHeightDp = 411, fontScale = 1f))
+        assertTrue(shouldUseCompactHorizontalLayout(screenHeightDp = 411, fontScale = 1.3f))
+        assertFalse(shouldUseCompactHorizontalLayout(screenHeightDp = 411, fontScale = 1.5f))
+        assertFalse(shouldUseCompactHorizontalLayout(screenHeightDp = 842, fontScale = 1f))
+        assertFalse(shouldUseCompactHorizontalLayout(screenHeightDp = 842, fontScale = 2f))
+    }
+
+    @Test
     fun `promo copy matches final Spanish and English wording`() {
         val keys = listOf(
             "widget_promo_title",
@@ -33,11 +42,11 @@ class WidgetPromoCardTest {
             assertTrue("falta $key en values-en", en.contains("name=\"$key\""))
         }
         assertTrue(es.contains("¿Escaneas facturas a menudo?"))
-        assertTrue(es.contains("Añade Escanear documento a tu pantalla de inicio y escanea con la cámara o adjunta una imagen o PDF sin buscar la app."))
+        assertTrue(es.contains("Añade Escanear documento a tu pantalla de\\u00A0inicio y escanea con la cámara o adjunta una imagen o PDF sin buscar la app."))
         assertTrue(es.contains("Añadir a inicio"))
         assertTrue(es.contains("Ahora no"))
-        assertTrue(es.contains("Añade Escanear documento a tu inicio"))
-        assertTrue(es.contains("Mantén pulsado un espacio libre en tu pantalla de inicio, entra en Widgets, busca FinAI y elige Escanear documento."))
+        assertTrue(es.contains("Añádelo a tu pantalla de\\u00A0inicio"))
+        assertTrue(es.contains("Mantén pulsado un espacio libre en tu pantalla de\\u00A0inicio, entra en Widgets, busca FinAI y elige Escanear documento."))
         assertTrue(es.contains("Entendido"))
 
         assertTrue(en.contains("Do you scan invoices often?"))
@@ -59,6 +68,8 @@ class WidgetPromoCardTest {
         assertTrue(source.contains("heightIn(min = 48.dp)"))
         assertTrue(source.contains("Icons.Default.PhotoCamera"))
         assertTrue(source.contains("widget_promo_fallback_dismiss"))
+        assertTrue(source.contains("CompactHorizontalPromoContent("))
+        assertTrue(source.contains("titleMedium.copy(lineBreak = LineBreak.Heading)"))
     }
 
     @Test

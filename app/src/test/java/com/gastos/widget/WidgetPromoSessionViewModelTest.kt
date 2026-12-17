@@ -29,10 +29,15 @@ class WidgetPromoSessionViewModelTest {
         session.onCaptureSaved()
         session.showOffer()
         assertTrue(session.visibleInVisit)
+        assertFalse(session.displayedInVisit)
         assertFalse(session.fallbackInVisit)
+
+        session.onDisplayed()
+        assertTrue(session.displayedInVisit)
 
         session.clearVisit()
         assertFalse(session.visibleInVisit)
+        assertFalse(session.displayedInVisit)
         assertFalse(session.fallbackInVisit)
         // La señal de sesión sigue viva, pero el aviso ya mostrado no se vuelve a ofrecer.
         assertTrue(session.captureSavedInSession)
@@ -62,7 +67,9 @@ class WidgetPromoSessionViewModelTest {
         val source = File("src/main/java/com/gastos/MainActivity.kt").readText()
         assertTrue(source.contains("val widgetPromoSession: WidgetPromoSessionViewModel = hiltViewModel()"))
         assertTrue(source.contains("widgetPromoSession.onCaptureSaved()"))
-        assertTrue(source.contains("onWidgetPromoDisplayed = onWidgetPromoShown"))
+        assertTrue(source.contains("widgetPromoSession.onDisplayed()"))
+        assertTrue(source.contains("onWidgetPromoShown()"))
+        assertTrue(source.contains("widgetPromoSession.displayedInVisit"))
         assertFalse(source.contains("rememberSaveable { mutableStateOf(false) }\n    var widgetPromo"))
         assertFalse(source.contains("var captureSavedInSession by rememberSaveable"))
         assertFalse(source.contains("var widgetPromoVisibleInVisit by rememberSaveable"))

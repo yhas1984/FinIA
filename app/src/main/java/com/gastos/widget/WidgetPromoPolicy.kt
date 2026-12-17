@@ -13,14 +13,16 @@ internal fun widgetPromoBaseReady(
     isLoading: Boolean,
     onDashboard: Boolean,
     isResumed: Boolean,
-    widgetFlowActive: Boolean
+    widgetFlowActive: Boolean,
+    snackbarVisible: Boolean = false
 ): Boolean =
     onboardingSeen &&
         profileSelected &&
         !isLoading &&
         onDashboard &&
         isResumed &&
-        !widgetFlowActive
+        !widgetFlowActive &&
+        !snackbarVisible
 
 internal fun widgetPromoOfferEligible(
     baseReady: Boolean,

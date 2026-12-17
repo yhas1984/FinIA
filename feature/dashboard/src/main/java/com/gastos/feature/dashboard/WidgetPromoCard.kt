@@ -2,6 +2,8 @@ package com.gastos.feature.dashboard
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** Estado visual del aviso del widget dentro de Inicio. */
@@ -43,6 +47,14 @@ enum class WidgetPromoUiState {
 
 /** A partir de 1,5× las acciones se apilan a ancho completo para no romper el texto. */
 internal fun widgetPromoActionsStacked(fontScale: Float): Boolean = fontScale > 1.5f
+
+/**
+ * En horizontal/pantallas bajas (<480 dp de alto) y escala normal/130 % se usa la variante
+ * compacta: texto a la izquierda y acciones apiladas a la derecha, de modo que la tarjeta completa
+ * (incluidos ambos botones) quepa en el primer render sin necesidad de hacer scroll.
+ */
+internal fun shouldUseCompactHorizontalLayout(screenHeightDp: Int, fontScale: Float): Boolean =
+    screenHeightDp < 480 && fontScale <= 1.3f
 
 /**
  * Tarjeta discreta en Inicio, en el mismo lenguaje A·Tinta del widget: superficie tonal, radio
@@ -63,13 +75,14 @@ internal fun WidgetPromoCard(
     // La impresión única se consume cuando la tarjeta entra de verdad en composición en Inicio
     // reanudado (el ítem solo existe en la lista en ese caso), nunca al guardar el escaneo.
     LaunchedEffect(state) { onDisplayed() }
-    val stacked = widgetPromoActionsStacked(LocalDensity.current.fontScale)
-    // En horizontal la tarjeta queda a la altura del FAB del asistente: se reserva su carril
-    // para que no tape las acciones en pantallas bajas.
-    val compactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val density = LocalDensity.current
+    val stacked = widgetPromoActionsStacked(density.fontScale)
+    val compactHorizontal = shouldUseCompactHorizontalLayout(
+        screenHeightDp = LocalConfiguration.current.screenHeightDp,
+        fontScale = density.fontScale
+    )
     Surface(
         modifier = modifier
-            .then(if (compactHeight) Modifier.padding(end = 64.dp) else Modifier)
             .fillMaxWidth()
             .testTag(if (state == WidgetPromoUiState.OFFER) "widget_promo_card" else "widget_promo_fallback"),
         shape = RoundedCornerShape(24.dp),
@@ -77,57 +90,123 @@ internal fun WidgetPromoCard(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PhotoCamera,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = stringResource(
-                        if (state == WidgetPromoUiState.OFFER) R.string.widget_promo_title
-                        else R.string.widget_promo_fallback_title
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() }
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(
-                    if (state == WidgetPromoUiState.OFFER) R.string.widget_promo_body
-                    else R.string.widget_promo_fallback_body
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        if (compactHorizontal) {
+            CompactHorizontalPromoContent(
+                state = state,
+                onAddToHome = onAddToHome,
+                onDismissOffer = onDismissOffer,
+                onDismissFallback = onDismissFallback
             )
-            Spacer(modifier = Modifier.height(12.dp))
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                PromoHeading(state)
+                Spacer(modifier = Modifier.height(12.dp))
+                if (state == WidgetPromoUiState.OFFER) {
+                    PromoActions(
+                        stacked = stacked,
+                        onAddToHome = onAddToHome,
+                        onDismissOffer = onDismissOffer
+                    )
+                } else {
+                    TextButton(
+                        onClick = onDismissFallback,
+                        shape = RoundedCornerShape(24.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .then(if (stacked) Modifier.fillMaxWidth() else Modifier)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.widget_promo_fallback_dismiss))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromoHeading(state: WidgetPromoUiState, titleBodySpacer: Int = 6) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.PhotoCamera,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp)
+        )
+        Text(
+            text = stringResource(
+                if (state == WidgetPromoUiState.OFFER) R.string.widget_promo_title
+                else R.string.widget_promo_fallback_title
+            ),
+            style = MaterialTheme.typography.titleMedium.copy(lineBreak = LineBreak.Heading),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() }
+        )
+    }
+    Spacer(modifier = Modifier.height(titleBodySpacer.dp))
+    Text(
+        text = stringResource(
+            if (state == WidgetPromoUiState.OFFER) R.string.widget_promo_body
+            else R.string.widget_promo_fallback_body
+        ),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun CompactHorizontalPromoContent(
+    state: WidgetPromoUiState,
+    onAddToHome: () -> Unit,
+    onDismissOffer: () -> Unit,
+    onDismissFallback: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            PromoHeading(state = state, titleBodySpacer = 4)
+        }
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             if (state == WidgetPromoUiState.OFFER) {
-                PromoActions(
-                    stacked = stacked,
-                    onAddToHome = onAddToHome,
-                    onDismissOffer = onDismissOffer
-                )
+                Button(
+                    onClick = onAddToHome,
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.widget_promo_add), textAlign = TextAlign.Center)
+                }
+                TextButton(
+                    onClick = onDismissOffer,
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.widget_promo_dismiss))
+                }
             } else {
                 TextButton(
                     onClick = onDismissFallback,
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    modifier = Modifier
-                        .then(if (stacked) Modifier.fillMaxWidth() else Modifier)
-                        .heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(stringResource(R.string.widget_promo_fallback_dismiss))
                 }
@@ -136,6 +215,7 @@ internal fun WidgetPromoCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PromoActions(
     stacked: Boolean,
@@ -155,7 +235,10 @@ private fun PromoActions(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
             ) {
-                Text(stringResource(R.string.widget_promo_add))
+                Text(
+                    text = stringResource(R.string.widget_promo_add),
+                    textAlign = TextAlign.Center
+                )
             }
             TextButton(
                 onClick = onDismissOffer,
@@ -169,10 +252,13 @@ private fun PromoActions(
             }
         }
     } else {
-        Row(
+        // A 130–150 % los botones caben en fila si hay ancho; si no, FlowRow los apila sin cortar
+        // el texto. Desde 1,5× se usa la columna a ancho completo de arriba.
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = 2
         ) {
             Button(
                 onClick = onAddToHome,

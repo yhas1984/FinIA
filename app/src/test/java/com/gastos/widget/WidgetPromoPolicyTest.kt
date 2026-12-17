@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class WidgetPromoPolicyTest {
 
@@ -14,14 +15,16 @@ class WidgetPromoPolicyTest {
         isLoading: Boolean = false,
         onDashboard: Boolean = true,
         isResumed: Boolean = true,
-        widgetFlowActive: Boolean = false
+        widgetFlowActive: Boolean = false,
+        snackbarVisible: Boolean = false
     ) = widgetPromoBaseReady(
         onboardingSeen = onboardingSeen,
         profileSelected = profileSelected,
         isLoading = isLoading,
         onDashboard = onDashboard,
         isResumed = isResumed,
-        widgetFlowActive = widgetFlowActive
+        widgetFlowActive = widgetFlowActive,
+        snackbarVisible = snackbarVisible
     )
 
     @Test
@@ -33,6 +36,7 @@ class WidgetPromoPolicyTest {
         assertFalse(baseReady(onDashboard = false))
         assertFalse(baseReady(isResumed = false))
         assertFalse(baseReady(widgetFlowActive = true))
+        assertFalse(baseReady(snackbarVisible = true))
     }
 
     @Test
@@ -129,5 +133,21 @@ class WidgetPromoPolicyTest {
         assertEquals(WidgetPinOutcome.UNSUPPORTED, widgetPinOutcome(supported = false, requested = true))
         assertEquals(WidgetPinOutcome.REQUESTED, widgetPinOutcome(supported = true, requested = true))
         assertEquals(WidgetPinOutcome.FAILED, widgetPinOutcome(supported = true, requested = false))
+    }
+
+    @Test
+    fun `promo is wired to hide fab and wait for snackbars and only triggers on saved capture`() {
+        val main = File("src/main/java/com/gastos/MainActivity.kt").readText()
+        // El FAB (y su coachmark) no se compone mientras la tarjeta está activa: sin solape
+        // independientemente de que FloatingButtonPosition.edge sea LEFT o RIGHT.
+        assertTrue(main.contains("val visibleFloatingButton = floatingButton?.takeIf { !widgetPromoActive }"))
+        assertTrue(main.contains("val showAssistantFabOnboarding = !widgetPromoActive && shouldShowAssistantFabOnboarding("))
+        assertTrue(main.contains("val widgetPromoOnScreen = widgetPromoActive && widgetPromoSession.displayedInVisit"))
+        assertTrue(main.contains("snackbarVisible = snackbarHostState.currentSnackbarData != null"))
+        assertTrue(main.contains("widgetPromoSession.onDisplayed()"))
+        assertTrue(main.contains("QuickScanWidgets.isAnyPlaced(context)"))
+        val chat = File("../feature/chatbot/src/main/java/com/gastos/feature/chatbot/ChatbotScreen.kt").readText()
+        assertTrue(chat.contains("LaunchedEffect(captureState.saved?.uuid)"))
+        assertTrue(chat.contains("if (captureState.saved != null) onCaptureSaved()"))
     }
 }

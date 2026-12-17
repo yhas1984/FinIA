@@ -582,7 +582,8 @@ fun FinAIApp(
         isLoading = settingsState.isLoading,
         onDashboard = onDashboard,
         isResumed = reviewResumed,
-        widgetFlowActive = widgetFlowActive
+        widgetFlowActive = widgetFlowActive,
+        snackbarVisible = snackbarHostState.currentSnackbarData != null
     )
     val promoOfferEligible = widgetPromoOfferEligible(
         baseReady = promoBaseReady,
@@ -593,6 +594,8 @@ fun FinAIApp(
     // ni se gasta la impresión; si el lanzador no admite anclaje se muestran las instrucciones
     // directamente (sin CTA que fallaría). La impresión se persiste como mostrada cuando la tarjeta
     // entra realmente en composición en Inicio reanudado (onWidgetPromoDisplayed), no al escanear.
+    // Si Inicio restaura scroll abajo, el ítem 1 del LazyColumn no se compone, no llama a
+    // onDisplayed y la impresión queda sin consumir hasta que el usuario lo ve.
     LaunchedEffect(promoOfferEligible) {
         val decision = decideWidgetPromoOnHome(
             eligible = promoOfferEligible,
@@ -634,6 +637,8 @@ fun FinAIApp(
         WidgetPromoCardKind.OFFER -> WidgetPromoUiState.OFFER
         WidgetPromoCardKind.PIN_FALLBACK -> WidgetPromoUiState.PIN_FALLBACK
     }
+    val widgetPromoActive = widgetPromoUiState != WidgetPromoUiState.HIDDEN
+    val widgetPromoOnScreen = widgetPromoActive && widgetPromoSession.displayedInVisit
     val reviewOverlayVisible = isReviewOverlayVisible(
         showExportSheet = showExportSheet,
         showAddMovement = showAddMovement,
@@ -644,7 +649,7 @@ fun FinAIApp(
         showPostExportPaywall = settingsState.isDebug && settingsState.showPostExportPaywall,
         screenDialogOpen = screenHasOpenDialog,
         widgetJitOpen = showWidgetJit,
-        widgetPromoVisible = widgetPromoUiState != WidgetPromoUiState.HIDDEN
+        widgetPromoVisible = widgetPromoOnScreen
     )
     val reviewCanShow = ReviewShowGate.canShow(
         route = currentDestination?.route,
@@ -789,7 +794,12 @@ fun FinAIApp(
         else -> null
     }
 
-    val showAssistantFabOnboarding = shouldShowAssistantFabOnboarding(
+    // Mientras la tarjeta del widget está activa se oculta el FAB del asistente (y su coachmark):
+    // así ningún botón queda debajo a 130–200 % en ES/EN, ni en horizontal con el FAB a izquierda
+    // o derecha, sin depender de la posición guardada del FAB.
+    val visibleFloatingButton = floatingButton?.takeIf { !widgetPromoActive }
+
+    val showAssistantFabOnboarding = !widgetPromoActive && shouldShowAssistantFabOnboarding(
         reformEnabled = reformEnabled,
         onDashboard = currentDestination?.route == Screen.Dashboard.route,
         fontScale = LocalDensity.current.fontScale,
@@ -921,7 +931,7 @@ fun FinAIApp(
                             Modifier
                         }
                     )
-                    .padding(bottom = snackbarBottomPadding(floatingButton != null))
+                    .padding(bottom = snackbarBottomPadding(visibleFloatingButton != null))
             )
         },
         bottomBar = {
@@ -1078,10 +1088,14 @@ fun FinAIApp(
                     isPro = settingsState.isPremium,
                     onOpenPro = { navController.navigate(Routes.PREMIUM) { launchSingleTop = true } },
                     widgetPromo = widgetPromoUiState,
-                    onWidgetPromoDisplayed = onWidgetPromoShown,
+                    onWidgetPromoDisplayed = {
+                        widgetPromoSession.onDisplayed()
+                        onWidgetPromoShown()
+                    },
                     onWidgetPromoAdd = {
-                        // La tarjeta espera detrás del diálogo del lanzador: si se cancela, sigue
-                        // disponible en esta visita; si se ancla, la comprobación al reanudar la oculta.
+                        // Al abrirse el diálogo del lanzador la Activity pasa a pausa y la tarjeta
+                        // se oculta (promoBaseReady exige isResumed). Si se cancela, vuelve durante
+                        // esta visita; si se ancla, la comprobación al reanudar la mantiene oculta.
                         when (WidgetPin.request2x1(context)) {
                             WidgetPinOutcome.REQUESTED -> Unit
                             WidgetPinOutcome.UNSUPPORTED,
@@ -1382,7 +1396,7 @@ fun FinAIApp(
             }
             }
 
-            floatingButton?.let { spec ->
+            visibleFloatingButton?.let { spec ->
                 MovableFloatingActionButton(
                     id = spec.id,
                     position = floatingButtonPositions[spec.id] ?: FloatingButtonPosition(),

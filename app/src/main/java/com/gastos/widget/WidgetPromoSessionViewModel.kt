@@ -29,18 +29,29 @@ class WidgetPromoSessionViewModel @Inject constructor() : ViewModel() {
     var fallbackInVisit by mutableStateOf(false)
         private set
 
+    /** La tarjeta ha entrado realmente en composición en Inicio (no solo está pendiente arriba). */
+    var displayedInVisit by mutableStateOf(false)
+        private set
+
     fun onCaptureSaved() {
         captureSavedInSession = true
     }
 
     fun showOffer() {
         fallbackInVisit = false
+        displayedInVisit = false
         visibleInVisit = true
     }
 
     fun showFallback() {
         fallbackInVisit = true
+        displayedInVisit = false
         visibleInVisit = true
+    }
+
+    /** Marca que la tarjeta ya es visible en pantalla; consume la impresión y oculta el FAB. */
+    fun onDisplayed() {
+        displayedInVisit = true
     }
 
     /** Tras pulsar «Añadir a inicio» y fallar el anclaje, se muestra la variante de instrucciones. */
@@ -52,5 +63,6 @@ class WidgetPromoSessionViewModel @Inject constructor() : ViewModel() {
     fun clearVisit() {
         visibleInVisit = false
         fallbackInVisit = false
+        displayedInVisit = false
     }
 }
