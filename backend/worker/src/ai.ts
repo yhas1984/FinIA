@@ -426,8 +426,8 @@ export async function handleOcr(request: Request, env: Env, deps: Deps): Promise
       return failProvider(remainingBudgetMs() <= 0 ? 504 : 502);
     }
 
-    const primary = resolveModel(env.GEMINI_OCR_MODEL, "gemini-3.8-flash");
-    const fallback = resolveModel(env.GEMINI_OCR_FALLBACK_MODEL, "gemini-3.5-flash-lite");
+    const primary = resolveModel(env.GEMINI_OCR_MODEL, "gemini-helium");
+    const fallback = resolveModel(env.GEMINI_OCR_FALLBACK_MODEL, "gemini-3.8-flash");
     const thinkingLevel: "low" | "medium" =
       form.metadata.perfil_ocr === "thorough" ? "medium" : "low";
     const base = {

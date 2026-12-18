@@ -146,7 +146,7 @@ describe("managed AI proxy", () => {
     expect(response.headers.get("x-finai-escaneos-restantes")).toBe("149");
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.ok).toBe(true);
-    expect(body.modelo_usado).toBe("gemini-3.8-flash");
+    expect(body.modelo_usado).toBe("gemini-helium");
     expect(body.uso_modelo_respaldo).toBe(false);
     expect(body.escalado_a_flash).toBe(false);
     expect(body.unidades_consumidas).toBe(1);
@@ -501,7 +501,7 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls).toHaveLength(1);
   });
 
-  it("falls back to 3.5 Lite when 3.8 Flash returns invalid JSON", async () => {
+  it("falls back to 3.8 Flash when Helium returns invalid JSON", async () => {
     mock.geminiHandler = ({ index }) =>
       index === 0
         ? { text: "esto no es json" }
@@ -509,12 +509,12 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
-    expect(body.escalado_a_flash).toBe(false);
+    expect(body.escalado_a_flash).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
   });
 
@@ -526,8 +526,8 @@ describe("managed AI proxy", () => {
     expect(response.headers.get("x-finai-escaneos-restantes")).toBe("150");
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
   });
 
@@ -537,8 +537,8 @@ describe("managed AI proxy", () => {
     expect(response.status).toBe(504);
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
   });
 
@@ -562,7 +562,23 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls[0].model).toBe("gemini-custom-ocr-primary");
   });
 
-  it("falls back to 3.5 Lite when 3.8 Flash returns 429 rate limit", async () => {
+  it("uses gemini-helium configured for OCR and calls Gemini with it", async () => {
+    env = {
+      ...env,
+      GEMINI_OCR_MODEL: "gemini-helium",
+      GEMINI_OCR_FALLBACK_MODEL: "gemini-3.8-flash",
+    };
+    deps = makeDeps(env, db, mock);
+    const response = await ocr(uuid());
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-helium");
+    expect(body.uso_modelo_respaldo).toBe(false);
+    expect(mock.geminiCalls).toHaveLength(1);
+    expect(mock.geminiCalls[0].model).toBe("gemini-helium");
+  });
+
+  it("falls back to 3.8 Flash when Helium returns 429 rate limit", async () => {
     mock.geminiHandler = ({ index }) =>
       index === 0
         ? {
@@ -576,7 +592,7 @@ describe("managed AI proxy", () => {
                       {
                         quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests",
                         quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier",
-                        quotaDimensions: { model: "gemini-3.8-flash" },
+                        quotaDimensions: { model: "gemini-helium" },
                       },
                     ],
                   },
@@ -588,17 +604,17 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
-    expect(body.escalado_a_flash).toBe(false);
+    expect(body.escalado_a_flash).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
   });
 
-  it("falls back to 3.5 Lite on the real 429 daily per-model Gemini payload containing billing text", async () => {
+  it("falls back to 3.8 Flash on the real 429 daily per-model Gemini payload containing billing text", async () => {
     mock.geminiHandler = ({ index }) =>
       index === 0
         ? {
@@ -619,7 +635,7 @@ describe("managed AI proxy", () => {
                         quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
                         quotaDimensions: {
                           location: "global",
-                          model: "gemini-3.8-flash",
+                          model: "gemini-helium",
                         },
                       },
                     ],
@@ -632,12 +648,12 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
-    expect(body.escalado_a_flash).toBe(false);
+    expect(body.escalado_a_flash).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(1);
   });
@@ -658,7 +674,7 @@ describe("managed AI proxy", () => {
     const recovered = await ocr(uuid());
     expect(recovered.status).toBe(200);
     expect(((await recovered.json()) as Record<string, unknown>).modelo_usado).toBe(
-      "gemini-3.5-flash-lite",
+      "gemini-3.8-flash",
     );
 
     mock.geminiCalls.length = 0;
@@ -702,11 +718,11 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid(), makePdf(1), "application/pdf");
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
     expect(background).toHaveLength(1);
     await Promise.all(background);
@@ -738,7 +754,7 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid(), makePdf(1), "application/pdf");
     expect(response.status).toBe(504);
     expect(((await response.json()) as Record<string, unknown>).codigo).toBe("ERROR_PROVEEDOR_IA");
-    expect(mock.geminiCalls.map((call) => call.model)).toEqual(["gemini-3.8-flash"]);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual(["gemini-helium"]);
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
   });
 
@@ -755,6 +771,10 @@ describe("managed AI proxy", () => {
     expect(body.modelo_usado).toBe("gemini-3.6-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
     expect(body.escalado_a_flash).toBe(false);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
+      "gemini-3.6-flash",
+    ]);
   });
 
   it("does not fall back and refunds when Gemini returns a global quota 429", async () => {
@@ -814,7 +834,7 @@ describe("managed AI proxy", () => {
     expect(db.docs.get(quotaPath())?.escaneos_usados).toBe(0);
   });
 
-  it("falls back to 3.5 Lite when 3.8 Flash returns 404", async () => {
+  it("falls back to 3.8 Flash when Helium returns 404", async () => {
     mock.geminiHandler = ({ index }) =>
       index === 0
         ? { status: 404 }
@@ -822,15 +842,15 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
   });
 
-  it("falls back to 3.5 Lite when 3.8 Flash times out", async () => {
+  it("falls back to 3.8 Flash when Helium times out", async () => {
     mock.geminiHandler = ({ index }) =>
       index === 0
         ? { throwAbort: true }
@@ -838,15 +858,15 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
   });
 
-  it("falls back to 3.5 Lite when 3.8 Flash returns 503", async () => {
+  it("falls back to 3.8 Flash when Helium returns 503", async () => {
     mock.geminiHandler = ({ index }) =>
       index === 0
         ? { status: 503 }
@@ -854,11 +874,11 @@ describe("managed AI proxy", () => {
     const response = await ocr(uuid());
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.uso_modelo_respaldo).toBe(true);
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
+      "gemini-helium",
       "gemini-3.8-flash",
-      "gemini-3.5-flash-lite",
     ]);
   });
 
@@ -894,7 +914,24 @@ describe("managed AI proxy", () => {
     expect(thoroughConfig.mediaResolution).toBe("MEDIA_RESOLUTION_HIGH");
   });
 
-  it("uses the approved chat model configured in the environment", async () => {
+  it("uses gemini-helium configured for chat and calls Gemini with it", async () => {
+    env = {
+      ...env,
+      GEMINI_CHAT_MODEL: "gemini-helium",
+      GEMINI_CHAT_FALLBACK_MODEL: "gemini-3.8-flash",
+    };
+    deps = makeDeps(env, db, mock);
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: [{ rol: "user", texto: "hola" }],
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.modelo_usado).toBe("gemini-helium");
+    expect(mock.geminiCalls[0].model).toBe("gemini-helium");
+  });
+
+  it("keeps gemini-4-hydrogen accepted for chat rollback", async () => {
     env = { ...env, GEMINI_CHAT_MODEL: "gemini-4-hydrogen" };
     deps = makeDeps(env, db, mock);
     const response = await chat(uuid(), {
@@ -907,7 +944,7 @@ describe("managed AI proxy", () => {
     expect(mock.geminiCalls[0].model).toBe("gemini-4-hydrogen");
   });
 
-  it("keeps chat on 3.5 Lite if GEMINI_CHAT_MODEL is unknown", async () => {
+  it("keeps chat on Helium if GEMINI_CHAT_MODEL is unknown", async () => {
     env = { ...env, GEMINI_CHAT_MODEL: "gemini-9-unknown" };
     deps = makeDeps(env, db, mock);
     const response = await chat(uuid(), {
@@ -916,12 +953,16 @@ describe("managed AI proxy", () => {
     });
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body.modelo_usado).toBe("gemini-3.5-flash-lite");
-    expect(mock.geminiCalls[0].model).toBe("gemini-3.5-flash-lite");
+    expect(body.modelo_usado).toBe("gemini-helium");
+    expect(mock.geminiCalls[0].model).toBe("gemini-helium");
   });
 
-  it("falls back to 3.8 Flash if the primary chat model fails", async () => {
-    env = { ...env, GEMINI_CHAT_MODEL: "gemini-4-hydrogen" };
+  it("falls back to gemini-3.8-flash if gemini-helium chat fails", async () => {
+    env = {
+      ...env,
+      GEMINI_CHAT_MODEL: "gemini-helium",
+      GEMINI_CHAT_FALLBACK_MODEL: "gemini-3.8-flash",
+    };
     deps = makeDeps(env, db, mock);
     mock.geminiHandler = ({ index }) => (index === 0 ? { status: 503 } : { text: "Respuesta de respaldo" });
     const response = await chat(uuid(), {
@@ -933,13 +974,13 @@ describe("managed AI proxy", () => {
     expect(body.modelo_usado).toBe("gemini-3.8-flash");
     expect(body.respuesta_texto).toBe("Respuesta de respaldo");
     expect(mock.geminiCalls.map((call) => call.model)).toEqual([
-      "gemini-4-hydrogen",
+      "gemini-helium",
       "gemini-3.8-flash",
     ]);
   });
 
   it("does not chain a second chat attempt after a timeout and refunds quota", async () => {
-    env = { ...env, GEMINI_CHAT_MODEL: "gemini-4-hydrogen" };
+    env = { ...env, GEMINI_CHAT_MODEL: "gemini-helium" };
     deps = makeDeps(env, db, mock);
     mock.geminiHandler = () => ({ throwAbort: true });
     const response = await chat(uuid(), {
@@ -947,7 +988,7 @@ describe("managed AI proxy", () => {
       mensajes: [{ rol: "user", texto: "hola" }],
     });
     expect(response.status).toBe(504);
-    expect(mock.geminiCalls.map((call) => call.model)).toEqual(["gemini-4-hydrogen"]);
+    expect(mock.geminiCalls.map((call) => call.model)).toEqual(["gemini-helium"]);
     expect(db.docs.get(quotaPath())?.consultas_usadas).toBe(0);
   });
 
@@ -990,7 +1031,7 @@ describe("managed AI proxy", () => {
     expect(body.respuesta_texto).toBe("Respuesta de FinAI");
     expect(body.unidades_consumidas).toBe(1);
     expect((body.cuota_restante as Record<string, number>).consultas).toBe(149);
-    expect(mock.geminiCalls[0].model).toBe("gemini-3.5-flash-lite");
+    expect(mock.geminiCalls[0].model).toBe("gemini-helium");
   });
 
   it("accepts string messages from the legacy Android client", async () => {

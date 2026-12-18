@@ -33,11 +33,13 @@ export interface GeminiFile {
 const DEFAULT_TIMEOUT_MS = 25_000;
 const DEFAULT_UPLOAD_TIMEOUT_MS = 10_000;
 const DEFAULT_DELETE_TIMEOUT_MS = 5_000;
-const DEFAULT_CHAT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_CHAT_MODEL = "gemini-helium";
 const ALLOWED_CHAT_MODELS = new Set([
-  "gemini-3.5-flash-lite",
-  "gemini-3.8-flash",
+  "gemini-helium",
+  // Se conservan para permitir rollback por variable de entorno sin desplegar código.
   "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
 ]);
 
 export function resolveModel(configured: string | undefined, fallback: string): string {
