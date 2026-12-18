@@ -1,0 +1,18 @@
+<es-ES>
+• Estrena el widget «Escanear documento» (2×1 y 4×1): pulsa «Escanear» para abrir la cámara o «Adjuntar» para elegir una imagen o PDF.
+• Al guardar un escaneo o un gasto con foto, Inicio te ofrece una vez añadir el widget.
+• La IA pasa a Gemini Helium en la suscripción y con tu clave: mismas funciones y respaldos automáticos.
+• Tus datos, importes y facturas no cambian.
+</es-ES>
+<es-419>
+• Estrena el widget «Escanear documento» (2×1 y 4×1): pulsa «Escanear» para abrir la cámara o «Adjuntar» para elegir una imagen o PDF.
+• Al guardar un escaneo o un gasto con foto, Inicio te ofrece una vez añadir el widget.
+• La IA pasa a Gemini Helium en la suscripción y con tu clave: mismas funciones y respaldos automáticos.
+• Tus datos, importes y facturas no cambian.
+</es-419>
+<en-US>
+• New “Scan document” widget (2×1 and 4×1): tap “Scan” to open the camera or “Attach” to pick an image or PDF.
+• After saving a scan or a photo expense, Home offers once to add the widget.
+• AI moves to Gemini Helium on the subscription and with your own key: same features and automatic fallbacks.
+• Your data, amounts and invoices stay unchanged.
+</en-US>
