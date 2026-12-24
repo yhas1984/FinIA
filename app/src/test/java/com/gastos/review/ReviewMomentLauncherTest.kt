@@ -159,6 +159,50 @@ class ReviewMomentLauncherTest {
     }
 
     @Test
+    fun `backgrounding while the async request is in flight releases guard without launching or marking`() {
+        val coordinator = ReviewLaunchCoordinator()
+        val gateState = ReviewShowGateState()
+        var resumed = true
+        val handler = ReviewLaunchHandler(coordinator, CoroutineScope(Dispatchers.Unconfined))
+        val launcher = ReviewMomentLauncher(
+            coordinator = coordinator,
+            gateState = gateState,
+            handler = handler,
+            isResumedNow = { resumed }
+        )
+        var launched = false
+        var asked = false
+        gateState.update(canShow(route = "dashboard"))
+        assertTrue(coordinator.tryAcquire())
+
+        // El usuario pulsa Inicio con requestReviewFlow() aún en vuelo: la puerta todavía dice
+        // «seguro» porque la recomposición no ha llegado, pero la activity ya no está reanudada.
+        resumed = false
+        launcher.onRequestCompleted(
+            successful = true,
+            launchReview = { launched = true; Tasks.forResult<Void>(null) },
+            markAsked = { asked = true }
+        )
+
+        assertFalse(launched)
+        assertFalse(asked)
+        assertFalse(coordinator.isInFlight())
+        assertFalse(coordinator.isSuppressed())
+
+        // Al volver a primer plano la elegibilidad sigue intacta y se puede reintentar.
+        resumed = true
+        assertTrue(coordinator.tryAcquire())
+        launcher.onRequestCompleted(
+            successful = true,
+            launchReview = { launched = true; Tasks.forResult<Void>(null) },
+            markAsked = { asked = true }
+        )
+        assertTrue(launched)
+        assertTrue(asked)
+        assertFalse(coordinator.isInFlight())
+    }
+
+    @Test
     fun `gate state starts closed and follows the last update`() {
         val gateState = ReviewShowGateState()
         assertFalse(gateState.canShowNow())
