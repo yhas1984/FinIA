@@ -1,0 +1,15 @@
+<es-ES>
+• La valoración de FinAI dentro de la app solo se abre en una pantalla tranquila y con la app en primer plano.
+• Si pasas a otra app o al inicio mientras se prepara, no se abre y se reintentará más adelante.
+• Tus datos, importes y facturas no cambian.
+</es-ES>
+<es-419>
+• La valoración de FinAI dentro de la app solo se abre en una pantalla tranquila y con la app en primer plano.
+• Si pasas a otra app o al inicio mientras se prepara, no se abre y se reintentará más adelante.
+• Tus datos, importes y facturas no cambian.
+</es-419>
+<en-US>
+• The FinAI in-app rating prompt only opens on a calm screen while the app is in the foreground.
+• If you switch to another app or Home while it is being prepared, it will not open and will be retried later.
+• Your data, amounts and invoices stay unchanged.
+</en-US>
