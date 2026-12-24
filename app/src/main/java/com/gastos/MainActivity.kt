@@ -136,7 +136,12 @@ class MainActivity : ComponentActivity() {
     private val reviewMomentLauncher = ReviewMomentLauncher(
         coordinator = reviewLaunchCoordinator,
         gateState = reviewShowGateState,
-        handler = reviewLaunchHandler
+        handler = reviewLaunchHandler,
+        // Se consulta en el callback, no solo en la última recomposición: si la activity se pausa
+        // mientras requestReviewFlow() está en vuelo, el flujo no debe lanzarse en segundo plano.
+        isResumedNow = {
+            !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
     )
 
     /**
@@ -287,6 +292,8 @@ class MainActivity : ComponentActivity() {
                         }
                     } else if (event == Lifecycle.Event.ON_PAUSE) {
                         settingsViewModel.onAppPaused()
+                        // Cierra la puerta en el mismo evento, sin esperar a la siguiente recomposición.
+                        reviewShowGateState.update(false)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)

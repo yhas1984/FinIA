@@ -47,20 +47,24 @@ class ReviewShowGateState {
 
 /**
  * Resuelve el callback asíncrono de `ReviewManager.requestReviewFlow()`.
- * Si la petición falló o la pantalla dejó de ser segura durante la espera, libera el guard de
- * [ReviewLaunchCoordinator] sin llamar a `launchReviewFlow` ni marcar la reseña como pedida.
+ *
+ * Si la petición falló, la app dejó de estar en primer plano o la pantalla dejó de ser segura
+ * durante la espera, libera el guard de [ReviewLaunchCoordinator] sin llamar a `launchReviewFlow`
+ * ni marcar la reseña como pedida. [isResumedNow] se consulta en el momento exacto del callback:
+ * la puerta se actualiza al recomponer y puede ir un fotograma por detrás de una pausa.
  */
 class ReviewMomentLauncher(
     private val coordinator: ReviewLaunchCoordinator,
     private val gateState: ReviewShowGateState,
-    private val handler: ReviewLaunchHandler
+    private val handler: ReviewLaunchHandler,
+    private val isResumedNow: () -> Boolean = { true }
 ) {
     fun onRequestCompleted(
         successful: Boolean,
         launchReview: () -> Task<Void>,
         markAsked: suspend () -> Unit
     ) {
-        if (!successful || !gateState.canShowNow()) {
+        if (!successful || !isResumedNow() || !gateState.canShowNow()) {
             coordinator.release()
             return
         }
