@@ -5,6 +5,7 @@ import com.gastos.domain.model.DocumentTax
 import com.gastos.domain.model.FiscalActivity
 import com.gastos.domain.model.Income
 import com.gastos.domain.model.Invoice
+import com.gastos.domain.model.InvoiceDocumentKind
 import com.gastos.domain.model.InvoiceType
 import com.gastos.domain.model.ScannedDocument
 import com.gastos.domain.model.TaxEffect
@@ -58,6 +59,7 @@ class SpanishFiscalEngineTest {
         fecha = date(2026, 1, 20), proveedor = "Proveedor", tipo = InvoiceType.GASTO,
         total = base + vat, baseImponible = base, cuotaIva = vat, ivaPercent = 21.0,
         activityScope = activity, vatTreatment = TaxTreatment.TAXABLE, vatDeductible = deductible,
+        documentKind = InvoiceDocumentKind.COMPLETA,
         taxes = listOf(tax(21.0, base, vat))
     )
 

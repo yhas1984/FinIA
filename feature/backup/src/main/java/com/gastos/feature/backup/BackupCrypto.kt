@@ -1,11 +1,10 @@
-@file:Suppress("DEPRECATION")
-
 package com.gastos.feature.backup
 
+import com.gastos.extension.commitChanges
 import android.content.Context
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.gastos.extension.SafeLog
+import com.gastos.extension.runBestEffort
+import com.gastos.storage.openEncryptedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -121,34 +120,21 @@ private class SharedPreferencesBackupKeyPrefs(
 
     override fun getInt(key: String, default: Int): Int = prefs.getInt(key, default)
 
-    override fun putAll(values: Map<String, Any>): Boolean {
-        val editor = prefs.edit()
+    override fun putAll(values: Map<String, Any>): Boolean = prefs.commitChanges {
         values.forEach { (key, value) ->
             when (value) {
-                is String -> editor.putString(key, value)
-                is Int -> editor.putInt(key, value)
+                is String -> putString(key, value)
+                is Int -> putInt(key, value)
                 else -> error("Tipo no soportado en claves de backup: ${value::class.java.simpleName}")
             }
         }
-        return editor.commit()
     }
 
-    override fun clear(): Boolean = prefs.edit().clear().commit()
+    override fun clear(): Boolean = prefs.commitChanges { clear() }
 }
 
 internal fun openEncryptedBackupKeyPrefs(context: Context): BackupKeyPrefs {
-    val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
-    return SharedPreferencesBackupKeyPrefs(
-        EncryptedSharedPreferences.create(
-            context,
-            BackupKeyStore.PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    )
+    return SharedPreferencesBackupKeyPrefs(openEncryptedPreferences(context, BackupKeyStore.PREFS_NAME))
 }
 
 /** El almacén cifrado no se pudo abrir ni recrear; el flujo se corta con un mensaje, no con un crash. */
@@ -167,7 +153,7 @@ internal fun openBackupKeyPrefs(
     openPreferences()
 } catch (first: Exception) {
     SafeLog.w(TAG, "Almacén de claves de backup corrupto; se recrea", first)
-    runCatching(resetPreferences)
+    runBestEffort("Reset backup key preferences", resetPreferences)
     try {
         openPreferences()
     } catch (second: Exception) {
@@ -207,7 +193,7 @@ class BackupKeyStore internal constructor(
             throw error
         } catch (error: Exception) {
             SafeLog.w(TAG, "Lectura de claves de backup falló; se resetea", error)
-            runCatching(resetPreferences)
+            runBestEffort("Reset backup key preferences", resetPreferences)
             throw unavailable()
         }
     }

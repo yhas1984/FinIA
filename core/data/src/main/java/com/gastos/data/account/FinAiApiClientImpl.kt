@@ -152,7 +152,7 @@ class FinAiApiClientImpl internal constructor(
             idToken,
             body = null,
             extraHeaders = deviceInstanceId?.let { mapOf("X-Device-Instance-Id" to it) }.orEmpty()
-        ).map { Unit }
+        ).map { }
 
     private fun ApiPayload.toVerifiedSubscription(): VerifiedSubscription {
         val json = this.json
@@ -292,7 +292,7 @@ class FinAiApiClientImpl internal constructor(
     /** Ejecuta la llamada y traduce HTTP/JSON a [ApiResult], sin lanzar excepciones de red. */
     private fun call(request: Request): ApiResult<ApiPayload> = try {
         httpClient.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
+            val raw = response.body.string()
             val json = runCatching { JSONObject(raw) }.getOrNull()
             val headerQuota = parseQuota(json = null, headerQuota = null, response = response)
             val quota = parseQuota(json, headerQuota)

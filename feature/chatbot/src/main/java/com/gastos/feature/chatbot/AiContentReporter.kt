@@ -1,8 +1,8 @@
 package com.gastos.feature.chatbot
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 
 /**
@@ -58,7 +58,7 @@ object AiContentReporter {
         }
 
         val intent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("mailto:$CONTACT")
+            data = "mailto:$CONTACT".toUri()
             putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, body)
         }

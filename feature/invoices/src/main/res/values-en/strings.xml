@@ -50,7 +50,7 @@
     <string name="edit_ticket">Edit ticket</string>
     <string name="new_invoice">New Invoice</string>
     <string name="open_drive_photo">Open photo in Drive</string>
-    <string name="drive_uploading">Uploading...</string>
+    <string name="drive_uploading">Uploading…</string>
     <string name="drive_requires_premium">Drive requires Premium</string>
     <string name="retry_drive">Retry Drive</string>
     <string name="upload_to_drive">Upload to Drive</string>

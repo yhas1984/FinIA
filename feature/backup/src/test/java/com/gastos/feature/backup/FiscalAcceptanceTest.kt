@@ -329,15 +329,15 @@ class FiscalAcceptanceTest {
         assertEquals(money("10000.00"), q1.v130.income01)
     }
 
-    @Test fun `T6b manual hard to justify fills only the remaining cap and needs positive income`() {
+    @Test fun `T6b legacy adjustment cannot increase the statutory expense`() {
         val withAdjustment = SpanishFiscalEngine.calculate(
             2026, 1, emptyList(),
             listOf(sale(10_000.0, vatRate = 0.0, withholdingRate = 0.0)),
             FiscalManualInputs(2026, 1, hardToJustifyAdjustment = money("1000")),
             setup(previousNet = 40_000.0)
         )
-        // Automática 500 + ajuste manual 1.000, sin pasar del tope de 2.000.
-        assertEquals(money("1500.00"), withAdjustment.v130.expenses02)
+        assertTrue(withAdjustment.warnings.any { it.contains("ajuste manual") })
+        assertEquals(money("500.00"), withAdjustment.v130.expenses02)
 
         val negative = SpanishFiscalEngine.calculate(
             2026, 1,
@@ -426,6 +426,23 @@ class BookQuarterTest {
         assertTrue(summary.warnings.any { it.contains("fecha futura") })
     }
 
+    @Test fun `a future movement in the same quarter enters the report only when its date arrives`() {
+        val date = at(2026, 3, 10)
+        val incomes = listOf(Income(
+            fecha = date, concepto = "Cliente", monto = 100.0,
+            activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
+            evidence = DocumentEvidence(ScannedDocument(taxBase = 100.0))
+        ))
+        fun report(now: Long) = fiscalBookSummary(emptyList(), incomes, null, null, now)
+        assertEquals(0, report(date - 1).v130.income01.signum())
+        assertEquals(BigDecimal("100.00"), report(date).v130.income01)
+        fun clock(now: Long) = fiscalBookClockKey(emptyList(), incomes, now)
+        assertFalse(clock(date - 1) == clock(date))
+        assertEquals(clock(date), clock(date + 1))
+        val next = VatPeriodCalculator.quarter(2026, 2, TimeZone.getTimeZone("Europe/Madrid")).startInclusive
+        assertFalse(clock(next - 1) == clock(next))
+    }
+
     @Test fun `book summary loads manual inputs for the current quarter from the provider`() {
         val income = Income(
             fecha = at(2026, 2, 10), concepto = "Cliente", monto = 1_000.0,
@@ -455,10 +472,35 @@ class BookQuarterTest {
             FiscalManualInputs(year, quarter, previous130Payments = BigDecimal.valueOf(quarter * 100L))
         }
         assertEquals(listOf(1, 2, 3, 4), summaries.map { it.period.quarter })
-        assertEquals(BigDecimal("100.00"), summaries[0].v130.previous05)
+        assertEquals(BigDecimal("0.00"), summaries[0].v130.previous05)
         assertEquals(BigDecimal("200.00"), summaries[1].v130.previous05)
         assertEquals(BigDecimal("300.00"), summaries[2].v130.previous05)
         assertEquals(BigDecimal("400.00"), summaries[3].v130.previous05)
+    }
+
+    @Test fun `selected year keeps its own closing balance when the calendar changes`() {
+        val setup = SpanishFiscalSetup(country = "ES", territory = FiscalTerritory.COMUN,
+            indirectTerritory = FiscalTerritory.COMUN, contributorType = FiscalContributorType.AUTONOMO_PF,
+            activity = FiscalActivityType.EMPRESARIAL, irpfRegime = IrpfRegime.ED_NORMAL,
+            vatRegime = VatRegime.GENERAL, year = 2026, previousYearNetIncome = 8500.0, confirmedAt = 1L)
+        val now = at(2027, 2, 1)
+        val closed = fiscalBookSummary(emptyList(), emptyList(), null, setup, now)
+        assertEquals(2026, closed.period.year)
+        assertEquals(4, closed.period.quarter)
+        assertEquals(BigDecimal("100.00"), closed.v130.minoracion13)
+        val next = setup.draftForYear(2027).copy(confirmedAt = 2L,
+            turnover2025 = com.gastos.domain.model.ReferenceTurnover.AT_LEAST_250000).withHistoryFrom(setup)
+        val open = fiscalBookSummary(emptyList(), emptyList(), null, next, now)
+        assertEquals(2027, open.period.year)
+        assertEquals(BigDecimal("20"), open.v130.ratePercent)
+        assertTrue(open.v130.needsPreviousYearIncome)
+        assertFalse(open.supports303)
+        val historic = SpanishFiscalEngine.calculate(2026, 4, emptyList(), emptyList(), setup = next)
+        assertEquals(closed.v130, historic.v130)
+        assertTrue(historic.supports303)
+        val future = fiscalBookSummary(emptyList(), emptyList(), null, next, at(2026, 12, 31))
+        assertFalse(future.supports130)
+        assertTrue(future.warnings.any { it.contains("aún no ha comenzado") })
     }
 
     @Test fun `2027 parameters note and TrimestresSheet year row reflect 2027`() {

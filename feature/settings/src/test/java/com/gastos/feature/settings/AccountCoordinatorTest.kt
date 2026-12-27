@@ -1,5 +1,7 @@
 package com.gastos.feature.settings
 
+import java.time.Instant
+import com.gastos.domain.account.SubscriptionInfo
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.AccountAuthState
 import com.gastos.domain.account.AccountUser
@@ -339,6 +341,34 @@ class AccountCoordinatorTest {
         delay(300)
 
         coVerify(exactly = 0) { subscriptions.refreshStatus() }
+    }
+
+    @Test
+    fun `a renewed Play plan with an unchanged purchase token bypasses the daily cache once`(): Unit = runBlocking {
+        val now: Long = System.currentTimeMillis()
+        val subscription = SubscriptionInfo("finai_ai_150", "mensual", "ACTIVA", finPeriodoPlay = Instant.ofEpochMilli(now).toString())
+        val initial = AccountSessionState(sessionToken = "session", subscription = subscription, lastStatusAtMs = now)
+        val state = MutableStateFlow(initial)
+        val subscriptions: AccountSubscriptionRepository = mockk(relaxed = true)
+        every { subscriptions.sessionState } returns state
+        coEvery { subscriptions.refreshStatus() } returns ApiResult.Failure(503, "ERROR_INTERNO", "offline")
+        val subject: AccountCoordinator = coordinator(subscriptions, mockk(relaxed = true), mockk(relaxed = true))
+        repeat(3) { subject.onAppResumed() }
+        coVerify(exactly = 1, timeout = 2_000) { subscriptions.refreshStatus() }
+        state.value = initial.copy(subscription = subscription.copy(finPeriodoPlay = Instant.ofEpochMilli(now - 1_000).toString()))
+        subject.onAppResumed()
+        coVerify(exactly = 2, timeout = 2_000) { subscriptions.refreshStatus() }
+    }
+
+    @Test
+    fun `resume respects the exact end of a paid period and never recovers an evicted device`() {
+        val expiry: Long = Instant.parse("2026-12-27T13:00:00Z").toEpochMilli()
+        val plan = SubscriptionInfo("finai_ai_150", "mensual", "ACTIVA", finPeriodoPlay = "2026-12-27T13:00:00Z")
+        val session = AccountSessionState(sessionToken = "session", subscription = plan, lastStatusAtMs = expiry - 1000)
+        assertFalse(shouldRefreshStatusOnResume(session, expiry - 1))
+        assertTrue(shouldRefreshStatusOnResume(session, expiry))
+        assertFalse(shouldRefreshStatusOnResume(session.copy(deviceUnlinked = true), expiry))
+        assertFalse(shouldRefreshStatusOnResume(session.copy(sessionToken = null), expiry))
     }
 
     @Test

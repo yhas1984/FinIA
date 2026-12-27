@@ -1,0 +1,194 @@
+{
+  "date": "2026-12-27",
+  "jvm": {
+    "app": {
+      "tests": 123,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/common": {
+      "tests": 21,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/data": {
+      "tests": 121,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/domain": {
+      "tests": 212,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/ai": {
+      "tests": 119,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/backup": {
+      "tests": 414,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/chatbot": {
+      "tests": 96,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/dashboard": {
+      "tests": 34,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/incomes": {
+      "tests": 30,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/invoices": {
+      "tests": 85,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/settings": {
+      "tests": 187,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "fiscal_included_in_feature_backup": {
+    "checkAnnualExpenseCap": "OK",
+    "checkAnnualWarningPersists": "OK",
+    "checkBox13Thresholds": "OK",
+    "checkCentRounding": "OK",
+    "checkCompensation": "OK",
+    "checkCsvDisabled": "OK",
+    "checkCsvExemption": "OK",
+    "checkDeclaredVatRateSweep": "OK",
+    "checkDeductionPercentageLimit": "OK",
+    "checkExemptWithholding": "OK",
+    "checkExplicitZeroPaymentIsDifferentFromAutomatic": "OK",
+    "checkFirstQuarterNoPriorNegatives": "OK",
+    "checkFirstQuarterNoPriorPayments": "OK",
+    "checkFixture": "OK",
+    "checkForeignAndPrivateSalesStayOutOfVat": "OK",
+    "checkFutureDocumentsInAppAndBook": "OK",
+    "checkIssuedInvoiceNumber": "OK",
+    "checkLedgerPayment": "OK",
+    "checkLedgerPrivateExpense": "OK",
+    "checkLedgerSupplierId": "OK",
+    "checkMadridBoundary": "OK",
+    "checkManualPaymentDoesNotAlterAuto": "OK",
+    "checkMixedInvoiceBase": "OK",
+    "checkNegativeCarryLimit": "OK",
+    "checkNewBusinessRate2027": "OK",
+    "checkNoBaseIfNoDeductibleVat": "OK",
+    "checkNoUnallocatedQuota": "OK",
+    "checkOutOfScope": "OK",
+    "checkPartialRowsDiffer": "OK",
+    "checkPartialUse": "OK",
+    "checkPaymentChainWithoutAdjustments": "OK",
+    "checkPriorAmortizationHistory": "OK",
+    "checkPriorYearNotReused": "OK",
+    "checkProfessionalExemption": "OK",
+    "checkQuarterlyVatCannotBeCarriedAsAnnual": "OK",
+    "checkSaleScopeVisible": "OK",
+    "checkSummaryCurrency": "OK",
+    "checkUnknownExpenseMatchesWarning": "OK",
+    "checkUnknownSaleMatchesWarning": "OK",
+    "checkZeroAndExemptKeptSeparate": "OK"
+  },
+  "android_16_api_36": {
+    "data": 83,
+    "ui": 39,
+    "wallet": 13,
+    "ai": 5,
+    "sheets_drive": 3
+  },
+  "worker": {
+    "passed": 155,
+    "typecheck": "OK"
+  },
+  "lint": {
+    "app": {},
+    "core/common": {},
+    "core/data": {},
+    "core/domain": {},
+    "feature/ai": {},
+    "feature/backup": {},
+    "feature/chatbot": {},
+    "feature/dashboard": {},
+    "feature/incomes": {},
+    "feature/invoices": {},
+    "feature/settings": {},
+    "feature/voice": {}
+  },
+  "lint_warnings_by_id": {},
+  "billing": {
+    "tests": 7,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lint_before_by_id": {
+    "AutoboxingStateCreation": 2,
+    "ConfigurationScreenWidthHeight": 1,
+    "EmptySuperCall": 1,
+    "ExifInterface": 2,
+    "GradleDependency": 1,
+    "ModifierParameter": 5,
+    "NewerVersionAvailable": 2,
+    "ObsoleteSdkInt": 1,
+    "PluralsCandidate": 57,
+    "TrustAllX509TrustManager": 10,
+    "TypographyEllipsis": 22,
+    "Typos": 1,
+    "UsableSpace": 2,
+    "UseKtx": 46,
+    "UseTomlInstead": 3,
+    "VisibleForTests": 8
+  },
+  "lint_before_by_library": {
+    "ai": 4,
+    "backup": 54,
+    "chatbot": 36,
+    "common": 6,
+    "dashboard": 8,
+    "data": 10,
+    "incomes": 8,
+    "invoices": 8,
+    "settings": 22,
+    "voice": 8
+  },
+  "lint_exceptions": {
+    "TrustAllX509TrustManager": "google-http-client-2.2.1.jar (a6d4fa5ccafb377d8533a9c05e1771c87a1d16dd), five libraries and app",
+    "UseKtx": "SharedPreferences.commitChanges in PreferenceEdits.kt, checks disk write result"
+  },
+  "release_r8": {
+    "discarded": [
+      "com.google.api.client.util.SslUtils$1",
+      "com.google.api.client.util.SslUtils$2",
+      "com.google.api.client.util.SslUtils"
+    ],
+    "dex_checked": 1,
+    "absent": [
+      "com/google/api/client/util/SslUtils$",
+      "trustAllSSLContext",
+      "trustAllHostnameVerifier",
+      "doNotValidateCertificate"
+    ]
+  },
+  "total_passed": 1747
+}

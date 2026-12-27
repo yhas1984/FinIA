@@ -1,0 +1,8 @@
+// Optional audit check. Use with --init-script to keep normal developer builds unchanged.
+allprojects {
+    tasks.configureEach { t ->
+        if (t.name ==~ /compile.*Kotlin/ && t.hasProperty("compilerOptions")) {
+            t.compilerOptions.allWarningsAsErrors.set(true)
+        }
+    }
+}

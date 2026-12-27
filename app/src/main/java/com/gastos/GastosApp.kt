@@ -3,6 +3,7 @@ package com.gastos
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.gastos.extension.runBestEffort
 import com.gastos.feature.backup.BackupArchiveService
 import com.gastos.feature.backup.CloudBackupScheduler
 import com.gastos.feature.backup.RemoteSyncQueue
@@ -33,7 +34,7 @@ class GastosApp : Application(), Configuration.Provider {
     // 1.9.14: fuerza español mientras selector/Pro no estén en values-en (ver PR #90).
     override fun attachBaseContext(base: android.content.Context) {
         val config = android.content.res.Configuration(base.resources.configuration)
-        val locale = java.util.Locale("es")
+        val locale = java.util.Locale.forLanguageTag("es")
         config.setLocale(locale)
         config.setLocales(android.os.LocaleList(locale))
         super.attachBaseContext(base.createConfigurationContext(config))
@@ -96,11 +97,11 @@ class AppStartup @Inject constructor() {
     fun start() {
         val startupTime = System.currentTimeMillis()
         applicationScope.launch {
-            runCatching { fiscalConfigRepository.insertDefaultConfigs() }
-            runCatching { categoryCatalog.initialize() }
-            runCatching { backupArchiveService.recoverInterruptedRestore() }
-            runCatching { backupArchiveService.cleanupTemporaryFiles(startupTime) }
-            runCatching { remoteSyncOutbox.reconcile(backupDataRepository.snapshot(), preserveDeletes = true) }
+            runBestEffort("Initialize fiscal defaults") { fiscalConfigRepository.insertDefaultConfigs() }
+            runBestEffort("Initialize categories") { categoryCatalog.initialize() }
+            runBestEffort("Recover interrupted restore") { backupArchiveService.recoverInterruptedRestore() }
+            runBestEffort("Clean temporary backups") { backupArchiveService.cleanupTemporaryFiles(startupTime) }
+            runBestEffort("Reconcile sync queue") { remoteSyncOutbox.reconcile(backupDataRepository.snapshot(), preserveDeletes = true) }
             WalletCaptureWorker.schedule(context)
         }
         applicationScope.launch { syncRelay.observe() }
@@ -112,6 +113,6 @@ class AppStartup @Inject constructor() {
         }
         cloudBackupScheduler.reconcile()
         remoteSyncQueue.schedule()
-        applicationScope.launch { runCatching { dailyReminderScheduler.reconcile() } }
+        applicationScope.launch { runBestEffort("Reconcile daily reminders") { dailyReminderScheduler.reconcile() } }
     }
 }

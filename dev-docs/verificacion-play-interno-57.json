@@ -1,0 +1,131 @@
+{
+  "publishedMadrid": "2026-12-27 15:46",
+  "playConsole": "https://play.google.com/console/",
+  "bundle": {
+    "package": "com.gastos.ingresos",
+    "versionCode": 57,
+    "versionName": "1.9.25",
+    "targetSdk": 37,
+    "minSdk": 26,
+    "sha256": "b233014f216fc3b7c1534e3c6d96e0e0792aab06504c34cd4e677142d1a9490d",
+    "bytes": 12805094,
+    "uploadCertificateMatches54": true,
+    "releaseLint": 0,
+    "jvm": {
+      "tests": 1470,
+      "failures": 0,
+      "skipped": 0,
+      "errors": 0
+    },
+    "additionalPermissions": [],
+    "removedPermissions": []
+  },
+  "playDeviceChat": {
+    "dateMadrid": "2026-12-27",
+    "installer": "com.android.vending",
+    "package": "com.gastos.ingresos",
+    "versionCode": 57,
+    "sameBaseAndSplitsAsOwner": true,
+    "dataSource": "Local encrypted restore from verified independent Sheets rows",
+    "receiptCount": 3,
+    "productLineCount": 5,
+    "workbookBaselineVerifiedAfterRestore": true,
+    "chatEntry": "Android share to FinAI without a key or subscription",
+    "manualHomeEntryOpenedChat": false,
+    "questions": [
+      { "text": "cuanto he gastado este mes?", "amountCentsEUR": 940, "transactions": 2 },
+      { "text": "mi gasto de este mes", "amountCentsEUR": 940, "transactions": 2 },
+      { "text": "cuanto gaste en banana este mes.", "amountCentsEUR": 335, "linesCentsEUR": [115, 220] }
+    ],
+    "dashboardBeforeAndAfterCentsEUR": [940, 940],
+    "temporaryUserRemoved": true,
+    "evidence": "validation/2026-12-27/play-57/"
+  },
+  "tests": {
+    "model": "NE2213",
+    "api": 36,
+    "devVersionCode": 57,
+    "managedOrGeminiRequired": false,
+    "syntheticEUR": {
+      "monthlyTotal": 9.4,
+      "banana": 3.35,
+      "bananas": 3.35,
+      "bananaPreviousMonth": 40.0
+    },
+    "mobileChat": [
+      "monthlyAndItemAmountsComeFromReceipts"
+    ],
+    "afterRestore": [
+      "reuseExistingGrant",
+      "workbook",
+      "driveRoundTrip",
+      "monthlyAndItemAmountsComeFromReceipts"
+    ],
+    "jvmModules": 11,
+    "chatUnitTests": 106,
+    "chatQuestions": 6,
+    "debugLintIssues": {
+      "app": 0,
+      "feature:backup": 0,
+      "feature:chatbot": 0
+    },
+    "previousWorkbookCheckFailures": 2,
+    "managedAfterExpiry": {
+      "httpStatus": 403,
+      "code": "SIN_SUSCRIPCION",
+      "stage": "session",
+      "verifiedLiveChatAfterDeployment": false
+    }
+  },
+  "playAdvisory": "Missing native debug symbols",
+  "tracks": {
+    "production": {
+      "before": 54,
+      "after": 54,
+      "status": "completed"
+    },
+    "beta": {
+      "before": 42,
+      "after": 42,
+      "status": "completed"
+    },
+    "alpha": {
+      "before": 53,
+      "after": 53,
+      "status": "completed"
+    },
+    "internal": {
+      "before": 56,
+      "after": 57,
+      "status": "completed"
+    }
+  },
+  "verifiedPublisherSHA256": true,
+  "releaseNotesLocales": [
+    "es-ES",
+    "es-419",
+    "en-US"
+  ],
+  "worker": {
+    "deployedUTC": "2026-12-27T14:38:33.114377Z",
+    "version": "dffcead6-745f-4d37-aef2-51430b284f41",
+    "previous": "6054a068-9aa8-4566-a156-9c64016767fe",
+    "trafficPercent": 100,
+    "sha256": "98ba823f461a2d03c47628c5b0ccc16ae2bc1eecb7fc8d35fc2b04bf6c8538d5",
+    "preview": {
+      "/healthz": 200,
+      "/": 200,
+      "/v2/ai/chat": 204,
+      "/v2/ai/ocr": 204
+    },
+    "production": {
+      "/healthz": 200,
+      "/": 200,
+      "/v2/ai/chat": 204,
+      "/v2/ai/ocr": 204
+    },
+    "typecheck": true,
+    "testsBeforeAndAfter": 176,
+    "packagedTestsWithMocks": 141
+  }
+}

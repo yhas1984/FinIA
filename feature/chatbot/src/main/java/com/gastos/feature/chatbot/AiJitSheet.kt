@@ -21,8 +21,7 @@ import androidx.compose.ui.unit.dp
 
 enum class AiJitTrigger {
     SCAN,
-    VOICE,
-    CHAT
+    VOICE
 }
 
 private enum class JitChoice { FINAI, OWN_KEY }
@@ -50,7 +49,6 @@ fun AiJitSheet(
     val contextLine = when (trigger) {
         AiJitTrigger.SCAN -> "La IA lee el ticket y te propone base, IVA y total. Tú revisas antes de guardar."
         AiJitTrigger.VOICE -> "Dicta un gasto o ingreso por voz y revísalo antes de guardar."
-        AiJitTrigger.CHAT -> "Pregunta o registra por chat. Tú revisas antes de guardar."
     }
     var selected by rememberSaveable(isAiIncludedEnabled) {
         mutableStateOf(if (isAiIncludedEnabled) JitChoice.FINAI else JitChoice.OWN_KEY)
@@ -58,7 +56,7 @@ fun AiJitSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(

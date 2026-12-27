@@ -25,7 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -78,7 +78,7 @@ internal fun WidgetPromoCard(
     val density = LocalDensity.current
     val stacked = widgetPromoActionsStacked(density.fontScale)
     val compactHorizontal = shouldUseCompactHorizontalLayout(
-        screenHeightDp = LocalConfiguration.current.screenHeightDp,
+        screenHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp().value.toInt() },
         fontScale = density.fontScale
     )
     Surface(

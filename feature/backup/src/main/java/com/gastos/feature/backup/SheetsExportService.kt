@@ -1,7 +1,6 @@
-@file:Suppress("DEPRECATION")
-
 package com.gastos.feature.backup
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.gastos.domain.model.Income
@@ -12,10 +11,8 @@ import com.gastos.extension.SafeLog
 import com.gastos.repository.CurrencyPreference
 import com.gastos.repository.ExchangeRateProvider
 import com.gastos.repository.PremiumStatusProvider
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
-import com.google.android.gms.auth.api.signin.GoogleSignInClient
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.api.client.googleapis.json.GoogleJsonResponseException
 import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
@@ -44,6 +41,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -83,9 +81,6 @@ class SheetsExportService @Inject constructor(
     private val fiscalManualInputsStore = FiscalManualInputsStore(context)
 
     companion object {
-        // drive.file también autoriza la API de Sheets para archivos creados por FinAI.
-        private val DRIVE_FILE_SCOPE by lazy { Scope(DriveScopes.DRIVE_FILE) }
-        private val DRIVE_APPDATA_SCOPE by lazy { Scope(DriveScopes.DRIVE_APPDATA) }
         private const val SPREADSHEET_MIME_TYPE = "application/vnd.google-apps.spreadsheet"
         private const val FINAI_SHEET_PROPERTY = "finaiSpreadsheet"
         private const val FINAI_SCHEMA_VERSION_PROPERTY = "finaiSchemaVersion"
@@ -95,39 +90,33 @@ class SheetsExportService @Inject constructor(
         private const val LEGACY_SHEET_NAME_PREFIX = "FinAI - Export"
     }
 
-    /** Cliente de Google Sign-In con los scopes de Sheets. */
-    fun getSignInClient(): GoogleSignInClient {
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(DRIVE_FILE_SCOPE, DRIVE_APPDATA_SCOPE)
+    /** drive.file covers app-created Sheets. Request identity only to select the matching Drive account. */
+    internal suspend fun beginAuthorization(selectAccount: Boolean = true): PendingIntent? {
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes((driveScopes + listOf("openid", "https://www.googleapis.com/auth/userinfo.email")).map(::Scope))
+            .apply { if (selectAccount) setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT) }
             .build()
-        return GoogleSignIn.getClient(context, gso)
+        val result = Identity.getAuthorizationClient(context).authorize(request).await()
+        if (result.hasResolution()) return checkNotNull(result.pendingIntent)
+        sheetsLinkStore.selectAuthorizedAccount(result.driveAccount())
+        return null
     }
 
-    /** Intent para lanzar el flujo de Sign-In con permisos de Sheets. */
-    fun getSignInIntent(): Intent = getSignInClient().signInIntent
-
-    /** Cierra la misma sesión/scopes utilizados por el flujo de Sheets. */
-    override fun signOut() {
-        getSignInClient().signOut()
+    internal suspend fun finishAuthorization(data: Intent) {
+        val result = Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
+        sheetsLinkStore.selectAuthorizedAccount(result.driveAccount())
     }
 
-    /** ¿Hay una cuenta Google con permisos de Sheets concedidos? */
-    fun isSignedIn(): Boolean {
-        val account = GoogleSignIn.getLastSignedInAccount(context)
-        return account != null &&
-            GoogleSignIn.hasPermissions(account, DRIVE_FILE_SCOPE, DRIVE_APPDATA_SCOPE)
-    }
+    override fun signOut() = sheetsLinkStore.selectAuthorizedAccount(null)
 
-    fun getSignedInEmail(): String? =
-        GoogleSignIn.getLastSignedInAccount(context)?.email
+    fun isSignedIn(): Boolean = getLastSignedInAccount() != null
 
-    /** Devuelve la cuenta autenticada, o null si no hay sesión con permisos. */
-    fun getLastSignedInAccount(): GoogleSignInAccount? =
-        GoogleSignIn.getLastSignedInAccount(context)
+    fun getSignedInEmail(): String? = getLastSignedInAccount()?.email
+
+    fun getLastSignedInAccount(): DriveAccount? = sheetsLinkStore.authorizedAccount()
 
     suspend fun exportToSheets(
-        account: GoogleSignInAccount,
+        account: DriveAccount,
         invoices: List<Invoice>,
         incomes: List<Income>,
         products: List<Product>,
@@ -144,7 +133,7 @@ class SheetsExportService @Inject constructor(
                 SheetsWorkbookAccess.read(drive, linked)
                 SpreadsheetResolution(linked)
             } else if (pendingToken != null) null // The exact token wins over a generic newest-file scan.
-            else findReusableSpreadsheet(drive, "", sheetsLinkStore.getLegacySpreadsheetId(), requireNotNull(account.email))
+            else findReusableSpreadsheet(drive, "", sheetsLinkStore.getLegacySpreadsheetId(), account.email)
             val id = reusable?.id ?: SheetsWorkbookCreation(drive).create(
                 pendingToken, discardMissingCreation) { sheetsLinkStore.recordCreation(account, it) }
             // Persist the link before population so an interrupted creation is resumed, not duplicated.
@@ -177,7 +166,7 @@ class SheetsExportService @Inject constructor(
         }
     }
 
-    internal suspend fun schemaVersion(account: GoogleSignInAccount, id: String): Int? = withContext(Dispatchers.IO) {
+    internal suspend fun schemaVersion(account: DriveAccount, id: String): Int? = withContext(Dispatchers.IO) {
         val raw = SheetsWorkbookAccess.read(services(account).second, id).appProperties?.get(FINAI_SCHEMA_VERSION_PROPERTY)
         check(raw == null || raw.toIntOrNull() != null) { "SHEETS_UNKNOWN_SCHEMA" }
         raw?.toIntOrNull()
@@ -187,7 +176,7 @@ class SheetsExportService @Inject constructor(
 
     internal fun fiscalStateFingerprint(years: Set<Int>): String {
         val setup = fiscalProfile.fiscalSetup.value
-        val manual = years.sorted().flatMap { year ->
+        val manual = (years + setup.year + setup.history.keys).sorted().flatMap { year ->
             (1..4).map { quarter -> fiscalManualInputsStore.get(year, quarter).toString() }
         }
         val text = fiscalProfile.fiscalProfile.value + "|" + setup.toString() + "|" + manual.joinToString(",")
@@ -196,12 +185,12 @@ class SheetsExportService @Inject constructor(
             .joinToString("") { "%02x".format(it) }
     }
 
-    internal suspend fun syncDocument(account: GoogleSignInAccount, id: String, invoices: List<Invoice>, incomes: List<Income>,
+    internal suspend fun syncDocument(account: DriveAccount, id: String, invoices: List<Invoice>, incomes: List<Income>,
         products: List<Product>, deletion: SheetsDocumentKey? = null,
         summaryInvoices: List<Invoice> = invoices, summaryIncomes: List<Income> = incomes) =
         syncDocuments(account, id, invoices, incomes, products, setOfNotNull(deletion), summaryInvoices, summaryIncomes)
 
-    internal suspend fun syncDocuments(account: GoogleSignInAccount, id: String, invoices: List<Invoice>, incomes: List<Income>,
+    internal suspend fun syncDocuments(account: DriveAccount, id: String, invoices: List<Invoice>, incomes: List<Income>,
         products: List<Product>, deletions: Set<SheetsDocumentKey> = emptySet(),
         summaryInvoices: List<Invoice> = invoices, summaryIncomes: List<Income> = incomes) = operationCoordinator.mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -239,7 +228,7 @@ class SheetsExportService @Inject constructor(
     }
 
     /** Independently retry appearance; a formatting failure never changes financial acknowledgements. */
-    suspend fun ensureAppearance(account: GoogleSignInAccount, id: String, reset: Boolean = false) = operationCoordinator.mutex.withLock {
+    suspend fun ensureAppearance(account: DriveAccount, id: String, reset: Boolean = false) = operationCoordinator.mutex.withLock {
         withContext(Dispatchers.IO) {
             try {
                 val (sheets, drive) = services(account)
@@ -256,7 +245,7 @@ class SheetsExportService @Inject constructor(
         }
     }
 
-    private suspend fun applyAppearanceSafely(account: GoogleSignInAccount, id: String, sheets: Sheets, drive: Drive,
+    private suspend fun applyAppearanceSafely(account: DriveAccount, id: String, sheets: Sheets, drive: Drive,
         locale: SheetsSchema.LocaleCode, profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC, reset: Boolean = false,
         previousProfile: SheetsFiscalProfile? = null) {
         val key = SheetsLinkStore.getAccountPreferenceKey(account.id, account.email)
@@ -286,7 +275,7 @@ class SheetsExportService @Inject constructor(
         }
     }
 
-    suspend fun takeOverWriter(account: GoogleSignInAccount, id: String) = operationCoordinator.mutex.withLock {
+    suspend fun takeOverWriter(account: DriveAccount, id: String) = operationCoordinator.mutex.withLock {
         withContext(Dispatchers.IO) {
             val (_, drive) = services(account)
             val old = SheetsWorkbookAccess.read(drive, id).appProperties.orEmpty()
@@ -306,7 +295,7 @@ class SheetsExportService @Inject constructor(
         }
     }
 
-    private fun createVerifiedCopy(sheets: Sheets, account: GoogleSignInAccount, id: String) {
+    private fun createVerifiedCopy(sheets: Sheets, account: DriveAccount, id: String) {
         val source = sheets.spreadsheets().get(id).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute()
         try {
             SheetsRecoverySnapshot.save(java.io.File(context.noBackupFilesDir, "sheets-recovery"),
@@ -394,7 +383,7 @@ class SheetsExportService @Inject constructor(
         return SheetsSchema.localeFromCode(properties[FINAI_SCHEMA_LOCALE_PROPERTY])
     }
 
-    private fun services(account: GoogleSignInAccount): Pair<Sheets, Drive> {
+    private fun services(account: DriveAccount): Pair<Sheets, Drive> {
         val credential = GoogleAccountCredential.usingOAuth2(context, listOf(DriveScopes.DRIVE_FILE)).setSelectedAccount(account.account)
         val initializer = com.google.api.client.http.HttpRequestInitializer { request ->
             credential.initialize(request)
@@ -507,11 +496,7 @@ class SheetsExportService @Inject constructor(
 
     private fun resolveSchemaLocale(): SheetsSchema.LocaleCode {
         val configuration = context.resources.configuration
-        val language = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-            configuration.locales[0]?.language
-        } else {
-            @Suppress("DEPRECATION") configuration.locale.language
-        }
+        val language = configuration.locales[0]?.language
         return SheetsSchema.localeFromCode(language)
     }
 

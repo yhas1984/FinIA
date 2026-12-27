@@ -7,7 +7,7 @@ import android.util.Log
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -115,7 +115,10 @@ class DocumentViewerUiTest {
             waitForPage(2, "return-to-page-2")
             assertZoom(150, "page-2-retained-zoom-failure")
             compose.onNodeWithContentDescription(context.getString(R.string.image_close)).performClick()
+            // Window removal can finish one frame after Compose processes the close action.
+            compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
             compose.onAllNodes(isDialog()).assertCountEquals(0)
+            compose.onNodeWithText(context.getString(R.string.view_document_source)).assertIsDisplayed()
             File(folder, "viewer-latency.json").writeText(org.json.JSONObject()
                 .put("result", "PASS")
                 .put("recordedAtEpochMs", System.currentTimeMillis())

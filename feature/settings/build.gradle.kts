@@ -1,6 +1,5 @@
 plugins {
     id("com.android.library")
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.devtools.ksp)
     alias(libs.plugins.hilt.android)
@@ -8,7 +7,9 @@ plugins {
 
 android {
     namespace = "com.gastos.feature.settings"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 26
@@ -136,11 +137,10 @@ dependencies {
     implementation(libs.googleid)
 
     // Security (EncryptedSharedPreferences)
-    implementation(libs.androidx.security.crypto)
 
     // Billing (Google Play)
     implementation(libs.billing)
-    implementation("com.google.android.play:integrity:1.6.0")
+    implementation(libs.play.integrity)
     implementation(libs.okhttp)
     implementation(libs.work.runtime.ktx)
     implementation(libs.hilt.work)

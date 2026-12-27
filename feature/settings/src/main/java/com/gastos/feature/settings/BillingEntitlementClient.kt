@@ -61,7 +61,7 @@ class BillingEntitlementClient @Inject constructor(
             .post(body).build()
         try {
             httpClient.newCall(request).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
+                val raw = response.body.string()
                 if (!response.isSuccessful) {
                     val error = runCatching { JSONObject(raw) }.getOrNull()
                     return@use when {

@@ -1,5 +1,6 @@
 package com.gastos.storage
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -146,7 +147,7 @@ class DocumentCaptureStore @Inject constructor(
         val blockingIssues: List<ReviewIssue> = DocumentValidator.blockingIssues(evidence.document)
         if (blockingIssues.isNotEmpty()) return@withContext CaptureSave.ValidationError(blockingIssues)
         // Original draft survives interruptions and restore directory swaps.
-        val promoted: Uri = images.persist(Uri.parse(draft.imageUri))
+        val promoted: Uri = images.persist(draft.imageUri.toUri())
         val currency = defaults?.manualEntryDefaults()?.currency ?: "EUR"
         var committed: Boolean = false
         try {
@@ -222,7 +223,7 @@ class DocumentCaptureStore @Inject constructor(
     }
 
     private fun deleteDraftPhoto(uri: String) {
-        val name: String = Uri.parse(uri).lastPathSegment ?: return
+        val name: String = uri.toUri().lastPathSegment ?: return
         val file: File = File(directory, name)
         if (file.parentFile?.canonicalFile == directory.canonicalFile) file.delete()
     }

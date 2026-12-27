@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DocumentPageLoaderTest {
     @Test fun `immediate next preserves active render and loads only latest requested page`() = runTest {
         val page = MutableStateFlow(0)

@@ -215,7 +215,7 @@ data class FiscalSummary(
  * el bloque 303 en la cabecera ni en Inicio.
  */
 internal fun FiscalSummary.alignedWithQuarter(quarter: QuarterFiscalSummary?): FiscalSummary {
-    if (quarter == null || !quarter.supports303 ||
+    if (quarter == null || !quarter.supports303 || !currency.equals("EUR", true) ||
         period.type != VatPeriodType.QUARTERLY ||
         period.year != quarter.period.year ||
         period.quarter != quarter.period.quarter
@@ -227,6 +227,9 @@ internal fun FiscalSummary.alignedWithQuarter(quarter: QuarterFiscalSummary?): F
         output = quarter.v303.outputBlock,
         input = quarter.v303.inputBlock,
         result = quarter.v303.result71,
+        outputExemptBase = quarter.v303.exemptBase,
+        outputOutOfScopeBase = quarter.v303.outOfScopeBase,
+        irpfWithheld = quarter.v303.outputWithheld,
         quarter = quarter,
         hasRegisteredDocuments = registered,
         alignedWith303 = true
@@ -252,6 +255,7 @@ object VatSummaryCalculator {
     ): FiscalSummary {
         val excluded = linkedMapOf<VatExclusion, Int>()
         var excludedExpenseMissingVat = 0
+        var outputWithheld = ZERO_MONEY
         var outputExemptBase = ZERO_MONEY
         var outputOutOfScopeBase = ZERO_MONEY
 
@@ -266,6 +270,7 @@ object VatSummaryCalculator {
         incomes.filter { inPeriod(it.fecha, period) }.forEach { income ->
             if (income.moneda.uppercase() != currency) { note(VatExclusion.FOREIGN_CURRENCY); return@forEach }
             val components = incomeComponents(income)
+            outputWithheld += components.withholding
             if (components.hasExempt) {
                 outputExemptBase = outputExemptBase.add(components.exemptBase)
                 outputOutOfScopeBase = outputOutOfScopeBase.add(components.outOfScopeBase)
@@ -280,6 +285,7 @@ object VatSummaryCalculator {
         invoices.filter { inPeriod(it.fecha, period) }.forEach { invoice ->
             if (invoice.moneda.uppercase() != currency) { note(VatExclusion.FOREIGN_CURRENCY); return@forEach }
             val components = invoiceComponents(invoice)
+            if (invoice.tipo == InvoiceType.INGRESO) outputWithheld += components.withholding
             if (invoice.tipo == InvoiceType.INGRESO && components.hasExempt) {
                 outputExemptBase = outputExemptBase.add(components.exemptBase)
                 outputOutOfScopeBase = outputOutOfScopeBase.add(components.outOfScopeBase)
@@ -305,7 +311,7 @@ object VatSummaryCalculator {
             output = output,
             input = input,
             result = output.quota.subtract(input.quota).setScale(2, RoundingMode.HALF_UP),
-            irpfWithheld = outputDocs.fold(ZERO_MONEY) { acc, doc -> acc.add(doc.withholding) }.setScale(2, RoundingMode.HALF_UP),
+            irpfWithheld = outputWithheld.setScale(2, RoundingMode.HALF_UP),
             irpfPaid = inputDocs.fold(ZERO_MONEY) { acc, doc -> acc.add(doc.withholding) }.setScale(2, RoundingMode.HALF_UP),
             excluded = excluded,
             excludedExpenseMissingVat = excludedExpenseMissingVat,
@@ -368,13 +374,39 @@ object VatSummaryCalculator {
         val outOfScopeBase: BigDecimal = ZERO_MONEY
     )
 
+    private fun reconciledRate(base: Double, quota: Double, declared: Double?): BigDecimal {
+        if (declared != null && money(base).multiply(BigDecimal.valueOf(declared)).movePointLeft(2)
+                .setScale(2, RoundingMode.HALF_UP).compareTo(money(quota)) == 0
+        ) return moneyOrRate(declared)
+        return moneyOrRate(if (base != 0.0) quota * 100.0 / base else declared ?: 0.0)
+    }
+
     internal fun incomeComponents(income: Income): DocComponents {
+        val components = incomeVatComponents(income)
+        val document = income.evidence?.document
+        val withholding = resolveManualWithholding(
+            existing = components.withholding,
+            explicitAmount = document?.withholdingAmount,
+            irpfPercent = income.irpfPercent,
+            explicitBase = income.fiscalCharges().base,
+            taxable = components.taxable,
+            fallbackGross = income.monto.takeIf { it > 0.0 }?.let {
+                it / (1.0 + (income.ivaPercent ?: 0.0) / 100.0)
+            }
+        )
+        return components.copy(withholding = withholding)
+    }
+
+    private fun incomeVatComponents(income: Income): DocComponents {
         val fromTaxes = componentsOf(income.taxes, null)
+        if (income.taxes.size > 1 && income.fiscalCharges().ambiguousBase) {
+            return fromTaxes.copy(taxable = emptyList(), hasMissingAmount = true)
+        }
         val exempt = income.vatTreatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
         val zeroRated = income.vatTreatment == TaxTreatment.ZERO_RATED
         if (exempt || zeroRated) {
-            // Sin desglose, «monto» es la base informativa de un exento (no hay IVA ni retención).
-            val base = income.evidence?.document?.taxBase ?: income.monto.takeIf { it > 0.0 }
+            val base = income.fiscalCharges().base ?: income.totalDevengado.takeIf { it > 0.0 }
+                ?: income.monto.takeIf { it > 0.0 }
             val taxable = if (zeroRated) {
                 listOf(Component(BigDecimal.ZERO, money(base ?: 0.0), money(0.0)))
             } else emptyList()
@@ -390,11 +422,11 @@ object VatSummaryCalculator {
         val taxable = if (baseComponents.taxable.isNotEmpty()) {
             baseComponents.taxable
         } else {
-            val rate = income.ivaPercent
+            val rate = income.ivaPercent?.takeIf { it != 0.0 } ?: income.evidence?.document?.vatPercent ?: income.ivaPercent
             val docBase = income.evidence?.document?.taxBase
             val docQuota = income.evidence?.document?.vatAmount
             val inferredRate = if (docBase != null && docBase > 0.0 && docQuota != null) {
-                moneyOrRate(docQuota * 100.0 / docBase)
+                reconciledRate(docBase, docQuota, rate)
             } else null
             when {
                 inferredRate != null -> listOf(Component(inferredRate, money(docBase!!), money(docQuota!!)))
@@ -414,22 +446,14 @@ object VatSummaryCalculator {
                 else -> emptyList()
             }
         }
-        val withholding = resolveManualWithholding(
-            existing = baseComponents.withholding,
-            explicitAmount = income.evidence?.document?.withholdingAmount,
-            irpfPercent = income.irpfPercent,
-            explicitBase = income.evidence?.document?.taxBase,
-            taxable = taxable,
-            fallbackGross = income.monto.takeIf { it > 0.0 }?.let {
-                it / (1.0 + (income.ivaPercent ?: 0.0) / 100.0)
-            }
-        )
-        return baseComponents.copy(taxable = taxable, withholding = withholding,
-            hasExempt = baseComponents.hasExempt || exempt)
+        return baseComponents.copy(taxable = taxable)
     }
 
     internal fun invoiceComponents(invoice: Invoice): DocComponents {
         val fromTaxes = componentsOf(invoice.taxes, null)
+        if (invoice.taxes.size > 1 && invoice.fiscalCharges().ambiguousBase) {
+            return fromTaxes.copy(taxable = emptyList(), hasMissingAmount = true)
+        }
         val exempt = invoice.vatTreatment in setOf(TaxTreatment.EXEMPT, TaxTreatment.OUT_OF_SCOPE)
         val zeroRated = invoice.vatTreatment == TaxTreatment.ZERO_RATED
         if (exempt || zeroRated) {
@@ -448,7 +472,9 @@ object VatSummaryCalculator {
         val baseComponents = if (fromTaxes.taxable.isNotEmpty()) {
             fromTaxes
         } else {
-            manualComponents(invoice.baseImponible, invoice.cuotaIva, invoice.ivaPercent)
+            manualComponents(invoice.baseImponible ?: invoice.evidence?.document?.taxBase,
+                invoice.cuotaIva ?: invoice.evidence?.document?.vatAmount,
+                invoice.ivaPercent ?: invoice.evidence?.document?.vatPercent)
         }
         if (baseComponents.hasAmountWithoutRate || baseComponents.hasMissingAmount || baseComponents.hasExempt) {
             return baseComponents
@@ -502,6 +528,7 @@ object VatSummaryCalculator {
         var outOfScopeBase = ZERO_MONEY
 
         taxes.forEach { tax ->
+            if (tax.isSurcharge) return@forEach
             val treatment = tax.treatment
             val exempt = treatment == TaxTreatment.EXEMPT || treatment == TaxTreatment.OUT_OF_SCOPE
             if (exempt) {
@@ -553,9 +580,8 @@ object VatSummaryCalculator {
     /**
      * Desglose declarado a mano en la factura (base y cuota escritas por el usuario).
      *
-     * Si hay base y cuota, el tipo se DEDUCE de ellas: el campo `ivaPercent` de la factura trae 21
-     * por defecto, así que fiarse de él cuando la cuota está a 0 atribuiría un IVA que nadie pagó.
-     * Gana la medición: cuota / base.
+     * Se conserva el tipo declarado si reproduce la cuota al céntimo. Un tipo por defecto
+     * que contradice la cuota del documento no prevalece sobre ella.
      */
     internal fun manualComponents(baseImponible: Double?, cuotaIva: Double?, ivaPercent: Double?): DocComponents {
         if (cuotaIva == null) {
@@ -567,8 +593,8 @@ object VatSummaryCalculator {
             return DocComponents(emptyList(), BigDecimal.ZERO, hasAmountWithoutRate = false, hasExempt = true)
         }
         val base = baseImponible ?: 0.0
-        val rate = if (base != 0.0) cuotaIva * 100.0 / base else (ivaPercent ?: 0.0)
-        val component = Component(moneyOrRate(rate), money(base), money(cuotaIva))
+        val rate = reconciledRate(base, cuotaIva, ivaPercent)
+        val component = Component(rate, money(base), money(cuotaIva))
         return DocComponents(listOf(component), BigDecimal.ZERO, hasAmountWithoutRate = false)
     }
 

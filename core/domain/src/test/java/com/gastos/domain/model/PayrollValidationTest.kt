@@ -18,7 +18,7 @@ class PayrollValidationTest {
         val result = DocumentValidator.validate(payroll())
         assertTrue(result.issues.toString(), result.issues.isEmpty())
         assertEquals(-10.0, result.document.payroll!!.lines[1].amount!!, 0.0)
-        assertNull(result.document.payroll!!.lines.last().quantity)
+        assertNull(result.document.payroll.lines.last().quantity)
         assertNull(result.document.vatPercent)
         assertNull(result.document.priceBasis)
         val income = DocumentEvidence(result.document).toPayroll("synthetic", "photo")
@@ -30,7 +30,7 @@ class PayrollValidationTest {
         val result = DocumentValidator.validate(payroll())
         assertEquals("2026-01-31", result.document.date)
         assertEquals(PayrollDateBasis.PERIOD_END, result.document.payroll!!.dateBasis)
-        assertNull(result.document.payroll!!.paymentDate)
+        assertNull(result.document.payroll.paymentDate)
         assertTrue("date" in result.derivedFields)
         assertEquals(result.document, DocumentValidator.validate(result.document).document)
     }
@@ -105,8 +105,8 @@ class PayrollValidationTest {
         assertTrue(result.issues.toString(), result.issues.isEmpty())
         assertEquals("2026-01-31", result.document.date)
         assertNull(result.document.payroll!!.issueDate)
-        assertEquals("Código: 2025-07-2078", result.document.payroll!!.issueDateText)
-        assertEquals("2026-01-01", result.document.payroll!!.periodStart)
+        assertEquals("Código: 2025-07-2078", result.document.payroll.issueDateText)
+        assertEquals("2026-01-01", result.document.payroll.periodStart)
         assertTrue("payroll.issueDate" in result.derivedFields)
         assertTrue(DocumentValidator.validate(source.copy(payPeriod = "Unclear")).issues.isNotEmpty())
     }

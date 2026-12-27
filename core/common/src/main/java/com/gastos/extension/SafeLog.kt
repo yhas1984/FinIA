@@ -43,12 +43,14 @@ object SafeLog {
 
     /** Incluye la traza completa solo en debug; producción conserva solo el aviso. */
     fun w(tag: String, message: String, throwable: Throwable) {
-        runCatching {
+        try {
             if (BuildConfig.DEBUG) {
                 Log.w(tag, message, throwable)
             } else {
                 Log.w(tag, SafeLogPolicy.RELEASE_WARNING)
             }
+        } catch (_: RuntimeException) {
+            // Logging can be unavailable in local tests. Never fail the caller for a log entry.
         }
     }
 
@@ -59,12 +61,14 @@ object SafeLog {
 
     /** Incluye la traza completa solo en debug; producción conserva solo el tipo. */
     fun e(tag: String, message: String, throwable: Throwable) {
-        runCatching {
+        try {
             if (BuildConfig.DEBUG) {
                 Log.e(tag, message, throwable)
             } else {
                 Log.e(tag, "$message (${throwable::class.java.simpleName})")
             }
+        } catch (_: RuntimeException) {
+            // Logging can be unavailable in local tests. Never fail the caller for a log entry.
         }
     }
 }

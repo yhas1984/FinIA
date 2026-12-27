@@ -1,15 +1,20 @@
-@file:Suppress("DEPRECATION")
 package com.gastos.feature.backup
 
 import android.content.Context
 import com.gastos.domain.model.*
 import com.gastos.repository.*
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Invalidate a fiscal report on a Madrid quarter boundary or when a scheduled document becomes current. */
+internal fun fiscalBookClockKey(invoices: List<Invoice>, incomes: List<Income>, now: Long): String {
+    val period = VatPeriodCalculator.quarterOf(now, java.util.TimeZone.getTimeZone("Europe/Madrid"))
+    val future = invoices.count { it.fecha > now } + incomes.count { it.fecha > now }
+    return "${period.startInclusive}:$future"
+}
 
 /** One-way synchronization. Every queued mutation belongs to one document, account and workbook. */
 @Singleton
@@ -33,15 +38,15 @@ class SheetsSyncManager @Inject constructor(
         val account = sheetsExportService.getLastSignedInAccount() ?: return false
         return sheetsLinkStore.isRecoveryPaused(accountKey(account), getStoredId(account))
     }
-    fun isEnabled(account: GoogleSignInAccount): Boolean = getStoredId(account).isNotBlank()
-    fun getStoredId(account: GoogleSignInAccount): String = sheetsLinkStore.getSpreadsheetId(account)
-    fun setSpreadsheetId(account: GoogleSignInAccount, id: String) {
+    fun isEnabled(account: DriveAccount): Boolean = getStoredId(account).isNotBlank()
+    fun getStoredId(account: DriveAccount): String = sheetsLinkStore.getSpreadsheetId(account)
+    fun setSpreadsheetId(account: DriveAccount, id: String) {
         sheetsLinkStore.setSpreadsheetId(account, id)
         remoteSyncScheduler.schedule()
     }
-    private fun accountKey(account: GoogleSignInAccount): String = SheetsLinkStore.getAccountPreferenceKey(account.id, account.email)
+    private fun accountKey(account: DriveAccount): String = SheetsLinkStore.getAccountPreferenceKey(account.id, account.email)
     private suspend fun enqueue(target: RemoteSyncTarget, id: Long, uuid: String) {
-        val account: GoogleSignInAccount? = sheetsExportService.getLastSignedInAccount()
+        val account: DriveAccount? = sheetsExportService.getLastSignedInAccount()
         remoteSyncOutboxRepository.enqueue(target, id, RemoteSyncAction.UPSERT, documentUuid = uuid,
             accountId = account?.let(::accountKey), spreadsheetId = account?.let(::getStoredId)?.takeIf(String::isNotBlank))
     }
@@ -62,7 +67,7 @@ class SheetsSyncManager @Inject constructor(
     suspend fun prepareExpenseDelete(invoice: Invoice): RemoteSyncOutboxEntity? = prepareDelete(RemoteSyncTarget.EXPENSE_SHEETS, invoice.id, invoice.documentUuid)
     suspend fun prepareIncomeDelete(income: Income): RemoteSyncOutboxEntity? = prepareDelete(RemoteSyncTarget.INCOME_SHEETS, income.id, income.documentUuid)
     private suspend fun prepareDelete(target: RemoteSyncTarget, id: Long, uuid: String): RemoteSyncOutboxEntity? {
-        val account: GoogleSignInAccount? = sheetsExportService.getLastSignedInAccount()
+        val account: DriveAccount? = sheetsExportService.getLastSignedInAccount()
         val destination: Pair<String, String> = if (account != null) {
             val book: String = getStoredId(account).takeIf(String::isNotBlank) ?: return null
             accountKey(account) to book
@@ -96,7 +101,7 @@ class SheetsSyncManager @Inject constructor(
         }
     }
     fun currentOperations(operations: List<RemoteSyncOutboxEntity>): List<RemoteSyncOutboxEntity> {
-        val account: GoogleSignInAccount = sheetsExportService.getLastSignedInAccount() ?: return emptyList()
+        val account: DriveAccount = sheetsExportService.getLastSignedInAccount() ?: return emptyList()
         val book: String = getStoredId(account).takeIf(String::isNotBlank) ?: return emptyList()
         return operations.filter { it.belongsToSheets(accountKey(account), book) }
     }
@@ -105,7 +110,7 @@ class SheetsSyncManager @Inject constructor(
     suspend fun syncChanges(): Int = operationCoordinator.syncMutex.withLock {
         check(premiumStatus.isPremium.value) { "PREMIUM_REQUIRED" }
         check(sheetsExportService.isSignedIn()) { "AUTH_REQUIRED" }
-        val account: GoogleSignInAccount = requireNotNull(sheetsExportService.getLastSignedInAccount())
+        val account: DriveAccount = requireNotNull(sheetsExportService.getLastSignedInAccount())
         val book: String = getStoredId(account).takeIf(String::isNotBlank) ?: error("AUTH_OR_LINK_REQUIRED")
         val key: String = accountKey(account)
         sheetsLinkStore.setRecoveryPaused(key, book, false)
@@ -145,7 +150,7 @@ class SheetsSyncManager @Inject constructor(
         items.mapTo(mutableSetOf()) { it.operationId }
     }
 
-    private suspend fun syncSelected(account: GoogleSignInAccount, book: String, key: String,
+    private suspend fun syncSelected(account: DriveAccount, book: String, key: String,
         items: List<RemoteSyncOutboxEntity>, data: BackupDataset, consumeFailures: Boolean = false, includeSnapshot: Boolean = false) {
         val incomes = mergeIncomes(data.invoices, data.incomes)
         val productsByInvoice = data.products.groupBy { it.invoiceId }
@@ -212,7 +217,7 @@ class SheetsSyncManager @Inject constructor(
 
     private suspend fun processUnlocked(original: RemoteSyncOutboxEntity): Boolean {
         if (!premiumStatus.isPremium.value || !sheetsExportService.isSignedIn()) return false
-        val account: GoogleSignInAccount = sheetsExportService.getLastSignedInAccount() ?: return false
+        val account: DriveAccount = sheetsExportService.getLastSignedInAccount() ?: return false
         val book: String = getStoredId(account).takeIf(String::isNotBlank) ?: return false
         if (original.accountId != null && original.accountId != accountKey(account)) return false
         if (original.spreadsheetId != null && original.spreadsheetId != book) return false
@@ -267,13 +272,16 @@ class SheetsSyncManager @Inject constructor(
     }
 
     private fun summaryFingerprint(data: BackupDataset): String {
-        val calendar = java.util.Calendar.getInstance()
+        val now = System.currentTimeMillis()
+        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Madrid"))
+        calendar.timeInMillis = now
         val years = buildSet {
             add(calendar.get(java.util.Calendar.YEAR))
             data.invoices.forEach { calendar.timeInMillis = it.fecha; add(calendar.get(java.util.Calendar.YEAR)) }
             data.incomes.forEach { calendar.timeInMillis = it.fecha; add(calendar.get(java.util.Calendar.YEAR)) }
         }
         val text = sheetsExportService.fiscalStateFingerprint(years) + "|" + currencyPreference.defaultCurrency.value +
+            "|" + fiscalBookClockKey(data.invoices, data.incomes, now) +
             "|" + SheetsSchema.SCHEMA_VERSION + ":" + SheetsSchema.RENDER_REVISION
         return java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }

@@ -6,6 +6,7 @@ import com.gastos.domain.model.ChatMessageRecord
 import com.gastos.domain.model.Income
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.InvoiceType
+import com.gastos.domain.model.Product
 import com.gastos.feature.backup.InvoiceDriveService
 import com.gastos.feature.backup.InvoiceDriveUploadResult
 import com.gastos.feature.backup.RemoteSyncOutboxRepository
@@ -340,6 +341,71 @@ class ChatbotViewModelTest {
         assertFalse(fixture.persistedMessages.last().includeInContext)
     }
 
+    @Test
+    fun `monthly spending uses saved expenses without a key or a model call`(): Unit = runTest(dispatcher) {
+        val fixture: Fixture = spendingFixture(isPremium = false)
+        every { fixture.aiService.isConfigured() } returns false
+        val model: ChatbotViewModel = fixture.createViewModel()
+        advanceUntilIdle()
+        model.sendMessage("cuanto he gastado este mes?")
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.messages.last().text().contains("Total 6,20"))
+        assertEquals(listOf("user", "model"), fixture.persistedMessages.map { it.role })
+        assertFalse(fixture.persistedMessages.last().includeInContext)
+        verify(exactly = 0) { fixture.productRepository.getAllProducts() }
+        coVerify(exactly = 0) { fixture.productRepository.getExpenseProductsByDateRange(any(), any()) }
+        coVerify(exactly = 0) { fixture.aiService.processCommand(any()) }
+    }
+
+    @Test
+    fun `premium product spending uses printed line amounts and known tax without streaming`(): Unit = runTest(dispatcher) {
+        val fixture: Fixture = spendingFixture(isPremium = true)
+        val model: ChatbotViewModel = fixture.createViewModel()
+        advanceUntilIdle()
+        model.sendMessage("cuanto gaste en banana este mes.")
+        advanceUntilIdle()
+        val response: String = model.uiState.value.messages.last().text()
+        assertTrue(response, response.contains("Total 3,35"))
+        assertFalse(response.contains("6,20"))
+        assertEquals(2, fixture.persistedMessages.size)
+        verify(exactly = 0) { fixture.aiService.processCommandStreaming(any()) }
+        coVerify(exactly = 0) { fixture.aiService.processCommand(any()) }
+        coVerify(exactly = 0) { fixture.aiService.queryData(any()) }
+    }
+
+    @Test
+    fun `missing tax is reported instead of returning an exact product total`(): Unit = runTest(dispatcher) {
+        val fixture: Fixture = spendingFixture(isPremium = true)
+        coEvery { fixture.productRepository.getExpenseProductsByDateRange(any(), any()) } returns listOf(
+            Product(invoiceId = 1, descripcion = "Banana", precioUnitario = 2.0, pricesIncludeTax = false, ivaAmount = null))
+        val model: ChatbotViewModel = fixture.createViewModel()
+        advanceUntilIdle()
+        model.sendMessage("¿Cuánto he gastado en banana este mes?")
+        advanceUntilIdle()
+        val response: String = model.uiState.value.messages.last().text()
+        assertTrue(response, response.contains(com.gastos.common.R.string.taxes_partial_products.toString()))
+        assertTrue(response, response.contains(R.string.total_unavailable.toString()))
+    }
+
+    private fun spendingFixture(isPremium: Boolean): Fixture = fixture(isPremium).also { fixture ->
+        every { fixture.context.resources.configuration.locales[0] } returns java.util.Locale.forLanguageTag("es-ES")
+        every { fixture.context.getString(R.string.chatbot_report_total_line, any()) } answers {
+            "Total " + secondArg<Array<out Any>>().single()
+        }
+        val invoice: Invoice = Invoice(id = 1, fecha = System.currentTimeMillis(), proveedor = "Test",
+            tipo = InvoiceType.GASTO, total = 6.20)
+        every { fixture.invoiceRepository.getInvoicesByDateRange(any(), any()) } returns flowOf(listOf(
+            invoice, invoice.copy(id = 2, tipo = InvoiceType.INGRESO), invoice.copy(id = 3, fecha = 1L)))
+        every { fixture.exchangeRateProvider.convert(any(), "EUR", "EUR") } answers { firstArg<Double>() }
+        coEvery { fixture.productRepository.getExpenseProductsByDateRange(any(), any()) } returns listOf(
+            Product(id = 1, invoiceId = 1, descripcion = "BANANA", precioUnitario = 1.99, cantidad = 0.58, subtotal = 1.15),
+            Product(id = 2, invoiceId = 1, descripcion = "Banana KG", precioUnitario = 2.0, pricesIncludeTax = false,
+                ivaPercent = 10.0, ivaAmount = 0.20),
+            Product(id = 3, invoiceId = 1, descripcion = "Batido de banana", precioUnitario = 2.85),
+            Product(id = 4, invoiceId = 2, descripcion = "Banana", precioUnitario = 6.20),
+            Product(id = 5, invoiceId = 3, descripcion = "Banana", precioUnitario = 6.20))
+    }
+
     private fun fixture(isPremium: Boolean): Fixture {
         val aiService = mockk<AIService>()
         val context = mockk<Context>(relaxed = true)
@@ -365,6 +431,7 @@ class ChatbotViewModelTest {
         }
 
         every { aiService.isConfigured() } returns true
+        every { context.resources.getQuantityString(any(), any(), *anyVararg()) } answers { firstArg<Int>().toString() }
         every { context.getString(any()) } answers { firstArg<Int>().toString() }
         every { context.getString(any(), any()) } answers { firstArg<Int>().toString() }
         every { context.getString(any(), any(), any()) } answers { firstArg<Int>().toString() }

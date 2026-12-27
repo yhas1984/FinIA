@@ -3,7 +3,6 @@ package com.gastos.feature.backup
 
 import com.gastos.domain.model.*
 import com.gastos.repository.*
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import io.mockk.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -123,7 +122,7 @@ class SheetsSyncSafetyTest {
     }
 
     private class Fixture {
-        val account = mockk<GoogleSignInAccount> { every { id } returns "account"; every { email } returns "synthetic@example.test" }
+        val account = mockk<DriveAccount> { every { id } returns "account"; every { email } returns "synthetic@example.test" }
         val export = mockk<SheetsExportService>(relaxed=true) {
             every { getLastSignedInAccount() } returns account
             every { isSignedIn() } returns true

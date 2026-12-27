@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gastos.domain.model.*
+import com.gastos.extension.runBestEffort
 import com.gastos.repository.*
 import com.gastos.feature.backup.InvoiceDriveService
 import com.gastos.feature.backup.SheetsSyncManager
@@ -54,11 +55,11 @@ class MovementDetailViewModel @Inject constructor(
             try {
                 value.invoice?.let { invoice ->
                     sheets.deleteLocal(invoice) { if (deleteRemote) drive.enqueueDelete(invoice, consent = true, prepared = true) }
-                    runCatching { images.delete(invoice.imagenUri) }
+                    runBestEffort("Delete local image") { images.delete(invoice.imagenUri) }
                 }
                 value.income?.let { income ->
                     sheets.deleteLocal(income) { if (deleteRemote) drive.enqueueDelete(income, consent = true, prepared = true) }
-                    runCatching { images.delete(income.imagenUri) }
+                    runBestEffort("Delete local image") { images.delete(income.imagenUri) }
                 }
                 _state.update { it.copy(busy = false, deleted = true) }
             } catch (cancelled: CancellationException) { throw cancelled }

@@ -1,0 +1,12 @@
+<es-ES>
+• Abre el asistente desde Inicio y consulta tus gastos sin configurar Gemini ni tener una suscripción.
+• El desglose de productos muestra las cantidades con decimales y distingue entre kilos, litros y unidades.
+</es-ES>
+<es-419>
+• Abre el asistente desde Inicio y consulta tus gastos sin configurar Gemini ni tener una suscripción.
+• El detalle de productos muestra las cantidades con decimales y distingue entre kilos, litros y unidades.
+</es-419>
+<en-US>
+• Open the assistant from Home and check your spending without setting up Gemini or subscribing.
+• Product breakdowns now show fractional quantities and distinguish weight, volume and individual items.
+</en-US>

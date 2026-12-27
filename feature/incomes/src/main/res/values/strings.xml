@@ -71,7 +71,7 @@
     <string name="income_internal_record_notice">Registro interno. FinAI no emite facturas.</string>
     <string name="income_client_tax_id">NIF del cliente</string>
     <string name="income_vat_treatment_section">Tratamiento IVA</string>
-    <string name="income_vat_zero_donation">0 % donativo</string>
+    <string name="income_vat_zero_donation">Donativo al 0 %</string>
     <string name="income_vat_exempt_art20">Exenta art. 20</string>
     <string name="income_vat_outside_spain">Cliente fuera de España</string>
 </resources>

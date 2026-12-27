@@ -39,7 +39,7 @@ internal object TrimestresSheet {
             rows += listOf("130", "04 (${rate(summary.v130.ratePercent)} %)",
                 summary.v130.rate04.toDouble(), "Si 03 > 0")
             rows += listOf("130", "05 Pagos previos", summary.v130.previous05.toDouble(),
-                "Precargado de 07 positivas; editable")
+                if (summary.period.quarter == 1) "Sin pagos anteriores" else "07 positivas anteriores · corregir en la app")
             rows += listOf("130", "06 Retenciones", summary.v130.withholdings06.toDouble(), "Actividad")
             rows += listOf("130", "07 Resultado previo", summary.v130.result07.toDouble(), "04 − 05 − 06")
             rows += listOf("130", "12 Resultado previo a minorar", summary.v130.box12.toDouble(), "max(07 + 11, 0)")
@@ -59,7 +59,7 @@ internal object TrimestresSheet {
         rows += listOf("Notas", "Supuestos", "España peninsular y Baleares, régimen general, estimación directa, EUR y Europe/Madrid.",
             "Actividad no agrícola")
         summary.setupWarning?.let { rows += listOf("Aviso", it, "", "") }
-        summary.warnings.forEach { warning -> rows += listOf("Aviso", warning, "", "") }
+        summary.warnings.filterNot { it == summary.setupWarning }.forEach { warning -> rows += listOf("Aviso", warning, "", "") }
         summary.notIncluded.forEach { item -> rows += listOf("No incluye", item, "", "") }
         return rows
     }
@@ -71,7 +71,7 @@ internal object TrimestresSheet {
     fun yearRows(summaries: List<QuarterFiscalSummary>): List<List<Any>> {
         if (summaries.isEmpty()) return emptyList()
         val rows = mutableListOf<List<Any>>()
-        rows += listOf("Año", "Trimestres del año (acumulado)", "", "Parámetros ${summaries.first().period.year}")
+        rows += listOf("Año", "303 trimestral · 130 con base acumulada", "", "Parámetros ${summaries.first().period.year}")
         summaries.forEach { summary ->
             val label = summary.period.label()
             if (summary.supports303) {

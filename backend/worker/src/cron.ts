@@ -54,6 +54,62 @@ async function collectAll(
   return rows;
 }
 
+// Read again under a transaction. The original scan may predate a deletion,
+// renewal or change of ownership. Never write the scanned document back.
+async function updatePurchases(
+  deps: Deps,
+  rows: QueryResult[],
+  patch: (row: QueryResult, current: QueryResult["data"]) => Record<string, unknown> | null,
+): Promise<number> {
+  let total = 0;
+  for (let offset = 0; offset < rows.length; offset += PAGE_SIZE) {
+    const chunk = rows.slice(offset, offset + PAGE_SIZE);
+    total += await deps.firestore.runTransaction(async tx => {
+      const documents = await tx.getMany(chunk.map(row => row.path));
+      let changed = 0;
+      chunk.forEach((row, i) => {
+        const current = documents[i];
+        if (!current || current.uid !== row.data.uid || current.vinculado_uid !== row.data.vinculado_uid) return;
+        if (current.retener_hasta_ms != null && !current.uid && !current.vinculado_uid) return;
+        const changes = patch(row, current);
+        if (!changes) return;
+        const updated = { ...current, ...changes };
+        delete updated.retener_hasta_ms;
+        tx.set(row.path, updated);
+        changed++;
+      });
+      return changed;
+    });
+  }
+  return total;
+}
+
+async function purgeRetained(deps: Deps, nowMs: number): Promise<number> {
+  let total = 0;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await deps.firestore.runTransaction(async tx => {
+      const rows = await tx.query("entitlements", {
+        field: "retener_hasta_ms", op: "<", value: nowMs,
+      }, PAGE_SIZE);
+      let deleted = 0;
+      for (const { path, data } of rows) {
+        if (data.uid || data.vinculado_uid) {
+          // Repair old purchases restored before the retention flag was cleared.
+          delete data.retener_hasta_ms;
+          tx.set(path, data);
+        } else {
+          tx.delete(path);
+          deleted++;
+        }
+      }
+      return { size: rows.length, deleted };
+    });
+    total += result.deleted;
+    if (result.size < PAGE_SIZE) break;
+  }
+  return total;
+}
+
 async function reconcileVoidedPurchases(env: Env, deps: Deps, nowMs: number): Promise<number> {
   if (!env.PLAY_PACKAGE_NAME) return 0;
   const startMs = nowMs - 30 * 24 * 60 * 60 * 1000;
@@ -82,7 +138,8 @@ async function reconcileVoidedPurchases(env: Env, deps: Deps, nowMs: number): Pr
     if (!byHash.has(hash)) byHash.set(hash, purchase);
   }
 
-  const updates: Array<{ path: string; data: Record<string, unknown> }> = [];
+  const updates: QueryResult[] = [];
+  const decisions = new Map<string, { estado: string; status: string }>();
   const hashes = [...byHash.keys()];
   for (let offset = 0; offset < hashes.length; offset += PAGE_SIZE) {
     const chunk = hashes.slice(offset, offset + PAGE_SIZE);
@@ -139,21 +196,17 @@ async function reconcileVoidedPurchases(env: Env, deps: Deps, nowMs: number): Pr
         }
       }
 
-      updates.push({
-        path: `entitlements/${hash}`,
-        data: {
-          ...raw,
-          estado,
-          // Legacy field for backend/billing reconciliation.
-          status,
-          updated_at: isoSeconds(nowMs),
-          updatedAt: nowMs,
-        },
-      });
+      const path = `entitlements/${hash}`;
+      updates.push({ path, data: raw });
+      decisions.set(path, { estado, status });
     }
   }
-  await deps.firestore.batchSet(updates);
-  return updates.length;
+  return updatePurchases(deps, updates, (row, current) => {
+    if (current.updated_at !== row.data.updated_at || current.updatedAt !== row.data.updatedAt ||
+        current.estado !== row.data.estado || current.status !== row.data.status ||
+        current.fin_periodo_ms !== row.data.fin_periodo_ms) return null;
+    return { ...decisions.get(row.path), updated_at: isoSeconds(nowMs), updatedAt: nowMs };
+  });
 }
 
 export async function runScheduled(env: Env, deps: Deps): Promise<ScheduledResult> {
@@ -169,22 +222,12 @@ export async function runScheduled(env: Env, deps: Deps): Promise<ScheduledResul
     op: "==",
     value: "subscription",
   });
-  const toExpire = subscriptions.filter((row) => {
-    const estado = row.data.estado;
-    const fin = Number(row.data.fin_periodo_ms ?? 0);
-    const activeLike =
-      estado === "ACTIVA" || estado === "EN_GRACIA" || estado === "CANCELADA_CON_ACCESO";
-    return activeLike && fin > 0 && fin < nowMs;
-  });
-  await deps.firestore.batchSet(
-    toExpire.map((row) => ({
-      path: row.path,
-      data: {
-        ...row.data,
-        estado: "EXPIRADA",
-        updated_at: isoSeconds(nowMs),
-      },
-    })),
+  const expired = (data: QueryResult["data"]) =>
+    ["ACTIVA", "EN_GRACIA", "CANCELADA_CON_ACCESO"].includes(String(data.estado)) &&
+    data.tipo === "subscription" && Number(data.fin_periodo_ms) > 0 && Number(data.fin_periodo_ms) < nowMs;
+  const entitlementsExpired = await updatePurchases(
+    deps, subscriptions.filter(row => expired(row.data)),
+    (_, current) => expired(current) ? { estado: "EXPIRADA", updated_at: isoSeconds(nowMs) } : null,
   );
 
   const voidedRevoked = await reconcileVoidedPurchases(env, deps, nowMs);
@@ -194,11 +237,7 @@ export async function runScheduled(env: Env, deps: Deps): Promise<ScheduledResul
     op: "<",
     value: nowMs - 60 * 24 * 60 * 60 * 1000,
   });
-  const entitlementsPurged = await deleteAll(deps, "entitlements", {
-    field: "retener_hasta_ms",
-    op: "<",
-    value: nowMs,
-  });
+  const entitlementsPurged = await purgeRetained(deps, nowMs);
   const deletedAccountsPurged = await deleteAll(deps, "deleted_accounts", {
     field: "tombstone_hasta_ms",
     op: "<",
@@ -207,7 +246,7 @@ export async function runScheduled(env: Env, deps: Deps): Promise<ScheduledResul
 
   return {
     idempotencyDeleted,
-    entitlementsExpired: toExpire.length,
+    entitlementsExpired,
     voidedRevoked,
     quotasPurged,
     entitlementsPurged,

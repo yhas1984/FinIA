@@ -149,7 +149,7 @@ fun EditIncomeScreen(
                         uiState.isAutonomo -> stringResource(R.string.collected_amount_review_base)
                         else -> stringResource(R.string.amount)
                     },
-                    ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true,
+                    field = ManualField.AMOUNT, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedButton(
@@ -173,7 +173,7 @@ fun EditIncomeScreen(
                 else -> stringResource(R.string.concept)
             }
             ManualTextField(form.concepto, viewModel::updateConcepto, conceptLabel,
-                ManualField.CONCEPT, uiState.fieldErrors, uiState.validationAttempt)
+                field = ManualField.CONCEPT, errors = uiState.fieldErrors, attempt = uiState.validationAttempt)
 
             // IRPF visible en S04b solo en Autónomo
             if (uiState.isAutonomo) {
@@ -418,8 +418,8 @@ fun EditIncomeScreen(
             key(form.documentKind) {
                 ManualFormSection(stringResource(com.gastos.common.R.string.essential_payroll), ManualSection.PAYROLL, uiState.fieldErrors, uiState.validationAttempt,
                     initiallyExpanded = form.documentKind == "nomina") {
-                    ManualTextField(form.totalDevengado, viewModel::updateTotalDevengado, stringResource(R.string.gross_amount), ManualField.GROSS, uiState.fieldErrors, uiState.validationAttempt, true)
-                    ManualTextField(form.totalNeto, viewModel::updateTotalNeto, stringResource(R.string.net_amount), ManualField.NET, uiState.fieldErrors, uiState.validationAttempt, true)
+                    ManualTextField(form.totalDevengado, viewModel::updateTotalDevengado, stringResource(R.string.gross_amount), field = ManualField.GROSS, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
+                    ManualTextField(form.totalNeto, viewModel::updateTotalNeto, stringResource(R.string.net_amount), field = ManualField.NET, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
                     listOf(Triple("workerId", form.workerId, R.string.document_worker), Triple("payPeriod", form.payPeriod, R.string.document_period),
                         Triple("payrollReference", form.payrollReference, R.string.document_payroll_reference)).forEach { (field, value, label) ->
                         ManualTextField(value, { viewModel.updateDocumentField(field, it) }, stringResource(label))
@@ -458,11 +458,11 @@ fun EditIncomeScreen(
                     }
                 }
                 if (form.taxes.isEmpty()) ManualTextField(form.ivaPercent, viewModel::updateIvaPercent, stringResource(R.string.vat_percent),
-                    ManualField.VAT, uiState.fieldErrors, uiState.validationAttempt, true)
+                    field = ManualField.VAT, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
                 if (form.taxes.none { it.effect == com.gastos.domain.model.TaxEffect.WITHHOLDING }) ManualTextField(form.irpfPercent, viewModel::updateIrpfPercent, stringResource(R.string.irpf_percent),
-                    ManualField.WITHHOLDING, uiState.fieldErrors, uiState.validationAttempt, true)
-                if (form.taxes.isNotEmpty() || uiState.needsBaseReview) ManualTextField(form.taxBase, viewModel::updateTaxBase, stringResource(com.gastos.common.R.string.taxes_base), ManualField.BASE, uiState.fieldErrors, uiState.validationAttempt, true)
-                ManualErrorTarget(ManualField.TAX_BREAKDOWN, uiState.fieldErrors, uiState.validationAttempt) { target, error ->
+                    field = ManualField.WITHHOLDING, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
+                if (form.taxes.isNotEmpty() || uiState.needsBaseReview) ManualTextField(form.taxBase, viewModel::updateTaxBase, stringResource(com.gastos.common.R.string.taxes_base), field = ManualField.BASE, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
+                ManualErrorTarget(field = ManualField.TAX_BREAKDOWN, errors = uiState.fieldErrors, attempt = uiState.validationAttempt) { target, error ->
                     Column(target) {
                         com.gastos.common.TaxBreakdownEditor(form.taxes, form.moneda, locale, viewModel::updateTaxes, { viewModel.addTax(locale) }, showDisclosure = false)
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

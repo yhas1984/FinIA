@@ -1,6 +1,7 @@
 package com.gastos.repository.impl
 
 import androidx.room.withTransaction
+import com.gastos.extension.runBestEffort
 import com.gastos.local.database.AppDatabase
 import com.gastos.domain.model.documentIdentity
 import com.gastos.data.local.entity.toDomain
@@ -55,7 +56,7 @@ class IncomeRepositoryImpl @Inject constructor(
             DocumentGuard(database).check(income.documentIdentity())
             incomeDao.insertIncomeEntity(com.gastos.storage.CategoryCatalog(database).assign(income).toEntity().copy(updatedAt = System.currentTimeMillis()))
         }
-        runCatching { reviewTracker?.recordEntryCreated(LocalDate.now().toEpochDay()) }
+        runBestEffort("Record income for review") { reviewTracker?.recordEntryCreated(LocalDate.now().toEpochDay()) }
         return incomeId
     }
 

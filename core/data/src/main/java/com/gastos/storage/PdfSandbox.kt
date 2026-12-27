@@ -1,11 +1,13 @@
 package com.gastos.storage
 
+import androidx.core.graphics.createBitmap
 import android.app.Service
 import android.content.*
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.*
+import androidx.core.os.ParcelCompat
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.coroutines.resume
@@ -17,17 +19,17 @@ class PdfSandboxService : Service() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code !in 1..2) return super.onTransact(code, data, reply, flags)
             try {
-                val source: ParcelFileDescriptor = requireNotNull(data.readParcelable(ParcelFileDescriptor::class.java.classLoader))
+                val source: ParcelFileDescriptor = requireNotNull(ParcelCompat.readParcelable(data, ParcelFileDescriptor::class.java.classLoader, ParcelFileDescriptor::class.java))
                 PdfRenderer(source).use { renderer ->
                     if (code == 1) { reply?.writeNoException(); reply?.writeInt(renderer.pageCount) }
                     else {
                         val index: Int = data.readInt()
-                        val destination: ParcelFileDescriptor = requireNotNull(data.readParcelable(ParcelFileDescriptor::class.java.classLoader))
+                        val destination: ParcelFileDescriptor = requireNotNull(ParcelCompat.readParcelable(data, ParcelFileDescriptor::class.java.classLoader, ParcelFileDescriptor::class.java))
                         destination.use { output ->
                             renderer.openPage(index).use { page ->
                                 require(page.width > 0 && page.height > 0)
                                 val scale: Double = 1600.0 / maxOf(page.width, page.height)
-                                val bitmap: Bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                                val bitmap: Bitmap = createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1))
                                 try {
                                     bitmap.eraseColor(Color.WHITE)
                                     page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

@@ -1,5 +1,6 @@
 package com.gastos.feature.invoices
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.domain.model.listEntry
 import app.cash.turbine.test
@@ -66,7 +67,7 @@ class InvoicesViewModelTest {
         val premium = mockk<PremiumStatusProvider>()
         every { premium.isPremium } returns MutableStateFlow(false)
         val context = mockk<Context>()
-        return InvoicesViewModel(context, repo, sync, exchange, currency, drive, imageStorage, premium)
+        return InvoicesViewModel(context, repo, sync, exchange, currency, drive, imageStorage, premium, savedStateHandle = SavedStateHandle())
     }
 
     @Test fun `selecting the active type does not start an endless loading state`() = runTest(dispatcher) {
@@ -215,7 +216,7 @@ class InvoicesViewModelTest {
             while (state.isLoading || state.invoices.size != 2) state = awaitItem()
             assertEquals(20.0, state.totalGastosConvertido!!, 0.001)
             assertEquals(2, state.conversion!!.recordCount)
-            assertEquals(1, state.conversion!!.excluded.size)
+            assertEquals(1, state.conversion.excluded.size)
             vm.filterByPeriod(null, null)
             while (vm.uiState.value.invoices.size != 3) awaitItem()
             assertEquals(30.0, vm.uiState.value.totalGastosConvertido!!, 0.001)

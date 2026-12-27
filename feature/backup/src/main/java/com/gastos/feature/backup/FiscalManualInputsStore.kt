@@ -1,5 +1,6 @@
 package com.gastos.feature.backup
 
+import androidx.core.content.edit
 import android.content.Context
 import java.math.BigDecimal
 
@@ -23,23 +24,23 @@ class FiscalManualInputsStore(context: Context) {
             quarter = quarter,
             amortizations = value("amortizations"),
             hardToJustifyAdjustment = value("hard"),
-            previous130Payments = if (previousForced) value("previous130") else null,
+            previous130Payments = if (quarter > 1 && previousForced) value("previous130") else null,
             vatCompensation = value("vatCompensation"),
-            prior130NegativeBalance = value("previousNegatives")
+            prior130NegativeBalance = if (quarter > 1) value("previousNegatives") else BigDecimal.ZERO
         )
     }
 
     fun save(inputs: FiscalManualInputs) {
         val prefix = key(inputs.year, inputs.quarter)
-        val previous = inputs.previous130Payments
-        preferences.edit()
-            .putString("${prefix}_amortizations", inputs.amortizations.toPlainString())
-            .putString("${prefix}_hard", inputs.hardToJustifyAdjustment.toPlainString())
-            .putBoolean("${prefix}_previous130_forced", previous != null)
-            .putString("${prefix}_previous130", (previous ?: BigDecimal.ZERO).toPlainString())
-            .putString("${prefix}_vatCompensation", inputs.vatCompensation.toPlainString())
-            .putString("${prefix}_previousNegatives", inputs.prior130NegativeBalance.toPlainString())
-            .apply()
+        val previous = inputs.previous130Payments.takeIf { inputs.quarter > 1 }
+        preferences.edit {
+            putString("${prefix}_amortizations", inputs.amortizations.toPlainString())
+            remove("${prefix}_hard")
+            putBoolean("${prefix}_previous130_forced", previous != null)
+            putString("${prefix}_previous130", (previous ?: BigDecimal.ZERO).toPlainString())
+            putString("${prefix}_vatCompensation", inputs.vatCompensation.toPlainString())
+            putString("${prefix}_previousNegatives", if (inputs.quarter > 1) inputs.prior130NegativeBalance.toPlainString() else "0")
+        }
     }
 
     private fun key(year: Int, quarter: Int) = "y${year}q$quarter"

@@ -70,6 +70,10 @@ mutar la lista.
 ## Cuota y modelos
 
 - 150 escaneos + 150 consultas por ciclo mensual.
+- Solo cuando Google Play devuelve [`testPurchase`](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.subscriptionsv2)
+  se usa el período `test_<vencimiento en milisegundos UTC>`. Una nueva consulta del mismo
+  ciclo conserva el consumo. Las renovaciones aceleradas del mismo día tienen cuotas
+  independientes. La aplicación no puede activar este modo mediante el cuerpo de la petición.
 - Imagen: 1 escaneo. PDF: `ceil(páginas / 5)`, máximo 20 páginas.
 - Aviso al 80 % (`>= 120`) en cabecera y `aviso_80_por_ciento`.
 - Al 100 %: `429 CUOTA_AGOTADA` con `fecha_reinicio` y `fallback` a modo manual/BYOK.
@@ -85,7 +89,9 @@ mutar la lista.
   lista conserva `gemini-4-hydrogen` mientras siga disponible para permitir rollback por
   variable sin desplegar código. Máximo 6 turnos / 12 mensajes, 2.000 caracteres por mensaje y
   16.000 totales. Acepta el formato canónico `{ rol, texto }` y, defensivamente, strings
-  (`["hola"]` → `{ rol: "user", texto: "hola" }`).
+  (`["hola"]` → `{ rol: "user", texto: "hola" }`). Si el proveedor rechaza la autenticación
+  o la petición, agota la cuota global o supera el tiempo de espera, el Worker devuelve
+  la consulta reservada sin llamar al modelo de respaldo.
 - Los PDFs grandes (> 1,5 MiB por defecto) se suben a la Files API de Gemini para no convertir
   10 MiB a Base64 en el Worker; se borran al terminar. La URL de subida se valida contra el
   origen oficial de Gemini antes de enviar la API key.
@@ -186,15 +192,28 @@ muestra únicamente el hash. No necesita secretos del Worker y no toca `backend/
 
 ## Despliegue
 
-No se ha ejecutado ningún despliegue desde este repositorio. Cuando el usuario lo autorice:
+El [informe de suscripciones de prueba](../../SUSCRIPCION-GOOGLE-PLAY.md) identifica la versión
+de `finai-ai-proxy` que corrige las renovaciones posteriores al [despliegue inicial](../../DESPLIEGUE-CLOUDFLARE.md).
+Estos comandos consultan la versión activa y preparan otra sin cambiar el tráfico.
 
 ```bash
 cd backend/worker
-npx wrangler deploy
+npm ci
+npm run typecheck
+npm test
+npx wrangler deployments status --name finai-ai-proxy
+npx wrangler versions upload --name finai-ai-proxy --strict --keep-vars --dry-run
 ```
 
-Antes de desplegar hay que crear la suscripción `finai_ai_150` en Play Console, vincular la
-cuenta de servicio, confirmar la base Firestore (`finai` o `(default)`) y cargar los secretos.
+En un entorno nuevo hay que crear la suscripción `finai_ai_150` en Play Console, vincular
+la cuenta de servicio, confirmar la base Firestore (`finai` o `(default)`) y cargar los secretos.
+
+Para publicar, ejecuta el último comando sin `--dry-run`. Comprueba los enlaces a recursos,
+la configuración, `GET /healthz` y las solicitudes CORS de chat y OCR en la URL de vista previa.
+Antes de activar la versión, comprueba que el despliegue de origen sigue siendo el esperado.
+Con el identificador de versión validado en `VERSION_ID`, ejecuta
+`npx wrangler versions deploy "${VERSION_ID}@100%" --name finai-ai-proxy`.
+Verifica de nuevo el porcentaje de tráfico y las respuestas HTTP en producción.
 
 ## Limitaciones conocidas
 

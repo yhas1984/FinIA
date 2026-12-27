@@ -272,7 +272,7 @@ fun EditInvoiceScreen(
             // 2. Total + EUR · Cambiar
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 ManualTextField(form.total, { viewModel.updateTotal(it, locale) }, stringResource(R.string.total),
-                    ManualField.AMOUNT, uiState.fieldErrors, uiState.validationAttempt, numeric = true, modifier = Modifier.weight(1f))
+                    field = ManualField.AMOUNT, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true, modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = { showCurrencySheet = true },
                     enabled = !uiState.isSaving,
@@ -457,7 +457,7 @@ fun EditInvoiceScreen(
 
             // 4. Proveedor (opcional con confirmación)
             ManualTextField(form.proveedor, viewModel::updateProveedor, stringResource(R.string.provider),
-                ManualField.CONCEPT, uiState.fieldErrors, uiState.validationAttempt)
+                field = ManualField.CONCEPT, errors = uiState.fieldErrors, attempt = uiState.validationAttempt)
             // Fecha
             OutlinedTextField(
                     shape = EssentialLayout.fieldShape, colors = essentialFieldColors(),
@@ -623,12 +623,12 @@ fun EditInvoiceScreen(
             ManualFormSection(stringResource(com.gastos.common.R.string.essential_taxes), ManualSection.TAXES, uiState.fieldErrors, uiState.validationAttempt,
                 summary = manualTaxSummary(form.taxes, form.ivaPercent, locale)) {
                 if (form.taxes.isEmpty()) ManualTextField(form.ivaPercent, { viewModel.updateIvaPercent(it, locale) }, stringResource(R.string.vat_percent),
-                    ManualField.VAT, uiState.fieldErrors, uiState.validationAttempt, true)
+                    field = ManualField.VAT, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
                 if (form.taxes.none { it.effect == com.gastos.domain.model.TaxEffect.WITHHOLDING }) ManualTextField(form.irpfPercent, { viewModel.updateIrpfPercent(it, locale) }, stringResource(R.string.irpf_percent),
-                    ManualField.WITHHOLDING, uiState.fieldErrors, uiState.validationAttempt, true)
-                ManualTextField(form.baseImponible, viewModel::updateBaseImponible, stringResource(R.string.tax_base), ManualField.BASE, uiState.fieldErrors, uiState.validationAttempt, true)
-                ManualTextField(form.cuotaIva, viewModel::updateCuotaIva, stringResource(if (form.taxes.isEmpty()) R.string.vat_amount else com.gastos.common.R.string.taxes_total_label), ManualField.TAX_AMOUNT, uiState.fieldErrors, uiState.validationAttempt, true)
-                ManualErrorTarget(ManualField.TAX_BREAKDOWN, uiState.fieldErrors, uiState.validationAttempt) { target, error ->
+                    field = ManualField.WITHHOLDING, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
+                ManualTextField(form.baseImponible, viewModel::updateBaseImponible, stringResource(R.string.tax_base), field = ManualField.BASE, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
+                ManualTextField(form.cuotaIva, viewModel::updateCuotaIva, stringResource(if (form.taxes.isEmpty()) R.string.vat_amount else com.gastos.common.R.string.taxes_total_label), field = ManualField.TAX_AMOUNT, errors = uiState.fieldErrors, attempt = uiState.validationAttempt, numeric = true)
+                ManualErrorTarget(field = ManualField.TAX_BREAKDOWN, errors = uiState.fieldErrors, attempt = uiState.validationAttempt) { target, error ->
                     Column(target) {
                         com.gastos.common.TaxBreakdownEditor(form.taxes, form.moneda, locale, viewModel::updateTaxes, { viewModel.addTax(locale) }, showDisclosure = false)
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

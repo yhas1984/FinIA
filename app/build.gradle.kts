@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.devtools.ksp)
     alias(libs.plugins.hilt.android)
@@ -8,7 +7,10 @@ plugins {
 
 // Firebase solo se activa si el proyecto trae su google-services.json. Sin el archivo, CI y
 // builds locales compilan igual y Firebase Auth degrada a "no disponible" en runtime.
-if (file("google-services.json").exists()) {
+// UI fixtures overwrite preferences and insert synthetic records. Keep them out of the
+// normal development install. The isolated package does not use a Firebase project.
+val isolatedUiTests = providers.gradleProperty("isolatedUiTests").orNull == "true"
+if (file("google-services.json").exists() && !isolatedUiTests) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -18,6 +20,7 @@ val releaseRequested = gradle.startParameter.taskNames.any { name ->
     name == "bundleRelease" || name == "assembleRelease" ||
         name.endsWith(":bundleRelease") || name.endsWith(":assembleRelease")
 }
+check(!releaseRequested || !isolatedUiTests) { "isolatedUiTests is for debug tests only" }
 if (releaseRequested && !file("google-services.json").exists()) {
     throw GradleException(
         "Release con cuentas exige app/google-services.json (Firebase finai-501616). " +
@@ -26,22 +29,26 @@ if (releaseRequested && !file("google-services.json").exists()) {
 }
 
 android {
-    sourceSets.getByName("androidTest").assets.srcDir("../core/data/schemas")
+    lint { lintConfig = rootProject.file("gradle/lint-google-http-client.xml") }
+
+    sourceSets.getByName("androidTest").assets.directories += "../core/data/schemas"
     namespace = "com.gastos"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.gastos.ingresos"
         minSdk = 26
-        targetSdk = 36
-        versionCode = 54
-        versionName = "1.9.22"
+        targetSdk = 37
+        versionCode = 58
+        versionName = "1.9.26"
 
         // La app solo está traducida a español e inglés. Sin esta línea el bundle hereda los
         // idiomas que traen las librerías (pt, fr, ar, de, it, …) y Play intenta traducir
         // automáticamente las cadenas de la app a esos idiomas, falla y BLOQUEA la publicación
         // («Falló la traducción de estos idiomas»). Además el bundle pesa menos.
-        resourceConfigurations += listOf("es", "en")
+        androidResources.localeFilters += listOf("es", "en")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -67,7 +74,7 @@ android {
         debug {
             // Variante "FinAI Dev": paquete y datos aislados para probar
             // migraciones y nuevas funciones sin tocar la app estable.
-            applicationIdSuffix = ".dev"
+            applicationIdSuffix = if (isolatedUiTests) ".uitest.dev" else ".dev"
             versionNameSuffix = "-dev"
         }
         release {
@@ -104,6 +111,11 @@ android {
         }
     }
 
+    // Ambas traducciones deben estar disponibles al cambiar de idioma sin conexión.
+    bundle {
+        language { enableSplit = false }
+    }
+
     splits {
         abi {
             isEnable = false
@@ -115,10 +127,8 @@ android {
 }
 
 dependencies {
-    // Fuerza transitivas con vulnerabilidades conocidas (hallazgos Snyk 13-oct-2026):
-    // guava — Allocation of Resources Without Limits or Throttling (corregida en 33.7.2).
     constraints {
-        implementation("com.google.guava:guava:33.7.2-android")
+        implementation(libs.guava)
     }
 
     // Compose BOM
@@ -135,12 +145,13 @@ dependencies {
 
     // Room
     implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // El procesador de Hilt 2.61 incluye un lector anterior al formato de Kotlin 2.5.
+    ksp(libs.kotlin.metadata.jvm)
     implementation(libs.hilt.navigation.compose.lib)
 
     // Core
@@ -189,7 +200,7 @@ dependencies {
     androidTestImplementation(libs.google.api.services.drive)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
-    androidTestImplementation("androidx.room:room-testing:2.8.4")
+    androidTestImplementation(libs.room.testing)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

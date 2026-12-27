@@ -1,5 +1,6 @@
 package com.gastos.feature.invoices
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.domain.model.DocumentEvidence
 import com.gastos.domain.model.DocumentTax
@@ -67,7 +68,8 @@ class EditInvoiceProfileModeTest {
             invoiceRepository = invoiceRepo,
             productRepository = productRepo,
             sheetsSyncManager = sheets,
-            entryDefaults = defaultsProvider
+            entryDefaults = defaultsProvider,
+            savedStateHandle = SavedStateHandle()
         )
     }
 

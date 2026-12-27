@@ -1,5 +1,10 @@
 package com.gastos.feature.backup
 
+import io.mockk.unmockkStatic
+import io.mockk.mockkStatic
+import org.junit.After
+import org.junit.Before
+import com.gastos.extension.availableBackupBytes
 import android.content.Context
 import com.gastos.repository.BackupDataset
 import com.gastos.repository.BackupDataRepository
@@ -25,6 +30,17 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class LegacyBackupRestoreTest {
+    @Before
+    fun provideStorageSpace() {
+        mockkStatic(::availableBackupBytes)
+        every { availableBackupBytes(any()) } returns 2L * 1024 * 1024 * 1024
+    }
+
+    @After
+    fun resetStorageSpace() {
+        unmockkStatic(::availableBackupBytes)
+    }
+
     private val json: Json = Json {
         encodeDefaults = true
         ignoreUnknownKeys = true

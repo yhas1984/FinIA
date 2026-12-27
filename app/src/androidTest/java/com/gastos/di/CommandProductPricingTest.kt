@@ -100,8 +100,20 @@ class CommandProductPricingTest {
             cases.forEachIndexed { index: Int, (message: String, expected: Double) ->
                 reader.resetChat()
                 val started: Long = SystemClock.elapsedRealtime()
-                val parsed: AIResult = reader.processCommand(message)
+                // Retry only the interrupted synthetic prompt, never a quota error or a wrong result.
+                val temporary: String = context.getString(com.gastos.feature.ai.R.string.ai_friendly_api_temporary_unavailable)
+                val retryEnabled: Boolean = InstrumentationRegistry.getArguments().getString("retryTemporaryGemini") == "true"
+                var parsed: AIResult = reader.processCommand(message)
+                var retries: Int = 0
+                while (retryEnabled && !parsed.success && parsed.message == temporary && retries < 2) {
+                    assertEquals(0, database.invoiceDao().getInvoiceCount())
+                    kotlinx.coroutines.delay(if (retries == 0) 35_000L else 70_000L)
+                    retries++
+                    reader.resetChat()
+                    parsed = reader.processCommand(message)
+                }
                 val row: JSONObject = JSONObject().put("case", index).put("durationMs", SystemClock.elapsedRealtime() - started)
+                    .put("temporaryRetries", retries)
                     .put("success", parsed.success).put("total", parsed.invoice?.total ?: JSONObject.NULL)
                     .put("quantity", parsed.products.sumOf { it.cantidad }).put("productsTotal", parsed.products.sumOf { it.subtotal })
                 if (!parsed.success) row.put("error", parsed.message)

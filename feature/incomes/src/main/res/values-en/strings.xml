@@ -71,7 +71,7 @@
     <string name="income_internal_record_notice">Internal record. FinAI does not issue invoices.</string>
     <string name="income_client_tax_id">Client tax ID</string>
     <string name="income_vat_treatment_section">VAT treatment</string>
-    <string name="income_vat_zero_donation">0 % donation</string>
+    <string name="income_vat_zero_donation">Donation at 0 %</string>
     <string name="income_vat_exempt_art20">Exempt art. 20</string>
     <string name="income_vat_outside_spain">Client outside Spain</string>
 </resources>

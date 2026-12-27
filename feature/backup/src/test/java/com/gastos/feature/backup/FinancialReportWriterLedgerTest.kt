@@ -37,6 +37,10 @@ class FinancialReportWriterLedgerTest {
         fecha = november,
         proveedor = "Proveedor $id",
         tipo = type,
+        activityScope = FiscalActivity.BUSINESS,
+        documentKind = InvoiceDocumentKind.COMPLETA,
+        vatTreatment = TaxTreatment.TAXABLE,
+        vatDeductible = VatDeductible.YES,
         total = total,
         numeroFactura = "F-$id",
         baseImponible = base,
@@ -83,6 +87,53 @@ class FinancialReportWriterLedgerTest {
         )
     }
 
+    @get:org.junit.Rule val temporaryFolder = org.junit.rules.TemporaryFolder()
+
+    private val surchargeInvoice = invoice(
+        1, 126.2, 100.0, 21.0, taxes = listOf(
+            tax(21.0, 100.0, 21.0), tax(5.2, 100.0, 5.2).copy(name = "Recargo")
+        )
+    )
+
+    @Test fun `net amount is stable when the same withholding is itemized`() = runTest {
+        val net = invoice(1, 106.0, 100.0, 21.0).copy(irpfPercent = 15.0)
+        val itemized = net.copy(id = 2, taxes = listOf(
+            tax(21.0, 100.0, 21.0), DocumentTax("IRPF", 15.0, 100.0, 15.0, TaxTreatment.TAXABLE, TaxEffect.WITHHOLDING)
+        ))
+        val ledger = writer(temporaryFolder.root, listOf(net, itemized)).generateLedger {}
+        assertEquals(listOf("106,00", "106,00"), ledger.file.readLines().drop(1).map { it.split(';')[5].trim('"') })
+    }
+
+    @Test fun `one shared base appears once and the surcharge remains in the total`() = runTest {
+        val ledger = writer(temporaryFolder.root, listOf(surchargeInvoice)).generateLedger {}
+        val fields = ledger.file.readLines().drop(1).single().split(';')
+        assertEquals("126,20", fields[5].trim('"'))
+        assertEquals("100,00", fields[7].trim('"'))
+        assertEquals("21,00", fields[9].trim('"'))
+        assertTrue(fields[14].contains("Recargo"))
+    }
+
+    @Test fun `VAT summary does not count the surcharge as another VAT rate`() {
+        val summary = VatSummaryCalculator.summary(VatPeriodCalculator.quarter(2026, 4), "EUR", listOf(surchargeInvoice), emptyList())
+        assertEquals(java.math.BigDecimal("100.00"), summary.input.base)
+        assertEquals(java.math.BigDecimal("21.00"), summary.input.quota)
+    }
+
+    @Test fun `independent equal bases reconcile to the cent while ambiguous overlaps need review`() = runTest {
+        val taxes = listOf(tax(21.0, 100.0, 21.0), tax(10.0, 100.0, 10.0))
+        val mixed = invoice(1, 200.99, 200.0, 31.0, taxes = taxes).copy(irpfPercent = 15.0)
+        val overlap = invoice(2, 131.0, 100.0, 31.0, taxes = taxes)
+        val invoices = listOf(mixed, overlap)
+        val ledger = writer(temporaryFolder.root, invoices).generateLedger {}
+        assertEquals(listOf(2L), ledger.stats.excludedIds)
+        val amounts = ledger.file.readLines().drop(1).map { it.split(';')[5].trim('"').replace(',', '.').toBigDecimal() }
+        assertEquals(2, amounts.size)
+        assertEquals(java.math.BigDecimal("200.99"), amounts.reduce(java.math.BigDecimal::add))
+        val summary = VatSummaryCalculator.summary(VatPeriodCalculator.quarter(2026, 4), "EUR", invoices, emptyList())
+        assertEquals(java.math.BigDecimal("200.00"), summary.input.base)
+        assertEquals(1, summary.totalExcluded)
+    }
+
     @Test
     fun `libro parte por tipo de IVA, calcula solo con total coherente y excluye lo que no cuadra`() = runTest {
         val root = Files.createTempDirectory("finai-ledger").toFile()
@@ -110,10 +161,10 @@ class FinancialReportWriterLedgerTest {
 
             val lines = result.file.readText().removePrefix("\uFEFF").lines().filter { it.isNotBlank() }
             assertEquals("FinAI_libro-recibidas_2026-4T.csv", result.file.name)
-            assertEquals(20, lines.first().split(';').size)
+            assertEquals(24, lines.first().split(';').size)
             assertEquals("\"Proveedor\"", lines.first().split(';')[4])
             assertTrue(lines.first().endsWith("\"dato_fiscal\""))
-            assertTrue(lines.all { it.split(';').size == 20 })
+            assertTrue(lines.all { it.split(';').size == 24 })
 
             // 3 de la mixta + 1 documentada; sin desglose (200, 201, 205) e incoherente (202) se excluyen.
             assertEquals(5, lines.size) // cabecera + 4 filas
@@ -136,6 +187,8 @@ class FinancialReportWriterLedgerTest {
             assertTrue(mixedLines.any { it.contains("\"10,00\"") })
             assertTrue(mixedLines.any { it.contains("\"4,00\"") })
 
+            assertEquals(listOf("27,00", "", ""), mixedLines.map { it.split(';')[21].trim('"') })
+            assertEquals(listOf("175,00", "", ""), mixedLines.map { it.split(';')[22].trim('"') })
             assertEquals(2, result.stats.includedInvoices)
             assertEquals(4, result.stats.excludedInvoices)
             assertEquals(listOf(200L, 201L, 202L, 205L), result.stats.excludedIds)

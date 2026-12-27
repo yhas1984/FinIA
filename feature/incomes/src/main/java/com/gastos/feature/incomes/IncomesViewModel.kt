@@ -2,6 +2,7 @@ package com.gastos.feature.incomes
 
 import com.gastos.domain.model.MovementListEntry
 import com.gastos.domain.model.MovementListFilter
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.conflate
@@ -68,7 +69,7 @@ class IncomesViewModel @Inject constructor(
     private val currencyPreference: CurrencyPreference,
     private val invoiceDriveService: com.gastos.feature.backup.InvoiceDriveService,
     private val invoiceImageStorage: InvoiceImageStorage,
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val savedStateHandle: SavedStateHandle,
     private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
@@ -186,7 +187,7 @@ class IncomesViewModel @Inject constructor(
                 sheetsSyncManager.deleteLocal(income) {
                     if (deleteRemoteImage) invoiceDriveService.enqueueDelete(income, consent = true, prepared = true)
                 }
-                runCatching { invoiceImageStorage.delete(income.imagenUri) }
+                runBestEffort("Delete income image") { invoiceImageStorage.delete(income.imagenUri) }
                 // Propaga el borrado a la hoja unificada "Ingresos".
 
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled

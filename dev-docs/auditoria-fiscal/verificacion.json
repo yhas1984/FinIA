@@ -1,0 +1,176 @@
+{
+  "date": "2026-12-27",
+  "jvm": {
+    "app": {
+      "tests": 123,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/common": {
+      "tests": 21,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/data": {
+      "tests": 120,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "core/domain": {
+      "tests": 212,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/ai": {
+      "tests": 119,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/backup": {
+      "tests": 413,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/chatbot": {
+      "tests": 96,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/dashboard": {
+      "tests": 34,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/incomes": {
+      "tests": 30,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/invoices": {
+      "tests": 85,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "feature/settings": {
+      "tests": 187,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "fiscal_included_in_feature_backup": {
+    "checkAnnualExpenseCap": "OK",
+    "checkAnnualWarningPersists": "OK",
+    "checkBox13Thresholds": "OK",
+    "checkCentRounding": "OK",
+    "checkCompensation": "OK",
+    "checkCsvDisabled": "OK",
+    "checkCsvExemption": "OK",
+    "checkDeclaredVatRateSweep": "OK",
+    "checkDeductionPercentageLimit": "OK",
+    "checkExemptWithholding": "OK",
+    "checkExplicitZeroPaymentIsDifferentFromAutomatic": "OK",
+    "checkFirstQuarterNoPriorNegatives": "OK",
+    "checkFirstQuarterNoPriorPayments": "OK",
+    "checkFixture": "OK",
+    "checkForeignAndPrivateSalesStayOutOfVat": "OK",
+    "checkFutureDocumentsInAppAndBook": "OK",
+    "checkIssuedInvoiceNumber": "OK",
+    "checkLedgerPayment": "OK",
+    "checkLedgerPrivateExpense": "OK",
+    "checkLedgerSupplierId": "OK",
+    "checkMadridBoundary": "OK",
+    "checkManualPaymentDoesNotAlterAuto": "OK",
+    "checkMixedInvoiceBase": "OK",
+    "checkNegativeCarryLimit": "OK",
+    "checkNewBusinessRate2027": "OK",
+    "checkNoBaseIfNoDeductibleVat": "OK",
+    "checkNoUnallocatedQuota": "OK",
+    "checkOutOfScope": "OK",
+    "checkPartialRowsDiffer": "OK",
+    "checkPartialUse": "OK",
+    "checkPaymentChainWithoutAdjustments": "OK",
+    "checkPriorAmortizationHistory": "OK",
+    "checkPriorYearNotReused": "OK",
+    "checkProfessionalExemption": "OK",
+    "checkQuarterlyVatCannotBeCarriedAsAnnual": "OK",
+    "checkSaleScopeVisible": "OK",
+    "checkSummaryCurrency": "OK",
+    "checkUnknownExpenseMatchesWarning": "OK",
+    "checkUnknownSaleMatchesWarning": "OK",
+    "checkZeroAndExemptKeptSeparate": "OK"
+  },
+  "android_16_api_36": {
+    "data": 81,
+    "ui": 39,
+    "wallet": 13,
+    "ai": 5,
+    "sheets_drive": 3
+  },
+  "worker": {
+    "passed": 155,
+    "typecheck": "OK"
+  },
+  "lint": {
+    "app": {},
+    "core/common": {
+      "Warning": 6
+    },
+    "core/data": {
+      "Warning": 10
+    },
+    "core/domain": {},
+    "feature/ai": {
+      "Warning": 4
+    },
+    "feature/backup": {
+      "Warning": 54
+    },
+    "feature/chatbot": {
+      "Warning": 36
+    },
+    "feature/dashboard": {
+      "Warning": 6,
+      "Hint": 2
+    },
+    "feature/incomes": {
+      "Warning": 8
+    },
+    "feature/invoices": {
+      "Warning": 8
+    },
+    "feature/settings": {
+      "Warning": 22
+    },
+    "feature/voice": {
+      "Warning": 8
+    }
+  },
+  "lint_warnings_by_id": {
+    "PluralsCandidate": 57,
+    "UseKtx": 46,
+    "TypographyEllipsis": 22,
+    "TrustAllX509TrustManager": 10,
+    "VisibleForTests": 8,
+    "ModifierParameter": 5,
+    "UseTomlInstead": 3,
+    "NewerVersionAvailable": 2,
+    "UsableSpace": 2,
+    "ExifInterface": 2,
+    "Typos": 1,
+    "ObsoleteSdkInt": 1,
+    "EmptySuperCall": 1,
+    "ConfigurationScreenWidthHeight": 1,
+    "GradleDependency": 1
+  }
+}

@@ -1,5 +1,7 @@
 package com.gastos.feature.settings
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import com.gastos.common.design.brandFilterChipColors
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,12 +25,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.launch
 
 private val GoogleBlue = Color(0xFF1A73E8)
@@ -54,15 +55,15 @@ fun ProAccountSheet(
     val copy = proAccountCopy(mode, action, staticFlow = false)
     var loginTab by remember { mutableStateOf(mode == ProAccountMode.LOGIN) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val password = remember { TextFieldState() }
     var name by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var legalAccepted by remember { mutableStateOf(false) }
     val firstAction = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { runCatching { firstAction.requestFocus() } }
+    LaunchedEffect(Unit) { runBestEffort("Focus first action") { firstAction.requestFocus() } }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,12 +152,10 @@ fun ProAccountSheet(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = password,
                     label = { Text("Contraseña") },
-                    singleLine = true,
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.size(48.dp)) {
@@ -184,11 +183,11 @@ fun ProAccountSheet(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
-                        onClick = { runCatching { uriHandler.openUri("https://finai.finkit.eu/terms.html") } },
+                        onClick = { runBestEffort("Open terms") { uriHandler.openUri("https://finai.finkit.eu/terms.html") } },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Términos") }
                     TextButton(
-                        onClick = { runCatching { uriHandler.openUri("https://finai.finkit.eu/privacy.html") } },
+                        onClick = { runBestEffort("Open privacy policy") { uriHandler.openUri("https://finai.finkit.eu/privacy.html") } },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Privacidad") }
                 }
@@ -196,15 +195,15 @@ fun ProAccountSheet(
                 Button(
                     onClick = {
                         if (loginTab) {
-                            viewModel.signInWithEmail(email, password)
+                            viewModel.signInWithEmail(email, password.text.toString())
                         } else {
-                            viewModel.signUpWithEmail(email, password, name)
+                            viewModel.signUpWithEmail(email, password.text.toString(), name)
                         }
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     enabled = !state.isBusy &&
                         email.contains("@") &&
-                        password.length >= 8 &&
+                        password.text.length >= 8 &&
                         (loginTab || legalAccepted)
                 ) {
                     Text(if (loginTab) copy.cta else "Crear cuenta y continuar")
@@ -303,7 +302,7 @@ fun DeleteAccountDialog(
                     color = MaterialTheme.colorScheme.error
                 )
                 TextButton(
-                    onClick = { runCatching { uriHandler.openUri(GOOGLE_PLAY_SUBSCRIPTIONS_URL) } },
+                    onClick = { runBestEffort("Open subscription management") { uriHandler.openUri(GOOGLE_PLAY_SUBSCRIPTIONS_URL) } },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("Gestionar suscripción en Google Play") }
                 Text(copy.localDataScope, style = MaterialTheme.typography.bodySmall)

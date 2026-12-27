@@ -68,6 +68,18 @@ internal object SheetsRecoveryPlan {
             check(sourceRows.isNotEmpty()) { "SHEETS_RECOVERY_INCOMPATIBLE" }
             val target = SheetsWorkbookPlan(nowDefinition, snapshot(nowSheet, targetRows), preferFiscalAliases)
             check(targetRows.isNotEmpty()) { "SHEETS_RECOVERY_INCOMPATIBLE" }
+            // Generated blocks have repeated labels instead of UUIDs. Restore their managed
+            // values in order, preserving personal columns even if they have moved.
+            if (definition.key == SheetMetadata.TRIMESTRES || definition.key == SheetMetadata.NOTAS) {
+                val rows = sourceRows.drop(1).map { raw -> source.columns.map { raw.getOrNull(it) ?: "" } }
+                    .dropLastWhile { row -> row.all { it.toString().isBlank() } }
+                requests += target.replaceReport(rows)
+                restored += rows.count { row -> row.any { it.toString().isNotBlank() } }
+                removed += targetRows.drop(rows.size + 1).count { raw ->
+                    target.columns.any { raw.getOrNull(it)?.toString().orEmpty().isNotBlank() }
+                }
+                continue
+            }
             val keys = mutableSetOf<String>()
             sourceRows.drop(1).forEach { raw ->
                 val row = source.columns.map { raw.getOrNull(it) ?: "" }

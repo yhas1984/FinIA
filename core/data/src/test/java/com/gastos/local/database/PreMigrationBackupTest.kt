@@ -1,5 +1,11 @@
 package com.gastos.local.database
 
+import io.mockk.unmockkStatic
+import io.mockk.mockkStatic
+import io.mockk.every
+import org.junit.After
+import org.junit.Before
+import com.gastos.extension.availableBackupBytes
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +18,34 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 
 class PreMigrationBackupTest {
+    @Before
+    fun provideStorageSpace() {
+        mockkStatic(::availableBackupBytes)
+        every { availableBackupBytes(any()) } returns 2L * 1024 * 1024 * 1024
+    }
+
+    @After
+    fun resetStorageSpace() {
+        unmockkStatic(::availableBackupBytes)
+    }
+
+
+    @Test
+    fun `zero available bytes skips the backup before copying files`() {
+        val root = Files.createTempDirectory("finai-full-disk").toFile()
+        try {
+            val db = File(root, "db")
+            val backup = File(root, "backup")
+            writeSyntheticSqliteDb(db, userVersion = 18)
+            every { availableBackupBytes(backup) } returns 0L
+            val result = PreMigrationDatabaseBackup.backupIfNeeded(db, backup, targetVersion = 19)
+            assertEquals(PreMigrationDatabaseBackup.BackupResult.SkippedInsufficientSpace(db.length(), 0L), result)
+            assertTrue(backup.listFiles().orEmpty().isEmpty())
+            assertTrue(db.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     private fun writeSyntheticSqliteDb(file: File, userVersion: Int, payloadTag: String = "v$userVersion") {
         val bytes = ByteArray(4096)
@@ -573,7 +607,8 @@ class PreMigrationBackupTest {
                 recoveredBeforeOpen = true,
                 delegate = failingDelegate
             )
-            runCatching { factory1.create(io.mockk.mockk(relaxed = true)).writableDatabase }
+            val firstOpen = runCatching { factory1.create(io.mockk.mockk(relaxed = true)).writableDatabase }
+            assertTrue(firstOpen.exceptionOrNull() is IllegalStateException)
             assertArrayEquals(goodBackupBytes, dbFile.readBytes())
 
             // Launch 2: process restarted, recoveredBeforeOpen is false, open() fails again

@@ -1,3 +1,4 @@
+import { assertActiveUser } from "./account-state";
 import type { EntitlementDoc, IdempotencyDoc, QuotaDoc } from "./env";
 import { ApiError } from "./errors";
 import type { Firestore } from "./firestore";
@@ -88,6 +89,7 @@ export async function reserveUnits(
   const idemKey = idempotencyPath(input.key);
 
   return firestore.runTransaction(async (tx) => {
+    await assertActiveUser(tx, input.uid);
     const idem = await tx.get(idemKey);
     let orphanLease = false;
     if (idem) {

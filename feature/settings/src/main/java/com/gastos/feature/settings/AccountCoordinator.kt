@@ -1,8 +1,10 @@
 package com.gastos.feature.settings
 
+import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.account.AccountAuthState
 import com.gastos.domain.account.AccountProfileType
 import com.gastos.domain.account.AccountSessionState
+import com.gastos.extension.runBestEffort
 import com.gastos.feature.ai.AIService
 import com.gastos.repository.AccountAuthRepository
 import com.gastos.repository.AccountPurchaseProvider
@@ -29,9 +31,10 @@ import javax.inject.Singleton
 private const val RESUME_STATUS_REFRESH_DEBOUNCE_MS = 15L * 60L * 1000L
 private const val STATUS_FRESHNESS_MS = 24L * 60L * 60L * 1000L
 
-/** Solo refresca al reanudar si hay sesión y su última comprobación tiene más de 24 h. */
+/** A Play renewal takes precedence over the normal daily status check. */
 internal fun shouldRefreshStatusOnResume(session: AccountSessionState, nowMs: Long): Boolean {
-    if (session.sessionToken == null) return false
+    if (session.sessionToken == null || session.deviceUnlinked) return false
+    if (AiSessionAccess.playPeriodEnded(session.subscription?.finPeriodoPlay, nowMs)) return true
     val checkedAt = session.lastStatusAtMs
     if (checkedAt == null || checkedAt <= 0L || checkedAt > nowMs) return true
     return nowMs - checkedAt > STATUS_FRESHNESS_MS
@@ -59,7 +62,8 @@ class AccountCoordinator @Inject constructor(
     private val subscriptionLinkMutex = Mutex()
 
     /** Evita repetir la consulta de estado en reanudaciones seguidas de la misma sesión. */
-    private var lastResumeStatusCheckAtMs = 0L
+    private var lastResumeStatusCheckAtMs: Long = 0L
+    private var lastCheckedPeriodEnd: String? = null
 
     fun ensureStarted() {
         if (started) return
@@ -158,20 +162,19 @@ class AccountCoordinator @Inject constructor(
         }
     }
 
-    /**
-     * Un proceso vivo más de 7 días (tablet, app en recientes) no ve cambios en DataStore.
-     * Al reanudar se refresca `/v2` si la última comprobación tiene más de 24 h, con debounce
-     * para no encadenar peticiones en cada vuelta a primer plano.
-     */
+    /** Refresh each new expired period once, even within the usual resume debounce. */
+    @Synchronized
     fun onAppResumed() {
-        val now = System.currentTimeMillis()
-        if (now - lastResumeStatusCheckAtMs < RESUME_STATUS_REFRESH_DEBOUNCE_MS) return
+        val now: Long = System.currentTimeMillis()
+        val session: AccountSessionState = subscriptionRepository.sessionState.value
+        if (!shouldRefreshStatusOnResume(session, now)) return
+        val endedPeriod: String? = session.subscription?.finPeriodoPlay
+            ?.takeIf { AiSessionAccess.playPeriodEnded(it, now) }
+        val debounce: Long = if (endedPeriod != null) RENEWAL_RETRY_MS else RESUME_STATUS_REFRESH_DEBOUNCE_MS
+        if (endedPeriod == lastCheckedPeriodEnd && now - lastResumeStatusCheckAtMs in 0L until debounce) return
         lastResumeStatusCheckAtMs = now
-        scope.launch {
-            val session = subscriptionRepository.sessionState.value
-            if (!shouldRefreshStatusOnResume(session, now)) return@launch
-            refreshSubscriptionStatus()
-        }
+        lastCheckedPeriodEnd = endedPeriod
+        scope.launch { refreshSubscriptionStatus() }
     }
 
     /**
@@ -180,7 +183,7 @@ class AccountCoordinator @Inject constructor(
      */
     internal suspend fun refreshSubscriptionStatus() {
         if (subscriptionRepository.sessionState.value.sessionToken == null) return
-        runCatching { subscriptionRepository.refreshStatus() }
+        runBestEffort("Refresh subscription") { subscriptionRepository.refreshStatus() }
     }
 
     /**
@@ -235,7 +238,7 @@ class AccountCoordinator @Inject constructor(
                     ) return
                     if (index == delays.lastIndex) {
                         // Sin vínculo tras agotar reintentos: persistir la degradación y avisar.
-                        runCatching {
+                        runBestEffort("Record subscription verification failure") {
                             subscriptionRepository.disableManaged(
                                 "No se pudo verificar tu suscripción de IA con Google Play. " +
                                     "Vuelve a vincularla o sigue en modo manual.",
@@ -260,6 +263,7 @@ class AccountCoordinator @Inject constructor(
     }
 
     private companion object {
+        const val RENEWAL_RETRY_MS: Long = 30_000L
         val LINK_RETRY_DELAYS = longArrayOf(0L, 2_000L, 5_000L, 15_000L)
     }
 }

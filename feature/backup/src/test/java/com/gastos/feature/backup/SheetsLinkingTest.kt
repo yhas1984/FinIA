@@ -1,10 +1,7 @@
-@file:Suppress("DEPRECATION")
-
 package com.gastos.feature.backup
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.api.client.util.DateTime
 import com.google.api.services.drive.model.File as DriveFile
 import com.google.api.services.drive.model.User
@@ -13,6 +10,7 @@ import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SheetsLinkingTest {
@@ -69,7 +67,7 @@ class SheetsLinkingTest {
     fun `legacy global link is not exposed to another account`() {
         val values = mutableMapOf("spreadsheet_id" to "legacy-sheet")
         val store = createStore(values)
-        val account = mockAccount("account-2", "two@example.com")
+        val account = DriveAccount("account-2", "two@example.com")
 
         assertEquals("", store.getSpreadsheetId(account))
         assertEquals("legacy-sheet", store.getLegacySpreadsheetId())
@@ -79,8 +77,8 @@ class SheetsLinkingTest {
     fun `spreadsheet links remain isolated by account`() {
         val values = mutableMapOf<String, String>()
         val store = createStore(values)
-        val firstAccount = mockAccount("account-1", "one@example.com")
-        val secondAccount = mockAccount("account-2", "two@example.com")
+        val firstAccount = DriveAccount("account-1", "one@example.com")
+        val secondAccount = DriveAccount("account-2", "two@example.com")
 
         store.setSpreadsheetId(firstAccount, "first-sheet")
 
@@ -88,13 +86,32 @@ class SheetsLinkingTest {
         assertEquals("", store.getSpreadsheetId(secondAccount))
     }
 
-    private fun mockAccount(id: String, email: String): GoogleSignInAccount =
-        mockk<GoogleSignInAccount>().also { account ->
-            every { account.id } returns id
-            every { account.email } returns email
-        }
+    @Test
+    fun `sign out forgets the selected identity while keeping each workbook link`() {
+        val values = mutableMapOf<String, String>()
+        val first = DriveAccount("google-1", "one@example.test")
+        val second = DriveAccount("google-2", "two@example.test")
+        val store = createStore(values)
+        store.setSpreadsheetId(first, "book-1")
+        store.selectAuthorizedAccount(first)
+        assertEquals(first, createStore(values).authorizedAccount())
+        store.selectAuthorizedAccount(null)
+        assertNull(createStore(values).authorizedAccount())
+        store.selectAuthorizedAccount(second)
+        assertEquals("", store.getSpreadsheetId(checkNotNull(store.authorizedAccount())))
+        assertEquals("book-1", store.getSpreadsheetId(first))
+    }
 
-    private fun createStore(values: MutableMap<String, String>): SheetsLinkStore {
+    @Test
+    fun `a failed disk write cannot acknowledge a Sheets sync`() {
+        val store = createStore(mutableMapOf(), commitSucceeds = false)
+        val failure = assertThrows(IllegalStateException::class.java) {
+            store.recordFingerprint("account", "book", "document", "fingerprint")
+        }
+        assertEquals("Cannot persist Sheets acknowledgement", failure.message)
+    }
+
+    private fun createStore(values: MutableMap<String, String>, commitSucceeds: Boolean = true): SheetsLinkStore {
         val context = mockk<Context>()
         val preferences = mockk<SharedPreferences>()
         val editor = mockk<SharedPreferences.Editor>()
@@ -110,7 +127,7 @@ class SheetsLinkingTest {
             editor
         }
         every { editor.apply() } returns Unit
-        every { editor.commit() } returns true
+        every { editor.commit() } returns commitSucceeds
         return SheetsLinkStore(context)
     }
 }

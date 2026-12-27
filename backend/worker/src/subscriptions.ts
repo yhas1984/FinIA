@@ -162,6 +162,13 @@ async function acknowledgeProductIfNeeded(
   }
 }
 
+// A restored purchase is no longer an anonymous record awaiting removal.
+function linkedFields(raw: Record<string, unknown> | null) {
+  const fields = { ...raw };
+  delete fields.retener_hasta_ms;
+  return fields;
+}
+
 function ensureEntitlementOwner(ent: EntitlementDoc | null, uid: string): void {
   if (ent && ent.uid && ent.uid !== uid) {
     throw new ApiError(403, "SIN_SUSCRIPCION", "La compra ya está vinculada a otra cuenta.");
@@ -254,7 +261,8 @@ export async function verifySubscription(
     throw new ApiError(400, "ENTRADA_INVALIDA", "base_plan_id no permitido.");
   }
   const annual = isAnnualPlan(basePlanId, safeStartMs, expiryMs);
-  const period: PeriodInfo = computePeriod(safeStartMs, expiryMs, nowMs, annual);
+  const testPurchase = play.testPurchase != null;
+  const period: PeriodInfo = computePeriod(safeStartMs, expiryMs, nowMs, annual, testPurchase);
   const tokenHash = await sha256Base64Url(body.purchase_token);
   const linkedHash = play.linkedPurchaseToken ? await sha256Base64Url(play.linkedPurchaseToken) : null;
   const nowIso = isoSeconds(nowMs);
@@ -269,6 +277,7 @@ export async function verifySubscription(
   }
 
   const quota = await deps.firestore.runTransaction(async (tx) => {
+    await assertActiveUser(tx, user.uid);
     const currentRaw = await tx.get(`entitlements/${tokenHash}`);
     const currentEnt = normalizeEntitlement(currentRaw);
     ensureEntitlementOwner(currentEnt, user.uid);
@@ -344,12 +353,13 @@ export async function verifySubscription(
       periodo: period.periodo,
       fecha_reinicio_ms: period.reiniciaMs,
       ai_incluida: true,
+      compra_prueba: testPurchase,
       linked_from_token_hash: linkedHash,
       dispositivos: mergeDevices(currentEnt, deviceHash, nowMs),
       created_at: currentEnt?.created_at || nowIso,
       updated_at: nowIso,
     };
-    tx.set(`entitlements/${tokenHash}`, { ...(currentRaw ?? {}), ...ent });
+    tx.set(`entitlements/${tokenHash}`, { ...linkedFields(currentRaw), ...ent });
 
     const freshQuota = buildQuotaDoc(ent, tokenHash, period, {
       escaneos: inheritedEscaneos,
@@ -450,6 +460,7 @@ async function verifyInApp(
     throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue revocada y no se puede reactivar.");
   }
   await deps.firestore.runTransaction(async (tx) => {
+    await assertActiveUser(tx, user.uid);
     const currentRaw = await tx.get(`entitlements/${tokenHash}`);
     const currentEnt = normalizeEntitlement(currentRaw);
     ensureEntitlementOwner(currentEnt, user.uid);
@@ -457,7 +468,7 @@ async function verifyInApp(
       throw new ApiError(403, "SIN_SUSCRIPCION", "Esta compra fue revocada y no se puede reactivar.");
     }
     const ent = {
-      ...(currentRaw ?? {}),
+      ...linkedFields(currentRaw),
       token_hash: tokenHash,
       // Legacy camelCase fields consumed by backend/billing (Cloud Run).
       tokenHash,
@@ -534,6 +545,7 @@ export async function renewSession(
 
   const tokenHash = active.token_hash;
   await deps.firestore.runTransaction(async (tx) => {
+    await assertActiveUser(tx, user.uid);
     const path = `entitlements/${tokenHash}`;
     const raw = await tx.get(path);
     const current = normalizeEntitlement(raw);
@@ -665,6 +677,9 @@ export async function subscriptionStatus(
       throw new ApiError(403, "SIN_SUSCRIPCION", "La suscripción no está activa.");
     }
     const expiryMs = Date.parse(lineItem.expiryTime);
+    if (!Number.isFinite(expiryMs)) {
+      throw new ApiError(502, "ERROR_INTERNO", "Google Play devolvió una fecha de fin inválida.");
+    }
     const estado = playStateToEstado(play.subscriptionState, expiryMs, nowMs);
     const startMs = play.startTime ? Date.parse(play.startTime) : ent.inicio_ciclo_ms;
     const safeStart = Number.isFinite(startMs) ? startMs : nowMs;
@@ -673,16 +688,20 @@ export async function subscriptionStatus(
       expiryMs,
       nowMs,
       isAnnualPlan(lineItem.offerDetails?.basePlanId ?? ent.base_plan_id, safeStart, expiryMs),
+      play.testPurchase != null,
     );
     const nowIso = isoSeconds(nowMs);
     ent = await deps.firestore.runTransaction(async (tx) => {
+      await assertActiveUser(tx, session.sub);
       const currentRaw = await tx.get(`entitlements/${session.th}`);
       const currentEnt = normalizeEntitlement(currentRaw);
-      if (!currentRaw || !currentEnt) {
+      if (!currentRaw || !currentEnt || currentEnt.uid !== session.sub ||
+          currentEnt.estado === "REVOCADA" || currentEnt.estado === "REEMPLAZADA") {
         throw new ApiError(403, "SIN_SUSCRIPCION", "No hay una suscripción vinculada a esta sesión.");
       }
       const updated: EntitlementDoc = {
         ...currentEnt,
+        compra_prueba: play.testPurchase != null,
         estado,
         subscription_state_play: play.subscriptionState ?? null,
         auto_renovacion: lineItem.autoRenewingPlan?.autoRenewEnabled === true,

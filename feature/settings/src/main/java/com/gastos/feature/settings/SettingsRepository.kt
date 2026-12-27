@@ -194,7 +194,8 @@ class SettingsRepository @Inject constructor(
 
     override suspend fun saveFiscalSetup(setup: SpanishFiscalSetup) {
         context.dataStore.edit { preferences ->
-            preferences[Keys.FISCAL_SETUP_JSON] = fiscalSetupJson.encodeToString(SpanishFiscalSetup.serializer(), setup)
+            val annual = setup.withHistoryFrom(readFiscalSetup(preferences[Keys.FISCAL_SETUP_JSON]))
+            preferences[Keys.FISCAL_SETUP_JSON] = fiscalSetupJson.encodeToString(SpanishFiscalSetup.serializer(), annual)
         }
     }
 

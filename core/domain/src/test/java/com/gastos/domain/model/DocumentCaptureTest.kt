@@ -111,9 +111,9 @@ class DocumentCaptureTest {
         val source = valid().copy(kind = "factura_emitida")
         val income = DocumentEvidence(source).toInvoice("uuid", "photo").first.toIncome()
         assertEquals("F-0001", income.evidence!!.document.number)
-        assertEquals("ES-B123", income.evidence!!.document.issuerTaxId)
-        assertEquals(1, income.evidence!!.document.lines.size)
-        assertEquals(100.0, income.evidence!!.document.taxBase!!, 0.0)
+        assertEquals("ES-B123", income.evidence.document.issuerTaxId)
+        assertEquals(1, income.evidence.document.lines.size)
+        assertEquals(100.0, income.evidence.document.taxBase!!, 0.0)
     }
 
     @Test fun `evidence codec preserves absent original derived and manually corrected data`() {

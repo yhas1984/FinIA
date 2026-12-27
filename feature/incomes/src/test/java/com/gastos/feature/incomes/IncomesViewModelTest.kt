@@ -1,5 +1,6 @@
 package com.gastos.feature.incomes
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.domain.model.listEntry
 import app.cash.turbine.test
@@ -56,7 +57,7 @@ class IncomesViewModelTest {
         val sync = mockk<SheetsSyncManager>(relaxed = true)
         val imageStorage = mockk<InvoiceImageStorage>(relaxed = true)
         val context = mockk<Context>()
-        return IncomesViewModel(context, repo, sync, exchange, currency, mockk(relaxed = true), imageStorage)
+        return IncomesViewModel(context, repo, sync, exchange, currency, mockk(relaxed = true), imageStorage, savedStateHandle = SavedStateHandle())
     }
 
     @Test

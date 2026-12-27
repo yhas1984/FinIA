@@ -1,0 +1,953 @@
+{
+  "fecha": "2026-12-27",
+  "dispositivo": {
+    "modelo": "NE2213",
+    "android": 16,
+    "api": 36,
+    "conexion": "ADB USB"
+  },
+  "jvm": {
+    "total": 1455,
+    "incluidasFiscalBookAuditTest": 40,
+    "modulos": {
+      "app": {
+        "tests": 123,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "core/common": {
+        "tests": 21,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "core/data": {
+        "tests": 121,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "core/domain": {
+        "tests": 215,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "feature/ai": {
+        "tests": 129,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "feature/backup": {
+        "tests": 414,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "feature/chatbot": {
+        "tests": 96,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "feature/dashboard": {
+        "tests": 34,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "feature/incomes": {
+        "tests": 30,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "feature/invoices": {
+        "tests": 85,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "feature/settings": {
+        "tests": 187,
+        "failures": 0,
+        "skipped": 0,
+        "errors": 0
+      }
+    }
+  },
+  "backend": {
+    "worker": 158,
+    "typescript": true,
+    "billing": 7
+  },
+  "compilacion": {
+    "kotlinAvisosComoErrores": true,
+    "lintDebugPorModulo": {
+      "app": {},
+      "core/common": {},
+      "core/data": {},
+      "core/domain": {},
+      "feature/ai": {},
+      "feature/backup": {},
+      "feature/chatbot": {},
+      "feature/dashboard": {},
+      "feature/incomes": {},
+      "feature/invoices": {},
+      "feature/settings": {},
+      "feature/voice": {}
+    },
+    "r8CheckDiscard": true
+  },
+  "alcance": {
+    "libroQAExistente": true,
+    "documentosSinteticos": true,
+    "geminiReal": true,
+    "renovacionInteractivaSolicitada": false,
+    "grabacionDePantalla": false
+  },
+  "comprobacionesIncluidas": {
+    "recorrido": [
+      {
+        "name": "google_dedicated_workbook",
+        "passed": true,
+        "durationMs": 8025
+      },
+      {
+        "name": "capture_mixed-vat",
+        "passed": true,
+        "durationMs": 3779
+      },
+      {
+        "name": "capture_zero-vat",
+        "passed": true,
+        "durationMs": 3323
+      },
+      {
+        "name": "capture_payroll",
+        "passed": true,
+        "durationMs": 3724
+      },
+      {
+        "name": "capture_issued-invoice",
+        "passed": true,
+        "durationMs": 4975
+      },
+      {
+        "name": "capture_incomplete",
+        "passed": true,
+        "durationMs": 2140
+      },
+      {
+        "name": "capture_inconsistent",
+        "passed": true,
+        "durationMs": 2864
+      },
+      {
+        "name": "duplicate_same_photo_fast",
+        "passed": true,
+        "durationMs": 152
+      },
+      {
+        "name": "duplicate_number_different_photo",
+        "passed": true,
+        "durationMs": 3665
+      },
+      {
+        "name": "duplicate_payroll_photo",
+        "passed": true,
+        "durationMs": 121
+      },
+      {
+        "name": "text_expense_without_tax",
+        "passed": true,
+        "durationMs": 2720
+      },
+      {
+        "name": "text_generic_income",
+        "passed": true,
+        "durationMs": 895
+      },
+      {
+        "name": "text_impossible_date_does_not_save",
+        "passed": true,
+        "durationMs": 1960
+      },
+      {
+        "name": "drive_automatic_upload_expenses_and_incomes",
+        "passed": true,
+        "durationMs": 16749
+      },
+      {
+        "name": "sheets_real_rows_taxes_and_summary",
+        "passed": true,
+        "durationMs": 6975
+      },
+      {
+        "name": "sheets_personal_columns_and_rebuild",
+        "passed": true,
+        "durationMs": 9306
+      },
+      {
+        "name": "drive_idempotent_upload_and_download",
+        "passed": true,
+        "durationMs": 2816
+      },
+      {
+        "name": "encrypted_data_and_complete_backups",
+        "passed": true,
+        "durationMs": 151
+      },
+      {
+        "name": "wrong_password_no_mutation",
+        "passed": true,
+        "durationMs": 1526
+      },
+      {
+        "name": "truncated_backup_no_mutation",
+        "passed": true,
+        "durationMs": 1533
+      },
+      {
+        "name": "data_restore_recovers_edit_and_drive_links",
+        "passed": true,
+        "durationMs": 1955
+      },
+      {
+        "name": "complete_restore_preserves_photos_and_taxes",
+        "passed": true,
+        "durationMs": 1804
+      },
+      {
+        "name": "drive_backup_create_list_download_restore",
+        "passed": true,
+        "durationMs": 6571
+      },
+      {
+        "name": "delete_expense_keeps_drive_photo_and_cleans_sheets",
+        "passed": true,
+        "durationMs": 5142
+      }
+    ],
+    "nomina": {
+      "savedExactlyOnce": true,
+      "duplicateBlocked": true,
+      "printedValuesPreserved": true,
+      "accountingDateFromPrintedPeriod": true,
+      "readMs": 2079
+    },
+    "factura": {
+      "savedExactlyOnce": true,
+      "duplicateBlocked": true,
+      "freshReadMatchesPrintedAmounts": true,
+      "freshReadMs": 30216
+    },
+    "pdf": {
+      "syntheticOnly": true,
+      "ledgerWrites": 0,
+      "durationMs": 2884,
+      "result": "Ready",
+      "printedValuesPreserved": true
+    },
+    "capturas": [
+      {
+        "fixture": "simple-receipt",
+        "readMs": 1652,
+        "result": "Ready",
+        "saved": true,
+        "printedAmountPreserved": true,
+        "duplicateBlocked": true
+      },
+      {
+        "fixture": "three-vat-invoice",
+        "readMs": 2608,
+        "result": "Ready",
+        "saved": true,
+        "printedAmountPreserved": true,
+        "duplicateBlocked": true
+      },
+      {
+        "fixture": "partial-payroll",
+        "readMs": 2275,
+        "result": "Ready",
+        "saved": true,
+        "printedAmountPreserved": true,
+        "duplicateBlocked": true
+      }
+    ],
+    "impuestosMixtos": [
+      {
+        "fixture": "es-three-rates",
+        "durationMs": 2198,
+        "result": "Ready",
+        "printedValuesPreserved": true,
+        "readyToSave": true
+      },
+      {
+        "fixture": "ca-shared-base",
+        "durationMs": 2284,
+        "result": "Ready",
+        "printedValuesPreserved": true,
+        "readyToSave": true
+      }
+    ],
+    "precios": [
+      {
+        "case": 0,
+        "durationMs": 2225,
+        "success": true,
+        "total": 2.6,
+        "quantity": 2,
+        "productsTotal": 2.6
+      },
+      {
+        "case": 1,
+        "durationMs": 1732,
+        "success": true,
+        "total": 2.6,
+        "quantity": 2,
+        "productsTotal": 2.6
+      },
+      {
+        "case": 2,
+        "durationMs": 2062,
+        "success": true,
+        "total": 2.6,
+        "quantity": 2,
+        "productsTotal": 2.6
+      },
+      {
+        "case": 3,
+        "durationMs": 2155,
+        "success": true,
+        "total": 5.2,
+        "quantity": 2,
+        "productsTotal": 5.2
+      }
+    ],
+    "importacionBancaria": [
+      {
+        "rows": 1000,
+        "elapsedMs": 4650.465936,
+        "success": true,
+        "progressCallbacks": 40,
+        "synthetic": true
+      },
+      {
+        "rows": 10000,
+        "elapsedMs": 58922.808884,
+        "success": true,
+        "progressCallbacks": 400,
+        "synthetic": true
+      }
+    ],
+    "copiaGrande": {
+      "passed": true,
+      "liveDataUnchanged": true,
+      "completeMs": 2710,
+      "validateAndCancelRestoreMs": 3156,
+      "uncompressedImageBytes": 335544320
+    },
+    "migracion": [
+      {
+        "name": "legacy_schema8_numeric_ids_migrate_with_verified_copy",
+        "passed": true,
+        "durationMs": 15812
+      },
+      {
+        "name": "inserted_personal_column_and_formula_survive_reconstruction",
+        "passed": true,
+        "durationMs": 9111
+      },
+      {
+        "name": "summary_formulas_in_es_ES",
+        "passed": true,
+        "durationMs": 7361
+      },
+      {
+        "name": "summary_formulas_in_en_US",
+        "passed": true,
+        "durationMs": 7679
+      },
+      {
+        "name": "summary_formulas_in_fr_FR",
+        "passed": true,
+        "durationMs": 7843
+      },
+      {
+        "name": "month_filter_is_preserved_and_changes_totals",
+        "passed": true,
+        "durationMs": 8643
+      },
+      {
+        "name": "newer_schema_is_not_overwritten",
+        "passed": true,
+        "durationMs": 3472
+      },
+      {
+        "name": "other_writer_blocks_changes_until_explicit_transfer",
+        "passed": true,
+        "durationMs": 12189
+      },
+      {
+        "name": "local_unsynced_transaction_is_excluded_from_remote_summary",
+        "passed": true,
+        "durationMs": 11170
+      }
+    ],
+    "celdas": {
+      "locale": "es_ES",
+      "sheets": [
+        {
+          "sheet": "Facturas Recibidas",
+          "formulas": 0
+        },
+        {
+          "sheet": "Ingresos",
+          "formulas": 0
+        },
+        {
+          "sheet": "Productos",
+          "formulas": 0
+        },
+        {
+          "sheet": "Impuestos",
+          "formulas": 0
+        },
+        {
+          "sheet": "Trimestres",
+          "formulas": 0
+        },
+        {
+          "sheet": "Notas",
+          "formulas": 0
+        },
+        {
+          "sheet": "Resumen",
+          "formulas": 5
+        },
+        {
+          "sheet": "Análisis personal",
+          "formulas": 1
+        }
+      ],
+      "errors": []
+    },
+    "apariencia": {
+      "valuesPreserved": true,
+      "notesFiltersPersonalChartsPreserved": true,
+      "sameWorkbook": true,
+      "repeatPreservesCustomizations": true,
+      "formulaErrors": 0,
+      "nativePercentFormatsVerified": 26,
+      "originalSheetCount": 8
+    },
+    "sincronizacion": {
+      "passed": true,
+      "sameWorkbook": true,
+      "noAdditionalWorkbooks": true,
+      "deletionsSynced": true,
+      "editsAndRetryWithoutDuplicates": true,
+      "initialSyncMs": 4914,
+      "insertSyncMs": 4972,
+      "editSyncMs": 4431,
+      "repeatSyncMs": 2009,
+      "deleteSyncMs": 4563,
+      "allExistingDocumentsSynced": true,
+      "expensesIncomesLegacyProductsTaxes": true,
+      "privateRecoveryAndPersonalSheetPreserved": true
+    },
+    "copia": {
+      "passed": true,
+      "checksumVerified": true,
+      "sameWorkbook": true,
+      "previousBackupsPreserved": true,
+      "localDatasetUnchanged": true,
+      "durationMs": 3917
+    }
+  },
+  "movil": {
+    "total": 158,
+    "fallos": 0,
+    "omisionesEnBateriasEjecutadas": 0,
+    "opcionales": {
+      "recorrido": [
+        "LiveAccountJourneyTest#realAccountJourney"
+      ],
+      "borradores": [
+        "PendingInvoiceRecoveryTest#recoverValidatedDraftAndCompareFreshReading",
+        "PayrollRecoveryTest#rereadComparePrintedFactsAndSaveExactlyOnce"
+      ],
+      "gemini": [
+        "LivePdfGeminiTest#readsOneMultipageInvoiceWithThreeTaxRates",
+        "LiveGeminiSmokeTest#readSyntheticMixedTaxDocuments",
+        "LiveDirectCaptureTest#receiptsInvoicesAndPayrollSaveDirectly",
+        "CommandProductPricingTest#liveGeminiDistinguishesSharedTotalAndUnitPriceWithoutLedgerWrites"
+      ],
+      "sheetsDrive": [
+        "LiveSheetsAppearanceTest#applyAndRepeatPreserveTheSameWorkbookAndEveryExistingValue",
+        "LiveSheetsCellDiagnosticsTest#inspectErrors",
+        "LiveSheetsSingleWorkbookTest#inspectLinkedWorkbook",
+        "LiveSheetsSingleWorkbookTest#oneTapUpdatesEverythingWithoutCreatingWorkbooks",
+        "LiveCloudBackupSafeTest#createCurrentDataCopyWithoutRetentionOrRestore",
+        "LiveSheetsRecoveryTest#migrationLocalesPersonalColumnsAndOwnership"
+      ],
+      "demo": [
+        "DemoRecordingControllerTest#record"
+      ]
+    },
+    "regresion": {
+      "datos": [
+        "AutomationIntegrationTest#walletThenReceiptThenBankStatementKeepsOneExpenseAndAllSourceEvidence",
+        "AutomationIntegrationTest#atomicCorrectionsRetryUndoAndLaterEditConflictsKeepOriginalBreakdown",
+        "AutomationIntegrationTest#chatCorrectionsRequireAChoiceAndRollbackWhenConfirmationFails",
+        "AutomationIntegrationTest#migration15To17PreservesFinancialColumnsAndBindsParentScopedCategories",
+        "AutomationIntegrationTest#backupPreservesCatalogRulesMutationsAndPdfReferences",
+        "AutomationIntegrationTest#walletIsOptInIdempotentAndReceiptAssociationKeepsOneUuid",
+        "AutomationIntegrationTest#monthlyLimitsRepeatAndPartialTotalsStaySeparateFromIncome",
+        "AutomationIntegrationTest#undoRefusesAnIdentityOccupiedAfterCorrectionWithoutChangingRecordsOrHistory",
+        "AutomationIntegrationTest#categoryRenameArchiveAndRulesPreserveIdentityAndStoredTaxes",
+        "AutomationIntegrationTest#pdfSandboxCountsAndRendersWithoutChangingOriginalBytes",
+        "BankImportStorageTest#reimportsRetriesBackupAndRestoreKeepOneMovementAndUnknownTaxes",
+        "BankImportStorageTest#cancellationAfterOneCommitKeepsProgressAndRetryFinishesWithoutDuplicatingIt",
+        "BankImportStorageTest#reversedImportRemainsReversedWhenTheSameFileIsImportedOrProcessedAgain",
+        "BankImportStorageTest#rectificationChangesOnlyPendingRowsAndPreservesEditedCreatedMovements",
+        "BankImportStorageTest#linkingPreservesMultipleTaxesLegacyIncomeAndDetectsLaterDifferences",
+        "BankImportStorageTest#overlappingStatementsUseUniqueIdsAndRejectConflictingIdsAtomically",
+        "BankImportStorageTest#automaticLinkLeavesCompetingBankRowsForAnExplicitChoice",
+        "BankImportStorageTest#bankFirstThenReceiptOrPayrollKeepsTheSameUuidAndSingleMovement",
+        "BankImportStorageTest#rectificationCanReverseUntouchedCreationBeforeFixingSignWithoutReusingItsUuid",
+        "BankImportStorageTest#equalLegitimatePaymentsAndTransfersAreNeverSilentlyMerged",
+        "BankImportStorageTest#trustedDocumentReferenceLinksExistingReceiptWithoutChangingItsUuidTaxesOrProducts",
+        "BankImportStorageTest#interruptedCreationRollsBackMovementSyncAndResolutionTogether",
+        "BankImportStorageTest#undoCreationRejectsEditsAndIdentityReplacementWithoutDeletingAnything",
+        "BankImportStorageTest#failureInLargeImportRollsBackUnconfirmedChunkAndRetryKeepsCommittedIdentities",
+        "BankPerformanceTest#importOneThousandRows",
+        "BankPerformanceTest#importTenThousandRows",
+        "CategoryLearningIntegrationTest#historyReusesTheLatestCategoryForTheSameMerchantAndSkipsArchived",
+        "CategoryLearningIntegrationTest#walletCaptureInheritsCategoriesFromMerchantHistory",
+        "CategoryLearningIntegrationTest#seededRulesCategorizeKnownMerchantsAndInitializeIsIdempotent",
+        "CommandOperationDatabaseTest#retryAfterChatTrimOrRecordDeletionNeverRecreatesMovement",
+        "CommandOperationDatabaseTest#receiptFailureRollsBackMovementProductsAndOperationResult",
+        "CommandOperationDatabaseTest#legacyIncomeKeepsOriginalTableIdentityTaxAndImageAcrossEdits",
+        "CommandOperationDatabaseTest#concurrentRetrySavesOnceButTwoSeparateSubmissionsAreAllowed",
+        "CommandOperationDatabaseTest#migration14To15PreservesDataAndCreatesDurableOperations",
+        "CommandOperationDatabaseTest#documentSnapshotCannotMixAnInvoiceWithProductsFromAnotherEdit",
+        "CommandProductPricingTest#eachPricingAndLocalizedErrorsUseTheSameChatParser",
+        "CommandProductPricingTest#reportedMessagesPersistCoherentProductsAndIdempotentReceipts",
+        "DeviceLargeBackupTest#completeArchiveReads320MiBAndCancellationPreservesLiveData",
+        "DocumentCaptureDatabaseTest#cancellationImmediatelyAfterDraftCommitKeepsItsFileAndRetryResumesTheSameDraft",
+        "DocumentCaptureDatabaseTest#receiptFourDaysBeforeBankPostingEnrichesTheSameExpenseWithoutDuplicatingIt",
+        "DocumentCaptureDatabaseTest#restoreKeepsEvidenceHistoricalRowsAndPendingDrafts",
+        "DocumentCaptureDatabaseTest#incompleteReceiptSavesDirectlyAndAtomicallyWithHashProtection",
+        "DocumentCaptureDatabaseTest#bankReceiptAndPayrollCandidatesIncludeSevenDaysButKeepWalletItsOriginalWindow",
+        "DocumentCaptureDatabaseTest#documentReceiptDoesNotPreventReplacingAnIncompleteResponse",
+        "DocumentCaptureDatabaseTest#receiptWithMissingIdentityAndUnfamiliarCurrencySavesWithoutChangingTheSource",
+        "DocumentCaptureDatabaseTest#failedChatWriteRollsBackFinancialRecordAndRetryCommitsBothOnce",
+        "DocumentCaptureDatabaseTest#payrollBreakdownAndDateProvenanceSurviveBackupRestore",
+        "DocumentCaptureDatabaseTest#migrationPreservesHistoricalDuplicatesTaxesAndImages",
+        "DocumentCaptureDatabaseTest#sameInvoiceOnAnotherPhotoWithDifferentCountrySpellingRequiresReview",
+        "DocumentCaptureDatabaseTest#editsExcludeSelfAndReindexWhileCrossTypeMatchesRequireReview",
+        "DocumentCaptureDatabaseTest#simultaneousInsertAndManualThenScanSaveExactlyOnceWithProducts",
+        "DocumentCaptureDatabaseTest#payrollAndIssuedInvoiceHaveOneIncomeReceiptUsingTheSavedAmount",
+        "Migration10To11Test#migrates_v10_schema_and_creates_restore_marker_table",
+        "Migration11To12Test#preservesIdsProductsTaxAndRemoteReferencesAndGuardsLateUpdates",
+        "Migration17To18Test#migra_sin_perder_datos_y_deja_espana_con_reglas_verificadas",
+        "Migration17To18Test#conserva_tipos_y_nombre_del_impuesto_de_cada_pais",
+        "Migration17To18Test#los_default_de_las_columnas_nuevas_son_los_de_la_entidad",
+        "Migration18To19Test#recoversCorruptedDatabaseFromPreMigrationBackupAndMigratesToV19",
+        "Migration18To19Test#migratesLegacyIngresoRowsDeduplicatingByDocumentUuidAndPreservingGasto",
+        "Migration19To20Test#migratesFiscalClassificationAsUnknown",
+        "Migration1To8Test#migratesFullChainToVersion8AndKeepsDataAccessible",
+        "Migration20To21Test#migratesDocumentKindPercentagesAndBaseReview",
+        "Migration4To5Test#migratesLegacyIncomeAndPreservesProductsInNotes",
+        "Migration5To6Test#addsDriveMetadataWithoutQueuingExistingInvoices",
+        "Migration6To7Test#migrates_v6_schema_and_keeps_financial_data",
+        "Migration7To8Test#migrates_v7_schema_and_keeps_existing_data",
+        "Migration8To9Test#migrates_v8_schema_and_keeps_existing_data",
+        "Migration9To10Test#migrates_v9_schema_and_keeps_existing_data",
+        "MovementListProjectionTest#lightweightExpenseIndexSearchesTenThousandRowsWithoutDecodingDocumentPayloads",
+        "MovementListProjectionTest#incomeProjectionPreservesNumberLegacyIdentityAndCountsSharedUuidOnlyOnce",
+        "OrganizationEditorSessionTest#errorRetainsDraftAndDoublePressCannotStartAnotherWrite",
+        "OrganizationEditorSessionTest#successfulWriteClosesOnlyAfterPersistenceAndConsumesSuccessOnce",
+        "OrganizationEditorSessionTest#recreatedSessionRestoresEveryFieldAndDirtyBaseline",
+        "OrganizationStorageTest#deletedOrMovedRepeatingInstanceIsNotRegeneratedAndCanBeExplicitlyRecreated",
+        "OrganizationStorageTest#editingDisabledRuleRetainsItsIdentityStateAndSingleRecord",
+        "OrganizationStorageTest#duplicateNamesRemainScopedToKindAndParentAndArchivedRowsAreRecoverable",
+        "OrganizationStorageTest#movingLimitIsAtomicRejectsOccupiedDestinationAndNeverOverwritesIt",
+        "RemoteSyncOutboxDatabaseTest#opensDaoAndDeletesTestDatabase",
+        "RemoteSyncOutboxMigrationTest#v3_discards_unconsented_and_unscoped_deletions_but_retains_uploads",
+        "RemoteSyncOutboxMigrationTest#migrates_v1_outbox_to_operation_and_remote_file_columns",
+        "TaxMigrationTest#newTaxDataRoundtripsThroughRoomEditingAndRestore",
+        "TaxMigrationTest#migrationPreservesEveryOldColumnProductRelationAndSequence",
+        "LocalizedQuantityTest#spanishQuantities",
+        "LocalizedQuantityTest#englishQuantities"
+      ],
+      "interfaz": [
+        "ReformGateOverrideInstrumentedTest#forceTrueAppliesAndNormalStartResetsTheOverride",
+        "AutomationUiTest#categoryFiltersAreIndependentFromRulesAndSurviveReturningAndRecreation",
+        "AutomationUiTest#onlyOneCategoryExpandsAndChildEditorKeepsItsParentWithLongLabels",
+        "AutomationUiTest#enabledCaptureWithoutAndroidPermissionCanBeSwitchedOff",
+        "AutomationUiTest#spanishTabsAndWalletConsentAreReadable",
+        "AutomationUiTest#permissionRevocationKeepsActivationVisibleAndAllowsImmediateDisable",
+        "AutomationUiTest#dirtyEditorKeepsFieldsAfterErrorsDismissalAndActivityRecreation",
+        "AutomationUiTest#englishTabsAndWalletConsentAreReadable",
+        "AutomationUiTest#darkThemeAndLargeEnglishTextRemainUsable",
+        "AutomationUiTest#settingsOpensWalletDirectlyAndRetainsItAfterRecreation",
+        "AutomationUiTest#androidPermissionAloneDoesNotEnableCapture",
+        "BackupReportUiTest#spanishReportActionsAreGroupedAndVisible",
+        "BackupReportUiTest#englishReportActionsAreGroupedAndVisible",
+        "ChatJsonRegressionTest#historicalJsonIsHiddenWithoutReplayingOrDeletingHistory",
+        "ChatJsonRegressionTest#invalidAndUnsupportedCommandsReturnReadableErrors",
+        "DocumentCaptureUiTest#unreadableAmountEnglishHasRetryWithoutPendingDocument",
+        "DocumentCaptureUiTest#unreadableAmountSpanishHasRetryWithoutPendingDocument",
+        "DocumentCaptureUiTest#savedReceiptAppearsLiveAndAfterRecreationSpanish",
+        "DocumentCaptureUiTest#savedReceiptAppearsLiveAndAfterRecreationEnglish",
+        "DocumentCaptureUiTest#failedReadStaysInChatWithoutDialog",
+        "DocumentTaxUiTest#expenseMixedTaxesSpanish",
+        "DocumentTaxUiTest#incomeSharedTaxesEnglish",
+        "DocumentViewerUiTest#fullScreenPdfSupportsAccessibleZoomAndRestoresTheSelectedPage",
+        "DraftRecoveryUiTest#invoiceWithDiscount",
+        "DraftRecoveryUiTest#payrollWithDeductions",
+        "EssentialPolishUiTest#partialTotalKeepsItsExplanationAndRateRefreshAction",
+        "EssentialPolishUiTest#searchSurvivesRestorationAndExplicitCloseClearsTheQuery",
+        "EssentialPolishUiTest#singlePeriodControlRestoresAllPeriodsAndCancelDoesNotApplyChanges",
+        "EssentialUiTest#expenseAndIncomeSupportDirectEditingAndKeepReadOnlyDetails",
+        "EssentialUiTest#listPlusButtonsOpenManualFormsAndBackReturnsToTheSameList",
+        "EssentialUiTest#dashboardBotOpensChatAndManualFormRetainsInvalidDraft",
+        "EssentialUiTest#darkEnglishLargeTextUsesTheSameRealNavigation",
+        "EssentialUiTest#settingsConnectionsAndWidgetEditorNavigateWithoutDuplicatedActions",
+        "EssentialUiTest#movementsPlusOpensBothManualFormsAndReturnsToMovements",
+        "ManualCompactUiTest#expenseUsesOneKeyboardSafeSaveAndRevealsInvalidTaxWithoutLosingDraft",
+        "ManualCompactUiTest#englishDarkSmallViewportAndLargeTextKeepTheSaveActionVisible",
+        "ManualCompactUiTest#payrollTypeOpensItsFieldsAndInvalidGrossIsReportedLocally",
+        "TaxPresentationUiTest#englishSummaryAndPdfTextShowEachRateOnce",
+        "TaxPresentationUiTest#spanishSummaryAndPdfTextShowEachRateOnce"
+      ],
+      "walletInformes": [
+        "FinancialReportTest#filteredReportExcludesOtherMovementsAndTheirProducts",
+        "FinancialReportTest#cancellationRemovesPartialOutputAndExpiryOnlyRemovesOldTemporaryReports",
+        "FinancialReportTest#longPdfWrapsAndPaginatesAndCanBeRendered",
+        "FinancialReportTest#detailedSyntheticMixedTaxesAndPayrollRendersEveryPage",
+        "FinancialReportTest#csvContainsParentIdentityAndDateAndLegacyIncomeExactlyOnce",
+        "WalletCaptureRecoveryTest#republishedNoticeWithFreshTimestampDoesNotCreateASecondExpense",
+        "WalletCaptureRecoveryTest#simultaneousRedeliveryIsIdempotentAndDifferentNoticesAreDistinctPayments",
+        "WalletCaptureRecoveryTest#twoEqualButDifferentPaymentsAreBothRegistered",
+        "WalletCaptureRecoveryTest#onlyNoticesSinceOptInSurviveReconnectAndReactivation",
+        "WalletCaptureRecoveryTest#optOutPausesDurableNoticeAndNewOptInRequiresExplicitRetry",
+        "WalletCaptureRecoveryTest#revokedPermissionDuringSaveRollsBackWithoutConsumingRetry",
+        "WalletCaptureRecoveryTest#failedExpenseRetainsNormalizedEventAndRetriesOnceAfterDatabaseReopen",
+        "WalletCaptureRecoveryTest#lateRepublishedPaymentFromWalletDoesNotCreateASecondExpense"
+      ],
+      "lector": [
+        "DocumentReaderAndroidTest#plainJsonKeepsPrintedFieldsOnAndroid",
+        "DocumentReaderAndroidTest#mixedZeroAnd21PercentDoesNotRequireAnInventedGlobalVat",
+        "DocumentReaderAndroidTest#validOcrResponseDoesNotTriggerUnnecessaryModelFallback",
+        "DocumentReaderAndroidTest#missingDateStaysMissingInEvidenceWithoutBlockingCapture",
+        "DocumentReaderAndroidTest#fencedJsonKeepsExplicitZeroAlongsideGeneralRate"
+      ],
+      "comprobacionGoogle": [
+        "IndependentSheetsAuditTest#reuseExistingGrant",
+        "IndependentSheetsAuditTest#workbook",
+        "IndependentSheetsAuditTest#driveRoundTrip"
+      ]
+    },
+    "fueraDeBateria": [
+      "IndependentSheetsAuditTest#authorize"
+    ]
+  },
+  "total": 1778,
+  "gemini": {
+    "referencia": "verificacion-opcionales.json",
+    "tiempos": {
+      "pdf": {
+        "casos": 1,
+        "antesMs": 70965,
+        "ahoraMs": 2884,
+        "medianaAntesMs": 70965,
+        "medianaAhoraMs": 2884,
+        "reduccionPorcentaje": 95.9
+      },
+      "impuestos": {
+        "casos": 2,
+        "antesMs": 9412,
+        "ahoraMs": 4482,
+        "medianaAntesMs": 4706.0,
+        "medianaAhoraMs": 2241.0,
+        "reduccionPorcentaje": 52.4
+      },
+      "capturaDirecta": {
+        "casos": 3,
+        "antesMs": 51240,
+        "ahoraMs": 6535,
+        "medianaAntesMs": 2360,
+        "medianaAhoraMs": 2275,
+        "reduccionPorcentaje": 87.2
+      },
+      "borradores": {
+        "casos": 2,
+        "antesMs": 92777,
+        "ahoraMs": 32295,
+        "medianaAntesMs": 46388.5,
+        "medianaAhoraMs": 16147.5,
+        "reduccionPorcentaje": 65.2
+      },
+      "precios": {
+        "casos": 4,
+        "antesMs": 36566,
+        "ahoraMs": 8174,
+        "medianaAntesMs": 1937.5,
+        "medianaAhoraMs": 2108.5,
+        "reduccionPorcentaje": 77.6
+      },
+      "capturasRecorrido": {
+        "casos": 6,
+        "antesMs": 170762,
+        "ahoraMs": 20805,
+        "medianaAntesMs": 20750.5,
+        "medianaAhoraMs": 3523.5,
+        "reduccionPorcentaje": 87.8
+      },
+      "lecturasOCR": {
+        "casos": 8,
+        "antesMs": 224394,
+        "ahoraMs": 46196,
+        "medianaAntesMs": 24302.5,
+        "medianaAhoraMs": 2279.5,
+        "reduccionPorcentaje": 79.4
+      }
+    },
+    "intentosDurantePruebasSuperadas": {
+      "recorrido": [
+        {
+          "modelo": "gemini-helium",
+          "ms": 366,
+          "resultado": "DAILY_QUOTA",
+          "estado": 429
+        },
+        {
+          "modelo": "gemini-3.8-flash",
+          "ms": 176,
+          "resultado": "DAILY_QUOTA",
+          "estado": 429
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2901,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 3068,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 3443,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 4535,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 1971,
+          "resultado": "INVALID_OUTPUT",
+          "estado": 200
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2515,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 3050,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2474,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 674,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 1746,
+          "resultado": "SUCCESS"
+        }
+      ],
+      "borradores": [
+        {
+          "modelo": "gemini-helium",
+          "ms": 28141,
+          "resultado": "RECOVERABLE",
+          "estado": 503
+        },
+        {
+          "modelo": "gemini-3.8-flash",
+          "ms": 175,
+          "resultado": "DAILY_QUOTA",
+          "estado": 429
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 1818,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2023,
+          "resultado": "SUCCESS"
+        }
+      ],
+      "gemini": [
+        {
+          "modelo": "gemini-helium",
+          "ms": 311,
+          "resultado": "DAILY_QUOTA",
+          "estado": 429
+        },
+        {
+          "modelo": "gemini-3.8-flash",
+          "ms": 141,
+          "resultado": "DAILY_QUOTA",
+          "estado": 429
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2338,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2092,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2198,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 1539,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2531,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2072,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2204,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 1717,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2048,
+          "resultado": "SUCCESS"
+        },
+        {
+          "modelo": "gemini-3.5-flash-lite",
+          "ms": 2136,
+          "resultado": "SUCCESS"
+        }
+      ]
+    },
+    "intentosDurantePrimerRecorrido": [
+      {
+        "modelo": "gemini-helium",
+        "ms": 396,
+        "resultado": "DAILY_QUOTA",
+        "estado": 429
+      },
+      {
+        "modelo": "gemini-3.8-flash",
+        "ms": 5849,
+        "resultado": "RECOVERABLE",
+        "estado": 503
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 2145,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 2486,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 2678,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 2477,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 2423,
+        "resultado": "INVALID_OUTPUT",
+        "estado": 200
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 2023,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 2664,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 683,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 1897,
+        "resultado": "SUCCESS"
+      },
+      {
+        "modelo": "gemini-3.5-flash-lite",
+        "ms": 1824,
+        "resultado": "SUCCESS"
+      }
+    ],
+    "simulacionTresEscaneos": {
+      "antes": {
+        "intentos": 9,
+        "ms": 207000
+      },
+      "ahora": {
+        "intentos": 5,
+        "ms": 73000
+      }
+    }
+  }
+}

@@ -16,7 +16,6 @@ import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
-import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -30,27 +29,27 @@ import java.util.UUID
 import com.google.api.services.drive.model.File as DriveFile
 
 /**
- * Opt-in only. Creates one current encrypted data backup in the connected test account.
- * No key changes, Room writes, restore, retention, workbook creation, or remote deletion.
- * This validates production archive creation and real Drive round-trip, not CloudBackupService's
- * upload journal/retention. That method cannot guarantee no retention deletions in a live account.
+ * Opt-in encrypted Drive round-trip without restore, retention or changes to existing backups.
+ * The independent run uses an ephemeral password and removes only its own marked upload.
+ * The original Dev mode keeps the current-data backup and requires a pinned workbook name.
+ * LiveAccountJourneyTest covers the CloudBackupService journal in an isolated namespace.
  */
 @RunWith(AndroidJUnit4::class)
-class LiveCloudBackupSafeTest {
+class LiveCloudBackupSafeTest : OptionalDeviceTest() {
     @Test fun createCurrentDataCopyWithoutRetentionOrRestore(): Unit = runBlocking(Dispatchers.IO) {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("Requires explicit -e liveSafeCloudBackup true", arguments.getString("liveSafeCloudBackup") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".dev")) { "Only FinAI Dev is allowed" }
-        val expectedName = requireNotNull(arguments.getString("expectedWorkbookName")) {
+        val app = testApp(context)
+        val expectedName = isolated?.name ?: requireNotNull(arguments.getString("expectedWorkbookName")) {
             "Pin the existing test workbook with expectedWorkbookName"
         }
         check(expectedName.isNotBlank())
-        val app = EntryPointAccessors.fromApplication(context, LiveAccountTestEntryPoint::class.java)
         assumeTrue("Google account and permissions must already be configured", app.sheets().isSignedIn())
         assumeTrue("Existing Premium authorization required; test does not alter it", app.premium().isPremium.value)
         val account = requireNotNull(app.sheets().getLastSignedInAccount())
-        val accountId = account.id ?: account.email ?: error("Google identity missing")
+        val accountId = account.id
         val expectedBook = app.sync().getStoredId(account)
         check(expectedBook.isNotBlank()) { "An existing workbook must already be linked" }
         val credential = GoogleAccountCredential.usingOAuth2(context, listOf(DriveScopes.DRIVE_FILE, DriveScopes.DRIVE_APPDATA))
@@ -73,7 +72,10 @@ class LiveCloudBackupSafeTest {
         val linked = drive.files().get(expectedBook).setFields("id,name,mimeType,trashed").execute()
         check(linked.name == expectedName && linked.trashed != true &&
             linked.mimeType == "application/vnd.google-apps.spreadsheet") { "The linked workbook must match the explicitly approved name" }
-        val archive = BackupArchiveService(context, app.snapshots(), app.settings(), app.images(),
+        val archive = isolated?.archive?.also { isolatedArchive ->
+            val password = UUID.randomUUID().toString().toCharArray()
+            try { isolatedArchive.configurePassword(password) } finally { password.fill(' ') }
+        } ?: BackupArchiveService(context, app.snapshots(), app.settings(), app.images(),
             BackupKeyStore(context), BackupRestoreJournal(context), app.outbox(), app.cache())
         assumeTrue("Configure a recovery password in FinAI Dev first; this test never changes it", archive.isPasswordConfigured())
         fun ids(space: String, query: String): Set<String> {
@@ -100,13 +102,15 @@ class LiveCloudBackupSafeTest {
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
         val workbookQuery = "trashed=false and mimeType='application/vnd.google-apps.spreadsheet'"
+        val marker = UUID.randomUUID().toString()
         val backupQuery = "trashed=false and appProperties has { key='finaiBackup' and value='encrypted-v1' }"
         val workbooksBefore = ids("drive", workbookQuery)
         val backupsBefore = ids("appDataFolder", backupQuery)
         val datasetBefore = app.snapshots().snapshot()
-        val temporary = File(context.noBackupFilesDir, "qa-safe-cloud-${UUID.randomUUID()}").apply { check(mkdirs()) }
+        val temporary = File((isolated?.context ?: context).noBackupFilesDir, "qa-safe-cloud-${UUID.randomUUID()}").apply { check(mkdirs()) }
         val report = JSONObject().put("passed", false).put("restoreExecuted", false).put("retentionExecuted", false)
-        val reportFile = File(context.filesDir, "cloud-backup-safe-validation.json")
+        val reportFile = File((isolated?.context ?: context).filesDir, "cloud-backup-safe-validation.json")
+        var reserved: String? = null
         val start = SystemClock.elapsedRealtime()
         try {
             val source = File(temporary, "current.finai")
@@ -119,7 +123,7 @@ class LiveCloudBackupSafeTest {
             assertEquals(datasetBefore.incomes.size, preview.incomeCount)
             assertEquals(datasetBefore.products.size, preview.productCount)
             val currentAccount = requireNotNull(app.sheets().getLastSignedInAccount())
-            check((currentAccount.id ?: currentAccount.email) == accountId && app.sync().getStoredId(currentAccount) == expectedBook) {
+            check(currentAccount.id == accountId && app.sync().getStoredId(currentAccount) == expectedBook) {
                 "Account or workbook changed; no upload authorized"
             }
             val id = drive.files().generateIds().setCount(1).setSpace("appDataFolder").execute().ids.single()
@@ -131,6 +135,11 @@ class LiveCloudBackupSafeTest {
                     "appVersion" to preview.appVersionName, "databaseVersion" to preview.databaseVersion.toString(),
                     "invoiceCount" to preview.invoiceCount.toString(), "incomeCount" to preview.incomeCount.toString(),
                     "productCount" to preview.productCount.toString(), "imageCount" to "0", "mode" to BackupMode.DATA_ONLY.name))
+            if (isolated != null) {
+                metadata.setName("qa-$marker.finai").setAppProperties(
+                    (metadata.appProperties - "finaiBackup") + ("finaiAudit" to marker))
+                reserved = id
+            }
             val upload = drive.files().create(metadata, FileContent("application/vnd.finai.backup", source))
                 .setFields("id,size,md5Checksum,appProperties")
             // A single POST avoids resumable PUT; this test deliberately permits no remote updates.
@@ -147,7 +156,10 @@ class LiveCloudBackupSafeTest {
             assertEquals(preview, downloaded.inputStream().use(archive::inspect))
             val backupsAfter = ids("appDataFolder", backupQuery)
             assertTrue("Every previous remote backup remains", backupsAfter.containsAll(backupsBefore))
-            assertTrue("The new backup appears in appDataFolder", id in backupsAfter)
+            val created = if (isolated == null) backupsAfter else ids("appDataFolder",
+                "appProperties has { key='finaiAudit' and value='$marker' }")
+            assertTrue("The new backup appears in appDataFolder", id in created)
+            if (isolated != null) assertEquals(backupsBefore, backupsAfter)
             assertEquals("No additional workbook", workbooksBefore, ids("drive", workbookQuery))
             assertEquals("Workbook link preserved", expectedBook, app.sync().getStoredId(account))
             assertTrue("Local data changed concurrently; review without restoring it", datasetBefore == app.snapshots().snapshot())
@@ -156,6 +168,17 @@ class LiveCloudBackupSafeTest {
                 .put("uploadedFileId", id).put("durationMs", SystemClock.elapsedRealtime() - start)
         } finally {
             reportFile.writeText(report.toString(2))
+            reserved?.let { id ->
+                val api = Drive.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance(), credential)
+                    .setApplicationName("FinAI QA cleanup").build()
+                val query = "appProperties has { key='finaiAudit' and value='$marker' }"
+                if (id in ids("appDataFolder", query)) {
+                    val meta = api.files().get(id).setFields("appProperties,name").execute()
+                    check(meta.name == "qa-$marker.finai" && meta.appProperties["finaiAudit"] == marker)
+                    api.files().delete(id).execute()
+                    check(ids("appDataFolder", query).isEmpty())
+                }
+            }
             temporary.deleteRecursively() // Only this test's private temporary byte copies.
         }
     }

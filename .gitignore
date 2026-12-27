@@ -15,6 +15,7 @@ google-services.json
 
 # IDEs
 .vscode/
+.codex-attachments/
 
 # OS
 .DS_Store

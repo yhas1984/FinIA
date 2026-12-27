@@ -1,9 +1,9 @@
 package com.gastos.feature.settings
 
+import androidx.core.net.toUri
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 
 /**
  * Abre la ficha de FinAI en Google Play.
@@ -23,7 +23,7 @@ object PlayStoreListing {
     fun open(context: Context, packageName: String = PRODUCTION_PACKAGE) {
         val addNewTask = needsNewTask(context)
         openWith(packageName = packageName, addNewTask = addNewTask) { url, newTask ->
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            val intent = Intent(Intent.ACTION_VIEW, url.toUri())
             if (newTask) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }

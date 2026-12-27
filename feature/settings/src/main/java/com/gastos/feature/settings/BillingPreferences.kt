@@ -1,11 +1,9 @@
-@file:Suppress("DEPRECATION")
-
 package com.gastos.feature.settings
 
+import com.gastos.extension.commitChanges
+import com.gastos.storage.openEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.gastos.extension.SafeLog
 import java.util.concurrent.ConcurrentHashMap
 
@@ -40,27 +38,23 @@ internal class SharedPreferencesBillingPreferences(
 
     override fun contains(key: String): Boolean = prefs.contains(key)
 
-    override fun putAll(values: Map<String, Any>): Boolean {
-        val editor = prefs.edit()
+    override fun putAll(values: Map<String, Any>): Boolean = prefs.commitChanges {
         values.forEach { (key, value) ->
             when (value) {
-                is String -> editor.putString(key, value)
-                is Int -> editor.putInt(key, value)
-                is Long -> editor.putLong(key, value)
-                is Boolean -> editor.putBoolean(key, value)
+                is String -> putString(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is Boolean -> putBoolean(key, value)
                 else -> error("Tipo no soportado en billing: ${value::class.java.simpleName}")
             }
         }
-        return editor.commit()
     }
 
-    override fun removeAll(keys: Set<String>): Boolean {
-        val editor = prefs.edit()
-        keys.forEach(editor::remove)
-        return editor.commit()
+    override fun removeAll(keys: Set<String>): Boolean = prefs.commitChanges {
+        keys.forEach { remove(it) }
     }
 
-    override fun clear(): Boolean = prefs.edit().clear().commit()
+    override fun clear(): Boolean = prefs.commitChanges { clear() }
 
     override fun snapshot(): Map<String, Any> = prefs.all.mapNotNull { (key, value) ->
         when (value) {
@@ -117,18 +111,7 @@ internal const val ACCOUNT_DELETED_PREF = "account_deleted"
 private const val TAG = "BillingPreferences"
 
 internal fun createEncryptedBillingPreferences(context: Context): BillingPreferences {
-    val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
-    return SharedPreferencesBillingPreferences(
-        EncryptedSharedPreferences.create(
-            context,
-            ENCRYPTED_BILLING_PREFS,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    )
+    return SharedPreferencesBillingPreferences(openEncryptedPreferences(context, ENCRYPTED_BILLING_PREFS))
 }
 
 /**

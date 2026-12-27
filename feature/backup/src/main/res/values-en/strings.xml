@@ -53,8 +53,6 @@
     <string name="delete">Delete</string>
     <string name="invalid_link">The generated link is not valid or is no longer safe to open.</string>
     <string name="could_not_open_link">Could not open the requested link.</string>
-    <string name="cloud_backup_summary">%1$d invoices · %2$d income · %3$d KB</string>
-    <string name="restore_summary">%1$d invoices · %2$d products · %3$d income · %4$d images</string>
     <string name="backup_screen_title">Backup</string>
     <string name="backup_encrypted_title">Encrypted backup</string>
     <string name="backup_encrypted_description">Export data, history, settings and Drive references to a password-protected .finai file. You can also choose a complete copy with photographs.</string>
@@ -106,7 +104,7 @@
     <string name="could_not_open_link_message">Could not open the requested link.</string>
     <string name="backup_password_too_short">The password must be at least 8 characters long.</string>
     <string name="backup_password_mismatch">Passwords do not match.</string>
-    <string name="restore_summary_localized">%1$d invoices · %2$d products · %3$d income · %4$d images</string>
+    <string name="restore_summary_localized">Invoices (%1$d) · Products (%2$d) · Income entries (%3$d) · Images (%4$d)</string>
     <string name="exporting">Exporting…</string>
     <string name="export_to_google_sheets">Export to Google Sheets</string>
     <string name="last_backup_prefix">Last successful data backup: %1$s</string>
@@ -118,22 +116,25 @@
     <string name="sheets_sync_error">Error syncing: %1$s</string>
     <string name="backup_password_configured">Recovery password configured.</string>
     <string name="backup_password_configure_failed">Could not configure the password.</string>
-    <string name="encrypted_backup_created">Encrypted backup created: %1$d invoices, %2$d products, and %3$d income.</string>
+    <string name="encrypted_backup_created">Encrypted backup created. Invoices (%1$d) · Products (%2$d) · Income entries (%3$d)</string>
     <string name="backup_create_failed">Error creating backup</string>
     <string name="backup_open_selected_failed">Could not open the selected backup.</string>
     <string name="backup_invalid">Invalid backup.</string>
     <string name="backup_file_label">.finai file</string>
-    <string name="restore_stage_opening">Opening backup...</string>
-    <string name="restore_stage_downloading">Downloading backup from Drive...</string>
-    <string name="restore_stage_restoring">Verifying and restoring data...</string>
-    <string name="restore_completed">Restore completed: %1$d invoices, %2$d products, %3$d income, and %4$d images.</string>
+    <string name="restore_stage_opening">Opening backup…</string>
+    <string name="restore_stage_downloading">Downloading backup from Drive…</string>
+    <string name="restore_stage_restoring">Verifying and restoring data…</string>
+    <string name="restore_completed">Restore completed. Invoices (%1$d) · Products (%2$d) · Income entries (%3$d) · Images (%4$d)</string>
     <string name="restore_cancelled">Restore cancelled.</string>
     <string name="restore_failed">Could not restore the backup.</string>
     <string name="restore_in_progress">A restore is already in progress.</string>
     <string name="drive_backup_saved">Backup saved to Drive: %1$s</string>
     <string name="drive_backup_create_failed">Could not create the Drive backup.</string>
     <string name="drive_backup_load_failed">Could not load the backups.</string>
-    <string name="drive_backups_deleted">%1$d backups deleted from Google Drive.</string>
+    <plurals name="drive_backups_deleted">
+        <item quantity="one">%1$d backup deleted from Google Drive.</item>
+        <item quantity="other">%1$d backups deleted from Google Drive.</item>
+    </plurals>
     <string name="drive_backups_delete_failed">Could not delete the backups.</string>
     <string name="drive_upload_requires_premium">Google Drive copy requires Premium.</string>
     <string name="drive_upload_invalid_invoice_image">The invoice does not have a valid image to upload.</string>
@@ -153,11 +154,9 @@
     <string name="configure_recovery_password_before_auto_backup">Configure a recovery password before enabling automatic backup.</string>
     <string name="connect_google_first">Connect your Google account first.</string>
     <string name="reconnect_google_permission_backup">Reconnect Google to grant the backup permission.</string>
-    <string name="selected_google_account_unavailable">The selected Google account is not available.</string>
     <string name="auto_backup_requires_premium">Automatic Google Drive backup requires Premium.</string>
     <string name="could_not_remove_old_backup">Could not remove an old backup</string>
     <string name="finai_backup_app_name">FinAI Backup</string>
-    <string name="csv_exported">CSV exported: %1$d invoices, %2$d products, %3$d income records</string>
     <string name="csv_export_error">CSV export error: %1$s</string>
     <string name="destination_open_error">Could not open the destination file</string>
     <string name="csv_header_type">Type</string>
@@ -198,7 +197,6 @@
     <string name="pdf_export_error">PDF export error: %1$s</string>
     <string name="share_subject">FinAI Backup - %1$s</string>
     <string name="share_chooser">Share FinAI backup</string>
-    <string name="share_ready">Backup ready to share: %1$d invoices, %2$d products, %3$d income records</string>
     <string name="share_error">Error creating backup: %1$s</string>
     <string name="delete_remote_image_option">Also delete the photograph from Drive</string>
     <string name="view_document_image">View photograph</string>
@@ -277,4 +275,5 @@
     <string name="premium_feature_locked">With Pro</string>
     <string name="cloud_backup_premium_inactive">Automatic backup is paused because FinAI Pro is not active. Reactivate it to resume the daily copy.</string>
     <string name="cloud_backup_premium_unverified">FinAI Pro could not be verified with Google Play. Automatic backup will retry.</string>
+    <string name="report_no_movements">No transactions match the selected filters.</string>
 </resources>

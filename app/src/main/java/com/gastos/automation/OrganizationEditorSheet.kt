@@ -50,7 +50,7 @@ internal fun OrganizationEditorSheet(
     val requestClose: () -> Unit = {
         if (!currentSaving) { if (currentDirty) discard = true else currentClose() }
     }
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { value ->
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded), confirmValueChange = { value ->
         if (value != SheetValue.Hidden) true
         else if (currentSaving) false
         else if (currentDirty) { discard = true; false } else true

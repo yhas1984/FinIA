@@ -1,5 +1,6 @@
 package com.gastos.feature.settings
 
+import com.gastos.extension.runBestEffort
 import com.gastos.repository.AccountAuthRepository
 import com.gastos.repository.AccountSubscriptionRepository
 import com.gastos.repository.ApiResult
@@ -41,10 +42,10 @@ class AccountDeletionCoordinator @Inject constructor(
             ?: return DeleteAccountResult.NotSignedIn
         return when (val result = api.deleteAccount(idToken)) {
             is ApiResult.Success -> {
-                runCatching { auth.signOut() }
-                runCatching { googleSessionSignOut.signOut() }
-                runCatching { subscriptionRepository.signOutLocal() }
                 var cleanupFailed = false
+                runCatching { auth.signOut() }.onFailure { cleanupFailed = true }
+                runCatching { googleSessionSignOut.signOut() }.onFailure { cleanupFailed = true }
+                runCatching { subscriptionRepository.signOutLocal() }.onFailure { cleanupFailed = true }
                 // Decisión de producto: Wallet se apaga siempre, incluso si el usuario
                 // conserva sus datos locales, porque la cuenta ya no existe.
                 runCatching { localStateCleaner.clearWalletCapture() }
@@ -53,7 +54,9 @@ class AccountDeletionCoordinator @Inject constructor(
                 if (deleteLocalData) {
                     // Sello temprano best-effort: cubre la ventana hasta el barrido.
                     // No sustituye al sello final, que es el que sobrevive al wipe.
-                    runCatching { localStateCleaner.clearBillingState() }
+                    runBestEffort("Write preliminary billing deletion flag") {
+                        check(localStateCleaner.clearBillingState())
+                    }
                     // El barrido local borra `finai_billing` (registro de prefs). El sello de
                     // Billing se escribe después para que el wipe no se lo lleve por delante.
                     // Si el barrido falla, se intenta el sello igualmente y se marca parcial.

@@ -14,7 +14,7 @@ val SUPPORTED_CURRENCIES: List<String> = listOf(
 ).let { preferred -> preferred + Currency.getAvailableCurrencies().filter { it.defaultFractionDigits >= 0 }
     .map { it.currencyCode }.filterNot { it in preferred }.sorted() }
 
-private val FISCAL_COUNTRY_NAMES: Map<String, String> = linkedMapOf(
+internal val FISCAL_COUNTRY_NAMES: Map<String, String> = linkedMapOf(
     "ES" to "España",
     "US" to "Estados Unidos",
     "MX" to "México",

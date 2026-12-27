@@ -1,0 +1,12 @@
+<es-ES>
+• El asistente reconoce más formas de preguntar por tus gastos, como «mi gasto de este mes» o «muéstrame mis gastos de este mes».
+• El total mensual se calcula con los movimientos guardados en el móvil, sin consumir cuota de IA.
+</es-ES>
+<es-419>
+• El asistente reconoce más formas de preguntar por tus gastos, como «mi gasto de este mes» o «muéstrame mis gastos de este mes».
+• El total mensual se calcula con los movimientos guardados en el celular, sin consumir cuota de IA.
+</es-419>
+<en-US>
+• The assistant understands more ways to ask about spending, such as “my spending this month” or “show me my expenses this month”.
+• Monthly totals come from transactions saved on your phone without using your AI quota.
+</en-US>

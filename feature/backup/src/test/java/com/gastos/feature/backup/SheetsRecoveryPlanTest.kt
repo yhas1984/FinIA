@@ -78,6 +78,35 @@ class SheetsRecoveryPlanTest {
             .none { it.start.sheetId == 1 && it.start.rowIndex == 0 && it.start.columnIndex == personalIncome })
     }
 
+    @Test fun `recovery replaces generated reports with repeated labels and keeps personal columns`() {
+        fun fiscalBook(saved: Boolean): Spreadsheet {
+            val base = book(false, true)
+            val reports = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+                .drop(4).mapIndexed { index, definition ->
+                    val prefix = if (saved) emptyList() else listOf("Personal")
+                    val values = listOf(prefix + definition.headers) + List(if (saved) 2 else 3) { row ->
+                        prefix + listOf("Aviso", if (saved) "Guardado $row" else "Anterior")
+                    }
+                    Sheet().setProperties(SheetProperties().setSheetId(4 + index).setTitle(definition.title)
+                        .setGridProperties(GridProperties().setColumnCount(20).setRowCount(100)))
+                        .setData(listOf(GridData().setRowData(values.map { row ->
+                            RowData().setValues(row.map { CellData().setUserEnteredValue(ExtendedValue().setStringValue(it.toString())) })
+                        })))
+                }
+            return base.setSheets(base.sheets + reports)
+        }
+        val plan = SheetsRecoveryPlan.build(fiscalBook(true), fiscalBook(false),
+            SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
+        assertEquals(8, plan.restoredRows)
+        assertEquals(2, plan.removedRows)
+        for (sheet in 4..5) {
+            val updates = plan.requests.mapNotNull { it.updateCells }.filter { it.start.sheetId == sheet }
+            assertTrue(updates.all { it.start.columnIndex > 0 })
+            assertEquals("Guardado 1", updates.single { it.start.rowIndex == 2 }.rows.single().getValues()[1].userEnteredValue.stringValue)
+            assertTrue(updates.single { it.start.rowIndex == 3 }.rows.single().getValues().all { it.userEnteredValue == null })
+        }
+    }
+
     @Test fun `recovery follows a renamed managed tab by metadata`() {
         val current = book(false,true)
         current.sheets.first { it.properties.sheetId == 0 }.properties.title = "Gastos 2026"

@@ -1,5 +1,6 @@
 package com.gastos.data.account
 
+import androidx.core.content.edit
 import android.content.Context
 import java.security.MessageDigest
 import java.util.UUID
@@ -20,7 +21,7 @@ object DeviceInstanceIdProvider {
         val hash = MessageDigest.getInstance("SHA-256")
             .digest(raw.toByteArray(Charsets.UTF_8))
             .joinToString("") { byte -> "%02x".format(byte) }
-        prefs.edit().putString(KEY, hash).apply()
+        prefs.edit { putString(KEY, hash) }
         return hash
     }
 }

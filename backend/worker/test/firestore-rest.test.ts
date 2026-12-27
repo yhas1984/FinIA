@@ -12,6 +12,22 @@ function json(body: unknown, status = 200): Response {
 describe("Firestore REST adapter", () => {
   const env = makeEnv({ FIRESTORE_API_BASE: "https://fs.test/v1" });
 
+  it("maps unordered reads including absent documents back to their requested paths", async () => {
+    const fetchImpl = async (_: RequestInfo | URL, init?: RequestInit) => {
+      const { documents } = JSON.parse(String(init?.body));
+      return json([
+        { found: { name: documents[2], fields: { uid: { stringValue: "last" } } } },
+        { missing: documents[1] },
+        { found: { name: documents[0], fields: { uid: { stringValue: "first" } } } },
+      ]);
+    };
+    const db = new RestFirestore(env, fetchImpl, async () => "token");
+    const paths = ["entitlements/first", "entitlements/missing", "entitlements/last"];
+    const expected = [{ uid: "first" }, null, { uid: "last" }];
+    expect(await db.getMany(paths)).toEqual(expected);
+    expect(await db.batchGetInTransaction(paths, "tx")).toEqual(expected);
+  });
+
   it("encodes document paths, decodes typed values and commits transaction writes", async () => {
     const calls: Array<{ url: string; body: unknown }> = [];
     const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

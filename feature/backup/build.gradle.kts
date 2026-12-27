@@ -1,6 +1,5 @@
 plugins {
     id("com.android.library")
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.google.devtools.ksp)
@@ -8,8 +7,12 @@ plugins {
 }
 
 android {
+    lint { lintConfig = rootProject.file("gradle/lint-google-http-client.xml") }
+
     namespace = "com.gastos.feature.backup"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 26
@@ -32,10 +35,8 @@ android {
 }
 
 dependencies {
-    // Fuerza transitivas con vulnerabilidades conocidas (hallazgos Snyk 13-oct-2026):
-    // guava — se fija la última de la línea -android (aún sin release con el fix upstream).
     constraints {
-        implementation("com.google.guava:guava:33.7.2-android")
+        implementation(libs.guava)
     }
 
     // Compose
@@ -56,20 +57,19 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.coroutines.play.services)
     implementation(libs.work.runtime.ktx)
     implementation(libs.hilt.work)
     ksp(libs.hilt.work.compiler)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.androidx.security.crypto)
     implementation(libs.tink.android)
     implementation(libs.bouncycastle.provider)
 
     // Room types used by BackupService through AppDatabase
     implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
-    // Google Sign In (Drive backup)
+    // Google Identity Authorization (Sheets y copias en Drive)
     implementation(libs.play.services.auth)
 
     // Google Sheets API (exportación a Sheets)

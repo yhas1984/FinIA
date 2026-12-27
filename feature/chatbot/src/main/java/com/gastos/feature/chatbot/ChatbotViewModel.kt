@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.gastos.domain.model.Income
 import com.gastos.domain.model.Invoice
 import com.gastos.domain.model.InvoiceType
+import com.gastos.domain.model.Product
 import com.gastos.domain.model.TransactionCategories
 import com.gastos.extension.SafeLog
 import com.gastos.feature.ai.AIResult
@@ -71,9 +72,9 @@ internal data class ResolvedFinancialQuery(
     val queryType: String?,
     val item: String?,
     val matchMode: String?,
-    val category: String?,
-    val subcategory: String?,
-    val provider: String?
+    val category: String? = null,
+    val subcategory: String? = null,
+    val provider: String? = null
 )
 
 private data class ExecutedFinancialQuery(
@@ -972,8 +973,8 @@ class ChatbotViewModel @Inject constructor(
         } else it.messages + ChatMessage.User(text),
             isProcessing = true, canRetryIncomplete = false) }
 
-        // Sin API key: mensaje guía en lugar de llamar al servicio.
-        if (!aiService.isConfigured()) {
+        val spending: SpendingQuestion? = SpendingQuestion.parse(text)
+        if (spending == null && !aiService.isConfigured()) {
             _uiState.update {
                 it.copy(
                     messages = it.messages + ChatMessage.AI(context.getString(R.string.chatbot_no_api_key)),
@@ -998,8 +999,16 @@ class ChatbotViewModel @Inject constructor(
                     displayCommandReceipt(saved.receipt, streaming = false)
                     return@launch
                 }
-                responseMode = chatResponseMode(premiumStatusProvider.isPremium.value)
-                if (responseMode == ChatResponseMode.PREMIUM_STREAM) {
+                if (spending != null) {
+                    val response: ExecutedFinancialQuery = executeQuery(
+                        queryType = "gastos", periodo = spending.period, categoria = null,
+                        subcategoria = null, provider = null, item = null, matchMode = null,
+                        originalQuestion = text, spending = spending
+                    )
+                    handleAIResult(AIResult(success = true, message = response.text), text,
+                        includeInContext = false, contextTextOverride = response.contextText)
+                } else if (chatResponseMode(premiumStatusProvider.isPremium.value) == ChatResponseMode.PREMIUM_STREAM) {
+                    responseMode = ChatResponseMode.PREMIUM_STREAM
                     appendPlaceholder()
                     aiService.processCommandStreaming(text).collect { chunk ->
                         collected.append(chunk)
@@ -1016,8 +1025,8 @@ class ChatbotViewModel @Inject constructor(
                     check(result.success) { result.message }
                     handleAIResult(result, text)
                 }
-                commandOperations.finish(requireNotNull(activeOperationUuid))
-                retryOperationUuid = null
+                commandOperations.finish(operation.uuid)
+                if (retryOperationUuid == operation.uuid) retryOperationUuid = null
             } catch (cancelled: CancellationException) {
                 if (collected.isNotEmpty()) {
                     val partial = ChatResponsePresentation.visiblePartial(collected.toString())
@@ -1383,7 +1392,8 @@ class ChatbotViewModel @Inject constructor(
         operacion: String? = null,
         agruparPor: String? = null,
         excluir: List<String> = emptyList(),
-        compararCon: String? = null
+        compararCon: String? = null,
+        spending: SpendingQuestion? = null
     ): ExecutedFinancialQuery {
         // «todo el histórico» solo si la pregunta lo pide (o si la operación lo exige por definición:
         // un «al mes de media» sin histórico no tiene sentido); si no, el mes en curso
@@ -1393,21 +1403,23 @@ class ChatbotViewModel @Inject constructor(
         ) "mes" else periodo
         lastFinancialQuery = {
             executeQuery(queryType, periodo, categoria, subcategoria, provider, item, matchMode, originalQuestion,
-                operacion, agruparPor, excluir, compararCon)
+                operacion, agruparPor, excluir, compararCon, spending)
         }
         val (start, end) = getDateRange(periodo)
         val target = currencyPreference.defaultCurrency.value
         val fmt = java.text.NumberFormat.getCurrencyInstance(activeLocale()).apply {
             try { currency = java.util.Currency.getInstance(target) } catch (_: Exception) { /* fallback al locale */ }
         }
-        val invoices = invoiceRepository.getAllInvoices().first()
-        val incomes = incomeRepository.getAllIncomes().first()
-        val allProducts = productRepository.getAllProducts().first()
-        val categoryNames = TransactionCategories.defaultExpenseCategories +
-            TransactionCategories.defaultIncomeCategories +
-            invoices.mapNotNull { it.categoria } +
-            incomes.mapNotNull { it.categoria }
-        val resolvedQuery = FinancialQueryResolver.resolve(
+        val invoices: List<Invoice> = if (spending == null) invoiceRepository.getAllInvoices().first()
+            else invoiceRepository.getInvoicesByDateRange(start, end).first().filter { it.tipo == InvoiceType.GASTO }
+        val incomes: List<Income> = if (spending == null) incomeRepository.getAllIncomes().first() else emptyList()
+        val local: ResolvedFinancialQuery? = spending?.resolve(invoices)
+        val allProducts: List<Product> = when {
+            local == null -> productRepository.getAllProducts().first()
+            local.item == null -> emptyList()
+            else -> productRepository.getExpenseProductsByDateRange(start, end)
+        }
+        val resolvedQuery: ResolvedFinancialQuery = local ?: FinancialQueryResolver.resolve(
             queryType = queryType,
             item = item,
             matchMode = matchMode,
@@ -1417,7 +1429,9 @@ class ChatbotViewModel @Inject constructor(
             subcategory = subcategoria,
             provider = provider,
             providerNames = invoices.map { it.proveedor },
-            categoryNames = categoryNames
+            categoryNames = TransactionCategories.defaultExpenseCategories +
+                TransactionCategories.defaultIncomeCategories +
+                invoices.mapNotNull { it.categoria } + incomes.mapNotNull { it.categoria }
         )
         val resolvedQueryType = resolvedQuery.queryType
         val normalizedCategory = TransactionCategories.normalizeCategory(resolvedQuery.category)
@@ -1428,7 +1442,8 @@ class ChatbotViewModel @Inject constructor(
         val filteredInvoicesBase = periodInvoices.filter {
             TransactionCategories.matchesCategory(it.categoria, normalizedCategory) &&
                 TransactionCategories.matchesCategory(it.subcategoria, normalizedSubcategory) &&
-                (resolvedProvider == null || FinancialQueryResolver.matchesProvider(it.proveedor, resolvedProvider))
+                (resolvedProvider == null || if (local == null) FinancialQueryResolver.matchesProvider(it.proveedor, resolvedProvider)
+                    else FinancialQueryResolver.normalizeProductName(it.proveedor) == spending.subject)
         }
         val filteredIncomesBase = periodIncomes.filter {
             TransactionCategories.matchesCategory(it.categoria, normalizedCategory) &&
@@ -1533,7 +1548,7 @@ class ChatbotViewModel @Inject constructor(
                     buildString {
                         appendLine(context.getString(R.string.chatbot_ranking_title, nombre, periodLabelText))
                         filas.forEachIndexed { indice, fila ->
-                            appendLine(context.getString(R.string.chatbot_ranking_line, indice + 1, fila.etiqueta, fmt.money(fila.importe), fila.movimientos))
+                            appendLine(context.resources.getQuantityString(R.plurals.chatbot_ranking_line, fila.movimientos, indice + 1, fila.etiqueta, fmt.money(fila.importe), fila.movimientos))
                         }
                     }.trimEnd()
                 }
@@ -1619,6 +1634,7 @@ class ChatbotViewModel @Inject constructor(
                 appendLine(context.getString(com.gastos.common.R.string.taxes_partial_products))
                 unknownProductTaxes.values.forEach { product -> appendLine("${product.descripcion}: ${product.subtotal} ${invoiceById[product.invoiceId]?.moneda.orEmpty()} (before tax)") }
             }
+            if (local != null) return ExecutedFinancialQuery(warning + taxWarning + text, contextText)
             val taxContext = buildString {
                 appendLine("Recorded tax components, original currency. Bases may overlap; do not add them. Missing detail is unknown, not zero:")
                 filteredInvoices.filter { it.taxes.isNotEmpty() }.forEach { appendLine("${it.documentUuid}: ${com.gastos.domain.model.DocumentTaxes.describe(it.taxes, it.moneda)}") }
@@ -1685,7 +1701,9 @@ class ChatbotViewModel @Inject constructor(
                  sb.append("\n")
                      .append(context.getString(R.string.chatbot_report_total_line, fmt.money(totalGastos)))
                      .append("\n")
-                sb.append("\n").append(if (resolvedProvider != null) context.getString(R.string.chatbot_report_count_purchases, countGastos) else context.getString(R.string.chatbot_report_count_transactions, countGastos)).append("\n")
+                val countLabel = if (resolvedProvider != null) R.plurals.chatbot_report_count_purchases
+                    else R.plurals.chatbot_report_count_transactions
+                sb.append("\n").append(context.resources.getQuantityString(countLabel, countGastos, countGastos)).append("\n")
                 if (resolvedProvider == null && filteredInvoices.isNotEmpty()) {
                     val byProvider = filteredInvoices.filter { it.tipo == InvoiceType.GASTO }
                         .groupBy { it.proveedor }
@@ -1704,7 +1722,7 @@ class ChatbotViewModel @Inject constructor(
             "ingresos" -> {
                 val sb = StringBuilder(context.getString(R.string.chatbot_report_income_title, scopeLabel)).append("\n")
                 sb.append(context.getString(R.string.chatbot_report_total_line, fmt.money(totalIngresos))).append("\n")
-                sb.append(context.getString(R.string.chatbot_report_income_count, countIngresos)).append("\n")
+                sb.append(context.resources.getQuantityString(R.plurals.chatbot_report_income_count, countIngresos, countIngresos)).append("\n")
                 if (filteredIncomes.isNotEmpty()) {
                     val bySource = filteredIncomes.groupBy { it.fuente ?: it.concepto }
                         .mapValues { (_, values) -> values.sumAvailable(::convertedIncomeAmount) }
@@ -1738,7 +1756,7 @@ class ChatbotViewModel @Inject constructor(
             "productos", "producto" -> {
                 val resolvedItem = resolvedQuery.item
                 if (!resolvedItem.isNullOrBlank()) {
-                    val matchResult = FinancialQueryResolver.matchProducts(
+                    val matchResult = spending?.matchLines(periodProducts) ?: FinancialQueryResolver.matchProducts(
                         periodProducts,
                         resolvedItem,
                         resolvedQuery.matchMode
@@ -1758,7 +1776,7 @@ class ChatbotViewModel @Inject constructor(
                         return result(context.getString(R.string.chatbot_product_not_found, resolvedItem, scopeLabel))
                     }
                     val total = matchResult.matches.sumAvailable(::convertedProductAmount)
-                    val totalUnits = matchResult.matches.sumOf { it.cantidad }
+                    val quantities = productQuantities(matchResult.matches)
                     val intro = if (matchResult.usedGroupMode) {
                         context.getString(R.string.chatbot_report_product_intro_group, resolvedItem, scopeLabel)
                     } else {
@@ -1767,7 +1785,7 @@ class ChatbotViewModel @Inject constructor(
                     return result(buildString {
                         appendLine(intro)
                         appendLine(context.getString(R.string.chatbot_report_total_line, fmt.money(total)))
-                        appendLine(context.getString(R.string.chatbot_report_units_line, if (totalUnits % 1.0 == 0.0) totalUnits.toInt() else totalUnits))
+                        appendLine(context.getString(R.string.chatbot_report_units_line, quantities.format(matchResult.matches)))
                         append(context.getString(R.string.chatbot_report_matches, matchResult.matches.size, matchResult.variants.size))
                         if (matchResult.usedGroupMode) {
                             val byProduct = matchResult.matches
@@ -1775,7 +1793,7 @@ class ChatbotViewModel @Inject constructor(
                                 .map { (_, products) ->
                                     Triple(
                                         products.first().descripcion.trim(),
-                                        products.sumOf { it.cantidad },
+                                        quantities.format(products),
                                         products.sumAvailable(::convertedProductAmount)
                                     )
                                 }
@@ -1787,15 +1805,14 @@ class ChatbotViewModel @Inject constructor(
                                 .sortedByDescending { it.second }
                             appendLine("\n\n" + context.getString(R.string.chatbot_report_breakdown_product))
                             byProduct.take(5).forEach { (name, units, amount) ->
-                                val unitsText = if (units % 1.0 == 0.0) units.toInt() else units
-                                appendLine(context.getString(R.string.chatbot_report_product_line, name, unitsText, fmt.money(amount)))
+                                appendLine(context.getString(R.string.chatbot_report_product_line, name, units, fmt.money(amount)))
                             }
-                            if (byProduct.size > 5) appendLine(context.getString(R.string.chatbot_report_more_variants, byProduct.size - 5))
+                            if (byProduct.size > 5) appendLine(context.resources.getQuantityString(R.plurals.chatbot_report_more_variants, byProduct.size - 5, byProduct.size - 5))
                             appendLine("\n" + context.getString(R.string.chatbot_report_by_store))
                             byProvider.take(5).forEach { (name, amount) ->
                                 appendLine("  • $name: ${fmt.money(amount)}")
                             }
-                            if (byProvider.size > 5) append(context.getString(R.string.chatbot_report_more_stores, byProvider.size - 5))
+                            if (byProvider.size > 5) append(context.resources.getQuantityString(R.plurals.chatbot_report_more_stores, byProvider.size - 5, byProvider.size - 5))
                         }
                     })
                 }
@@ -1803,16 +1820,14 @@ class ChatbotViewModel @Inject constructor(
                     return result(context.getString(R.string.chatbot_report_no_products, scopeLabel))
                 }
                 val sb = StringBuilder(context.getString(R.string.chatbot_report_products_header, scopeLabel)).append("\n")
+                val quantities = productQuantities(periodProducts)
                 val byFrequency = periodProducts.groupBy { it.descripcion.lowercase().trim() }
-                    .mapValues { (_, values) ->
-                        values.sumOf { p -> p.cantidad }.toInt() to
-                            values.sumAvailable(::convertedProductAmount)
-                    }
-                    .toList().sortedByDescending { it.second.first }.take(5)
-
+                    .entries.sortedByDescending { entry -> entry.value.sumOf { it.cantidad } }.take(5)
                 sb.append("\n").append(context.getString(R.string.chatbot_report_most_bought)).append("\n")
-                byFrequency.forEachIndexed { i, (name, pair) ->
-                    sb.append(context.getString(R.string.chatbot_report_ranked_product, (i + 1).toString(), name.replaceFirstChar { it.uppercase() }, pair.first, fmt.money(pair.second)))
+                byFrequency.forEachIndexed { i, (name, lines) ->
+                    sb.append(context.getString(R.string.chatbot_report_ranked_product, (i + 1).toString(),
+                        name.replaceFirstChar { it.uppercase() }, quantities.format(lines),
+                        fmt.money(lines.sumAvailable(::convertedProductAmount))))
                     sb.append('\n')
                 }
                 val byAmount = periodProducts.groupBy { it.descripcion.lowercase().trim() }
@@ -1824,7 +1839,7 @@ class ChatbotViewModel @Inject constructor(
                     sb.append(context.getString(R.string.chatbot_report_ranked_product_amount, (i + 1).toString(), name.replaceFirstChar { it.uppercase() }, fmt.money(total)))
                     sb.append('\n')
                 }
-                sb.append("\n").append(context.getString(R.string.chatbot_report_total_products, periodProducts.size, fmt.money(periodProducts.sumAvailable(::convertedProductAmount))))
+                sb.append("\n").append(context.resources.getQuantityString(R.plurals.chatbot_report_total_products, periodProducts.size, periodProducts.size, fmt.money(periodProducts.sumAvailable(::convertedProductAmount))))
                 result(sb.toString().trimEnd())
             }
             else -> {
@@ -1883,6 +1898,14 @@ class ChatbotViewModel @Inject constructor(
         }
     }
 
+    private fun productQuantities(products: List<Product>): ProductQuantities = ProductQuantities(
+        products, activeLocale(),
+        count = { number, single ->
+            context.resources.getQuantityString(R.plurals.chatbot_item_count, if (single) 1 else 2, number)
+        },
+        unknown = { number -> context.getString(R.string.chatbot_unknown_unit, number) }
+    )
+
     private fun buildProductsByProviderReport(
         products: List<com.gastos.domain.model.Product>,
         invoicesById: Map<Long, com.gastos.domain.model.Invoice>,
@@ -1902,28 +1925,27 @@ class ChatbotViewModel @Inject constructor(
         }
         val scopePrefix = providerLabel?.let { context.getString(R.string.chatbot_scope_provider, it) }.orEmpty()
         val sb = StringBuilder("🧾 ${context.getString(R.string.chatbot_products_bought_prefix, periodoLabel + scopePrefix)}:\n")
+        val quantities = productQuantities(products)
         grouped.entries
             .sortedByDescending { (_, items) -> items.sumAvailable(convertedProductAmount) }
             .forEach { (provider, items) ->
                 val providerTotal = items.sumAvailable(convertedProductAmount)
-                val providerUnits = items.sumOf { it.cantidad }
-                val providerUnitsText = if (providerUnits % 1.0 == 0.0) providerUnits.toInt() else providerUnits
                 sb.append('\n')
-                    .append(context.getString(R.string.chatbot_report_provider_total, provider, fmt.money(providerTotal), context.getString(R.string.chatbot_units_short, providerUnitsText)))
+                    .append(context.getString(R.string.chatbot_report_provider_total, provider,
+                        fmt.money(providerTotal), quantities.format(items)))
                     .append('\n')
                 val byProduct = items
                     .groupBy { FinancialQueryResolver.normalizeProductName(it.descripcion) }
                     .map { (_, groupItems) ->
                         Triple(
                             groupItems.first().descripcion.trim(),
-                            groupItems.sumOf { it.cantidad },
+                            quantities.format(groupItems),
                             groupItems.sumAvailable(convertedProductAmount)
                         )
                     }
                     .sortedByDescending { it.third }
                 byProduct.forEach { (name, units, amount) ->
-                    val unitsText = if (units % 1.0 == 0.0) units.toInt() else units
-                    sb.append(context.getString(R.string.chatbot_report_product_line, name, unitsText, fmt.money(amount)))
+                    sb.append(context.getString(R.string.chatbot_report_product_line, name, units, fmt.money(amount)))
                     sb.append('\n')
                 }
             }
@@ -2020,7 +2042,6 @@ class ChatbotViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
         voiceRecognitionService.destroy()
     }
 

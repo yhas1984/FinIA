@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalProvidableLocaleList
 import androidx.compose.ui.unit.Density
 import android.view.ContextThemeWrapper
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,11 +37,12 @@ class EssentialUiTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val localizedContext: android.content.Context by lazy {
         val config = Configuration(context.resources.configuration).apply {
-            setLocale(Locale("es"))
-            setLocales(android.os.LocaleList(Locale("es")))
+            setLocale(Locale.forLanguageTag("es"))
+            setLocales(android.os.LocaleList(Locale.forLanguageTag("es")))
         }
         context.createConfigurationContext(config)
     }
+    private fun settingsTab() = navigationTab(text(com.gastos.R.string.settings_title))
     private fun text(id: Int) = localizedContext.getString(id)
     private fun shot(name: String) {
         compose.waitForIdle()
@@ -50,13 +51,18 @@ class EssentialUiTest {
             .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     private fun back() { androidx.test.espresso.Espresso.pressBack(); compose.waitForIdle() }
-    private fun settings() = compose.onNodeWithContentDescription(text(com.gastos.feature.dashboard.R.string.settings)).performClick()
+    private fun launchNavigation(reform: Boolean) = ActivityScenario.launch<MainActivity>(
+        android.content.Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_FORCE_REFORM, reform)
+    )
+
+    private fun settings() = compose.onNode(settingsTab()).performClick()
     private fun scrollToAssistant(description: String) {
         compose.onNodeWithTag("dashboard_list").performScrollToNode(hasContentDescription(description))
     }
 
     @Before
     fun seedProfile() {
+        org.junit.Assume.assumeTrue("Use -PisolatedUiTests=true", context.packageName == "com.gastos.ingresos.uitest.dev")
         runBlocking {
             EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
                 .settingsRepository()
@@ -65,6 +71,19 @@ class EssentialUiTest {
                     updateGeminiApiKey("test-key-for-ui")
                     markOnboardingSeen()
                 }
+        }
+    }
+
+    @Test fun homeOpensLocalSpendingChatWithoutCredentials() {
+        val settings = EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
+            .settingsRepository()
+        runBlocking { settings.updateGeminiApiKey("") }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription(text(com.gastos.R.string.open_ai_assistant)).performClick()
+            compose.onNodeWithTag("chat_composer").assertIsDisplayed()
+            compose.onNodeWithText(text(com.gastos.feature.chatbot.R.string.chatbot_local_mode)).assertIsDisplayed()
+            compose.onAllNodes(isDialog()).assertCountEquals(0)
         }
     }
 
@@ -107,8 +126,18 @@ class EssentialUiTest {
     }
 
     @Test fun settingsConnectionsAndWidgetEditorNavigateWithoutDuplicatedActions() {
-        ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription(text(com.gastos.feature.dashboard.R.string.settings)).fetchSemanticsNodes().isNotEmpty() }
+        val billing = EntryPointAccessors.fromApplication(context, LiveAccountTestEntryPoint::class.java).billing()
+        billing.debugSetPremium(true)
+        try {
+            checkConnectionsAndWidgetEditor()
+        } finally {
+            billing.debugSetPremium(false)
+        }
+    }
+
+    private fun checkConnectionsAndWidgetEditor() {
+        launchNavigation(reform = true).use {
+            compose.waitUntil(20_000) { compose.onAllNodes(settingsTab()).fetchSemanticsNodes().isNotEmpty() }
             settings()
             shot("settings")
             compose.onNodeWithText(text(com.gastos.common.R.string.essential_gemini_hint)).performClick()
@@ -119,6 +148,8 @@ class EssentialUiTest {
             shot("connections")
             for ((section, screenshot) in listOf(com.gastos.common.R.string.essential_sheets to "sheets", com.gastos.common.R.string.essential_drive to "drive", com.gastos.common.R.string.essential_copies to "backups", com.gastos.common.R.string.essential_reports to "reports")) {
                 compose.onNodeWithText(text(section)).performScrollTo().performClick()
+                compose.onAllNodes(isDialog()).assertCountEquals(0)
+                compose.onNodeWithText(text(com.gastos.common.R.string.essential_data)).assertDoesNotExist()
                 compose.onAllNodesWithText(text(section)).onFirst().assertIsDisplayed()
                 shot(screenshot)
                 back()
@@ -134,8 +165,28 @@ class EssentialUiTest {
         }
     }
 
+    @Test fun movementsPlusOpensBothManualFormsAndReturnsToMovements() {
+        launchNavigation(reform = true).use {
+            val movements = navigationTab(text(com.gastos.R.string.movements_title), text(com.gastos.R.string.movements_title_short))
+            compose.waitUntil(20_000) { compose.onAllNodes(movements).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(movements).performClick()
+            for ((action, field) in listOf(
+                com.gastos.R.string.new_expense to com.gastos.feature.invoices.R.string.provider,
+                com.gastos.R.string.new_income to com.gastos.feature.incomes.R.string.concept
+            )) {
+                compose.onNodeWithContentDescription(text(com.gastos.R.string.add_movement_title)).performClick()
+                compose.onNodeWithText(text(action)).performClick()
+                val input = hasText(text(field)) and hasSetTextAction()
+                compose.waitUntil(10_000) { compose.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(input).performScrollTo().assertIsDisplayed().performClick()
+                compose.onNodeWithContentDescription(text(com.gastos.common.R.string.essential_back)).performClick()
+                compose.onNode(movements).assertIsSelected()
+            }
+        }
+    }
+
     @Test fun listPlusButtonsOpenManualFormsAndBackReturnsToTheSameList() {
-        ActivityScenario.launch(MainActivity::class.java).use {
+        launchNavigation(reform = false).use {
             compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
             for ((tab, field, save) in listOf(
                 Triple(com.gastos.R.string.expenses_title, com.gastos.feature.invoices.R.string.provider, com.gastos.common.R.string.manual_save_expense),
@@ -159,17 +210,33 @@ class EssentialUiTest {
         }
     }
 
-    @Test fun expenseAndIncomeSupportDirectEditingAndKeepReadOnlyDetails() {
+    private fun withTestMovements(test: (String, String) -> Unit) {
         val database = dagger.hilt.android.EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java).database()
-        val expenses = kotlinx.coroutines.runBlocking { database.invoiceDao().documentRecords() }.filter { it.tipo == com.gastos.domain.model.InvoiceType.GASTO }
-        val incomes = kotlinx.coroutines.runBlocking { database.incomeDao().documentRecords() }
-        ActivityScenario.launch(MainActivity::class.java).use {
-            compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
-            for ((title, concept, screenshot) in listOf(Triple(com.gastos.R.string.expenses_title, expenses.firstOrNull()?.proveedor, "expenses"), Triple(com.gastos.R.string.income_title, incomes.firstOrNull()?.concepto, "income"))) {
-                compose.onNode(hasText(text(title)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
-                compose.onNodeWithText(text(com.gastos.common.R.string.essential_all_periods)).assertIsSelected()
-                shot(screenshot)
-                if (concept != null) {
+        val now = System.currentTimeMillis()
+        val expense = com.gastos.data.local.entity.InvoiceEntity(fecha = now, proveedor = "Gasto QA $now",
+            total = 12.0, tipo = com.gastos.domain.model.InvoiceType.GASTO)
+        val income = com.gastos.data.local.entity.IncomeEntity(fecha = now, concepto = "Ingreso QA $now", monto = 24.0)
+        val expenseId = runBlocking { database.invoiceDao().insertInvoice(expense) }
+        try {
+            val incomeId = runBlocking { database.incomeDao().insertIncomeEntity(income) }
+            try {
+                test(expense.proveedor, income.concepto)
+            } finally {
+                runBlocking { database.incomeDao().deleteByIdentity(incomeId, income.documentUuid) }
+            }
+        } finally {
+            runBlocking { database.invoiceDao().deleteByIdentity(expenseId, expense.documentUuid) }
+        }
+    }
+
+    @Test fun expenseAndIncomeSupportDirectEditingAndKeepReadOnlyDetails() =
+        withTestMovements { provider, incomeConcept ->
+            launchNavigation(reform = false).use {
+                compose.waitUntil(20_000) { compose.onAllNodesWithTag("dashboard_list").fetchSemanticsNodes().isNotEmpty() }
+                for ((title, concept, screenshot) in listOf(Triple(com.gastos.R.string.expenses_title, provider, "expenses"), Triple(com.gastos.R.string.income_title, incomeConcept, "income"))) {
+                    compose.onNode(hasText(text(title)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+                    compose.onNodeWithText(text(com.gastos.common.R.string.essential_all_periods)).assertIsSelected()
+                    shot(screenshot)
                     compose.onNodeWithContentDescription(localizedContext.getString(com.gastos.common.R.string.manual_edit_movement, concept)).performScrollTo().performClick()
                     val field = if (title == com.gastos.R.string.expenses_title) com.gastos.feature.invoices.R.string.provider else com.gastos.feature.incomes.R.string.concept
                     val input = hasText(text(field)) and hasSetTextAction()
@@ -194,9 +261,8 @@ class EssentialUiTest {
                 }
             }
         }
-    }
 
-    @Test fun darkEnglishLargeTextUsesTheSameRealNavigation() {
+    @Test fun darkEnglishLargeTextUsesTheSameRealNavigation() = withTestMovements { concept, _ ->
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val config = Configuration(activity.resources.configuration).apply { setLocale(Locale.ENGLISH); fontScale = 1.5f }
@@ -225,16 +291,11 @@ class EssentialUiTest {
             compose.onNodeWithContentDescription("New expense").assertIsDisplayed().performClick()
             compose.onNodeWithText("Save expense").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
-            val database = dagger.hilt.android.EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java).database()
-            val concept = kotlinx.coroutines.runBlocking { database.invoiceDao().documentRecords() }
-                .firstOrNull { it.tipo == com.gastos.domain.model.InvoiceType.GASTO }?.proveedor
-            if (concept != null) {
-                compose.onNodeWithContentDescription("Edit $concept").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithText(concept).performScrollTo().performClick()
-                compose.onNodeWithText("Transaction details").assertIsDisplayed()
-                compose.onNodeWithContentDescription("Edit").performScrollTo().assertIsDisplayed()
-                shot("detail-en-dark-large")
-            }
+            compose.onNodeWithContentDescription("Edit $concept").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(concept).performScrollTo().performClick()
+            compose.onNodeWithText("Transaction details").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Edit").performScrollTo().assertIsDisplayed()
+            shot("detail-en-dark-large")
         }
     }
 }

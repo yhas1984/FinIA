@@ -8,6 +8,22 @@ import org.junit.Test
 class WalletPaymentStorePolicyTest {
 
     @Test
+    fun `first connection and reconnect only accept payments from the active session`() {
+        val now = 30_000_000L
+        val start = now - 60_000
+        for (window in listOf(120_000L, 6 * 60 * 60_000L)) {
+            fun eligible(time: Long, posted: Long = time) =
+                WalletPaymentStore.noticeInSession(time, posted, start, now, window)
+            assertFalse(eligible(start - 1, now))
+            assertFalse(eligible(now, start - 1))
+            assertFalse(eligible(now + 1))
+            assertTrue(eligible(start))
+            assertTrue(eligible(now))
+            assertFalse(WalletPaymentStore.noticeInSession(now - window - 1, now, 1, now, window))
+        }
+    }
+
+    @Test
     fun `an opt-out keeps the accepted worker session`() {
         assertTrue(WalletPaymentStore.mayCapture(session = "s", storedSession = "s"))
     }

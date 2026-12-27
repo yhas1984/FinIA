@@ -29,7 +29,13 @@ export function computePeriod(
   expiryMs: number,
   nowMs: number,
   annual: boolean,
+  testPurchase = false,
 ): PeriodInfo {
+  // Play can renew a test subscription several times on one UTC day.
+  // Never apply accelerated cycles to a purchase based on duration alone.
+  if (testPurchase) {
+    return { periodo: `test_${expiryMs}`, inicioMs: startMs, reiniciaMs: expiryMs };
+  }
   if (!annual) {
     return {
       periodo: `${isoDateUtc(startMs)}_${isoDateUtc(expiryMs)}`,
@@ -38,17 +44,16 @@ export function computePeriod(
     };
   }
 
-  let start = startMs;
-  let end = addMonthsUtc(startMs, 1);
-  if (end > expiryMs) end = expiryMs;
-  let step = 1;
-  while (end <= nowMs && end < expiryMs && step < 24) {
-    step++;
-    start = addMonthsUtc(startMs, step - 1);
-    end = addMonthsUtc(startMs, step);
-    if (end > expiryMs) end = expiryMs;
-  }
-  if (end <= start) end = expiryMs;
+  // Always anchor to the original day. February must not move a Jan 31
+  // renewal to Mar 28, and an old subscription must not reuse month 24.
+  const origin = new Date(startMs);
+  const reference = Math.max(startMs, Math.min(nowMs, expiryMs - 1));
+  const current = new Date(reference);
+  let index = (current.getUTCFullYear() - origin.getUTCFullYear()) * 12
+    + current.getUTCMonth() - origin.getUTCMonth();
+  if (index > 0 && addMonthsUtc(startMs, index) > reference) index--;
+  const start = addMonthsUtc(startMs, index);
+  const end = Math.min(addMonthsUtc(startMs, index + 1), expiryMs);
   return {
     periodo: `${isoDateUtc(start)}_${isoDateUtc(end)}`,
     inicioMs: start,
@@ -58,7 +63,7 @@ export function computePeriod(
 
 export function periodForEntitlement(ent: EntitlementDoc, nowMs: number): PeriodInfo {
   const annual = isAnnualPlan(ent.base_plan_id, ent.inicio_ciclo_ms, ent.fin_periodo_ms);
-  return computePeriod(ent.inicio_ciclo_ms, ent.fin_periodo_ms, nowMs, annual);
+  return computePeriod(ent.inicio_ciclo_ms, ent.fin_periodo_ms, nowMs, annual, ent.compra_prueba === true);
 }
 
 export function quotaView(escaneosUsados: number, consultasUsadas: number) {

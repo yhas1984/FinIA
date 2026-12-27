@@ -1,5 +1,6 @@
 package com.gastos.feature.incomes
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.domain.model.DocumentEvidence
 import com.gastos.domain.model.DocumentTax
@@ -67,7 +68,7 @@ class EditIncomeIrpfChipTest {
         coEvery { repo.getIncomeById(5L) } returns existing
         val sheets = mockk<SheetsSyncManager>(relaxed = true)
 
-        val vm = EditIncomeViewModel(context, repo, sheets)
+        val vm = EditIncomeViewModel(context, repo, sheets, savedStateHandle = SavedStateHandle())
         val es = Locale.forLanguageTag("es-ES")
         vm.loadIncome(5L, es)
         advanceUntilIdle()

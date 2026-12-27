@@ -118,7 +118,7 @@ class BackupViewModelReliabilityTest {
     @Test fun `linked workbook opens immediately and a double tap waits for one remote sync`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val account = mockk<com.google.android.gms.auth.api.signin.GoogleSignInAccount>(relaxed=true) { every { id } returns "test-account" }
+            val account = mockk<DriveAccount>(relaxed=true) { every { id } returns "test-account" }
             val export = mockk<SheetsExportService>(relaxed=true) {
                 every { appearance } returns MutableStateFlow(SheetsAppearanceState())
                 every { getLastSignedInAccount() } returns account

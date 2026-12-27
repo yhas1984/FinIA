@@ -5,7 +5,7 @@ import kotlin.math.ceil
 
 /** Appearance is independently versioned and committed atomically with ownership metadata. */
 internal object SheetsAppearancePlan {
-    const val VERSION = 2
+    const val VERSION = 3
     const val METADATA_KEY = "finaiAppearance"
     private const val RULE_MARKER = "FinAI appearance v1"
     private val purple = color(.38f, .28f, .61f)
@@ -63,6 +63,7 @@ internal object SheetsAppearancePlan {
                     "backgroundColor,textFormat,wrapStrategy")
                 val pattern = when (logical) {
                     in definition.dateColumns -> definition.datePattern
+                    in definition.integerColumns -> "0"
                     in definition.percentColumns -> "0.00\" %\""
                     in definition.rateColumns -> "0.000000"
                     in definition.numberColumns -> "#,##0.00"
@@ -74,6 +75,8 @@ internal object SheetsAppearancePlan {
                 val label = name.toString()
                 val technical = label.contains("UUID") || label.contains("JSON")
                 val width = when {
+                    definition.key == SheetMetadata.NOTAS && logical == 1 -> 620
+                    definition.key == SheetMetadata.TRIMESTRES && logical in setOf(1, 3) -> 310
                     technical -> 150
                     logical in definition.dateColumns -> 112
                     logical in definition.percentColumns || logical in definition.rateColumns -> 115
@@ -183,8 +186,10 @@ internal object SheetsAppearancePlan {
     internal fun chartAnchor(sheet: Sheet, book: Spreadsheet): Pair<Int,Int> {
         val personalCell = cells(sheet).any { (position, cell) -> position.first in 1..18 && position.second in 3..12 && occupied(cell) }
         val objects = sheet.charts.orEmpty().mapNotNull { it.position?.overlayPosition } + sheet.slicers.orEmpty().mapNotNull { it.position?.overlayPosition }
-        val hasPersonalRange = (sheet.merges.orEmpty() + book.namedRanges.orEmpty().mapNotNull { it.range }.filter { it.sheetId == sheet.properties.sheetId })
-            .any { (it.endColumnIndex ?: Int.MAX_VALUE) > 3 && (it.startColumnIndex ?: 0) < 13 && (it.endRowIndex ?: Int.MAX_VALUE) > 1 && (it.startRowIndex ?: 0) < 19 }
+        // The Sheets API can omit a zero sheetId in a GridRange.
+        val reserved = sheet.merges.orEmpty() + book.namedRanges.orEmpty().mapNotNull { it.range }
+            .filter { (it.sheetId ?: 0) == sheet.properties.sheetId }
+        val hasPersonalRange = reserved.any { (it.endColumnIndex ?: Int.MAX_VALUE) > 3 && (it.startColumnIndex ?: 0) < 13 && (it.endRowIndex ?: Int.MAX_VALUE) > 1 && (it.startRowIndex ?: 0) < 19 }
         if (!personalCell && objects.isEmpty() && !hasPersonalRange) return 1 to 3
         val usedCells = cells(sheet).filterValues(::occupied).keys.maxOfOrNull { it.first + 1 } ?: 10
         val heights = buildMap<Int,Int> {
@@ -198,7 +203,7 @@ internal object SheetsAppearancePlan {
             while (pixels > 0) { pixels -= heights[row] ?: 20; row++ }
             row
         } ?: 0
-        val usedRanges = (sheet.merges.orEmpty() + book.namedRanges.orEmpty().mapNotNull { it.range }.filter { it.sheetId == sheet.properties.sheetId }).maxOfOrNull { it.endRowIndex ?: sheet.properties.gridProperties.rowCount } ?: 0
+        val usedRanges = reserved.maxOfOrNull { it.endRowIndex ?: sheet.properties.gridProperties.rowCount } ?: 0
         return (maxOf(10,usedCells,usedObjects,usedRanges) + 2) to 0
     }
 

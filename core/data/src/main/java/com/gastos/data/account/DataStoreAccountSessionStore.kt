@@ -2,12 +2,12 @@ package com.gastos.data.account
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.QuotaSnapshot
 import com.gastos.domain.account.SubscriptionInfo
+import com.gastos.extension.runBestEffort
 import com.gastos.repository.AccountSessionStore
+import com.gastos.storage.openEncryptedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,13 +49,14 @@ class DataStoreAccountSessionStore @Inject constructor(
     @ApplicationContext context: Context
 ) : AccountSessionStore {
 
-    private val prefs: SharedPreferences? = runCatching { openEncrypted(context) }.getOrNull()
+    private val prefs: SharedPreferences? = runCatching { openEncryptedPreferences(context, ENCRYPTED_ACCOUNT_PREFS) }.getOrNull()
     private val _state: MutableStateFlow<AccountSessionState>
 
     init {
         // Borra la copia en claro de versiones intermedias de la PR (nunca llegó a release).
-        runCatching {
-            java.io.File(context.filesDir, "datastore/finai_account_session.preferences_pb").delete()
+        runBestEffort("Remove legacy account session") {
+            val legacy = java.io.File(context.filesDir, "datastore/finai_account_session.preferences_pb")
+            check(!legacy.exists() || legacy.delete())
         }
         val loaded = prefs?.toState() ?: AccountSessionState()
         val migrated = seedLegacyStatusTimestamp(loaded, System.currentTimeMillis())
@@ -226,19 +227,6 @@ class DataStoreAccountSessionStore @Inject constructor(
             consultasRestantes = new.consultasRestantes ?: old.consultasRestantes,
             aviso80 = if (newPeriod) new.aviso80 else new.aviso80 || old.aviso80,
             fechaReinicio = new.fechaReinicio ?: old.fechaReinicio
-        )
-    }
-
-    private fun openEncrypted(context: Context): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            context,
-            ENCRYPTED_ACCOUNT_PREFS,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     }
 

@@ -92,6 +92,10 @@ class MemoryTransaction implements Transaction {
 
   constructor(private readonly db: MemoryFirestore) {}
 
+  getMany(paths: string[]) {
+    return this.db.getMany(paths);
+  }
+
   async get(path: string): Promise<DocData | null> {
     return clone(this.db.docs.get(path) ?? null);
   }

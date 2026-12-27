@@ -9,7 +9,6 @@ import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.*
-import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -22,12 +21,12 @@ import java.io.File
 
 /** Opt-in inspection, with a separate flag to remove only our known locale-test probes. */
 @RunWith(AndroidJUnit4::class)
-class LiveSheetsCellDiagnosticsTest {
+class LiveSheetsCellDiagnosticsTest : OptionalDeviceTest() {
     @Test fun inspectErrors(): Unit = runBlocking(Dispatchers.IO) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("inspectSheetCells") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".dev"))
-        val app = EntryPointAccessors.fromApplication(context,LiveAccountTestEntryPoint::class.java)
+        val app = testApp(context)
         val account = requireNotNull(app.sheets().getLastSignedInAccount())
         val book = app.sync().getStoredId(account)
         check(book.isNotBlank())
@@ -86,9 +85,8 @@ class LiveSheetsCellDiagnosticsTest {
             }
             counts.put(JSONObject().put("sheet",sheet.properties.title).put("formulas",formulas))
         }
-        File(context.filesDir,"sheets-cell-diagnostic.json").writeText(JSONObject().put("locale",workbook.properties.locale)
+        File((isolated?.context ?: context).filesDir,"sheets-cell-diagnostic.json").writeText(JSONObject().put("locale",workbook.properties.locale)
             .put("errors",errors).put("sheets",counts).put("removedTestProbes",removed).toString(2))
-        if (InstrumentationRegistry.getArguments().getString("removeLocaleTestProbes") == "true")
-            assertTrue("The workbook must have no remaining cell errors",errors.length() == 0)
+        assertTrue("The workbook must have no remaining cell errors",errors.length() == 0)
     }
 }

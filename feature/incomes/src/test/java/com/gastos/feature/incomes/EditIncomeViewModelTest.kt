@@ -1,5 +1,6 @@
 package com.gastos.feature.incomes
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.feature.incomes.R
 import com.gastos.domain.model.DocumentEvidence
@@ -71,7 +72,7 @@ class EditIncomeViewModelTest {
             coEvery { repo.updateIncome(any()) } returns Unit
             every { repo.getAllIncomes() } returns flowOf(listOf(original))
 
-            val vm = EditIncomeViewModel(context, repo, sync)
+            val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
             vm.loadIncome(9L)
             advanceUntilIdle()
             vm.updateConcepto("Nómina actualizada")
@@ -104,7 +105,7 @@ class EditIncomeViewModelTest {
         coEvery { repo.getIncomeById(12L) } returns original
         coEvery { repo.updateIncome(any()) } returns Unit
         every { repo.getAllIncomes() } returns flowOf(listOf(original))
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.loadIncome(12L)
         advanceUntilIdle()
         vm.saveIncome()
@@ -128,7 +129,7 @@ class EditIncomeViewModelTest {
             every { repo.getAllIncomes() } returns flowOf(emptyList())
             coEvery { repo.insertIncome(any()) } returns 10L
 
-            val vm = EditIncomeViewModel(context, repo, sync)
+            val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
             vm.updateConcepto("Ingreso")
             vm.updateMonto("100")
             vm.selectCategory("Ventas", isCustomCategory = false)
@@ -161,7 +162,7 @@ class EditIncomeViewModelTest {
             every { repo.getAllIncomes() } returns flowOf(listOf(income))
             coEvery { repo.getIncomeById(7L) } returns income
 
-            val vm = EditIncomeViewModel(context, repo, sync)
+            val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
             vm.loadIncome(7L)
             advanceUntilIdle()
 
@@ -185,7 +186,7 @@ class EditIncomeViewModelTest {
             )
             every { repo.getAllIncomes() } returns flowOf(listOf(income))
 
-            val vm = EditIncomeViewModel(context, repo, sync)
+            val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
             vm.selectCategory("Nómina", isCustomCategory = false)
             advanceUntilIdle()
 
@@ -199,7 +200,7 @@ class EditIncomeViewModelTest {
             val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
             every { repo.getAllIncomes() } returns flowOf(emptyList())
             val context = mockContext()
-            val vm = EditIncomeViewModel(context, repo, sync)
+            val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
 
             vm.updateConcepto("Ingreso")
             vm.updateMonto("NaN")
@@ -271,11 +272,11 @@ class EditIncomeViewModelTest {
         every { repo.getAllIncomes() } returns flowOf(emptyList())
 
         val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed=true)
-        val model = EditIncomeViewModel(context, repo, sync)
+        val model = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         assertTrue(model.uiState.value.fieldErrors.isEmpty())
         model.updateMonto("12,50")
         model.updateIvaPercent("150")
-        model.saveIncome(java.util.Locale("es","ES")); advanceUntilIdle()
+        model.saveIncome(java.util.Locale.forLanguageTag("es-ES")); advanceUntilIdle()
         assertEquals(setOf(com.gastos.common.ManualField.CONCEPT,com.gastos.common.ManualField.VAT),model.uiState.value.fieldErrors.keys)
         assertEquals("12,50",model.form.value.monto)
         assertEquals("150",model.form.value.ivaPercent)
@@ -290,7 +291,7 @@ class EditIncomeViewModelTest {
         val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed=true)
         val commit = kotlinx.coroutines.CompletableDeferred<Long>()
         coEvery { repo.insertIncome(any()) } coAnswers { commit.await() }
-        val model = EditIncomeViewModel(context,repo,sync)
+        val model = EditIncomeViewModel(context,repo,sync, savedStateHandle = SavedStateHandle())
         model.updateConcepto("Never committed")
         model.updateMonto("12.50")
         model.saveIncome(java.util.Locale.US)
@@ -344,7 +345,8 @@ class EditIncomeViewModelTest {
             context = context,
             incomeRepository = repo,
             sheetsSyncManager = sync,
-            userProfileModePreference = pref
+            userProfileModePreference = pref,
+            savedStateHandle = SavedStateHandle()
         )
         val es = java.util.Locale.forLanguageTag("es-ES")
         model.loadIncome(77L, es)
@@ -376,7 +378,7 @@ class EditIncomeViewModelTest {
         every { repo.getAllIncomes() } returns flowOf(emptyList())
         coEvery { repo.insertIncome(any()) } returns 1L
         val es = java.util.Locale.forLanguageTag("es-ES")
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.prepareDefaults()
         advanceUntilIdle()
         vm.updateConcepto("Factura cliente")

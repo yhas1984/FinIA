@@ -1,9 +1,9 @@
-@file:Suppress("DEPRECATION")
-
 package com.gastos.feature.backup
 
 import android.content.Context
+import com.gastos.extension.runBestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
+import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -23,8 +23,6 @@ import com.gastos.repository.InvoiceRepository
 import com.gastos.repository.CountryFiscalConfigRepository
 import com.gastos.repository.PremiumStatusProvider
 import com.gastos.repository.ProductRepository
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.common.api.ApiException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.combine
@@ -72,7 +70,7 @@ internal suspend fun recordReportExportForReview(
     preview: Boolean
 ) {
     if (preview) return
-    runCatching { tracker?.recordExportCompleted() }
+    runBestEffort("Record export for review") { tracker?.recordExportCompleted() }
 }
 
 /**
@@ -85,7 +83,7 @@ internal suspend fun recordLocalBackupForReview(
     preview: BackupPreview
 ) {
     if (preview.invoiceCount + preview.incomeCount <= 0) return
-    runCatching { tracker?.recordExportCompleted() }
+    runBestEffort("Record export for review") { tracker?.recordExportCompleted() }
 }
 
 data class BackupUiState(
@@ -208,9 +206,16 @@ class BackupViewModel @Inject constructor(
             val setupFlow = fiscalProfilePreference?.fiscalSetup
                 ?: flowOf(com.gastos.domain.model.SpanishFiscalSetup())
             val profileFlow = userProfileModePreference?.userProfileMode ?: flowOf(null)
-            combine(currencyPreference.defaultCurrency, countryFlow, setupFlow, profileFlow) { _, _, _, _ -> Unit }
-                .drop(1)
-                .collect { refreshFiscalSummary() }
+            var selectedYear = fiscalProfilePreference?.fiscalSetup?.value?.takeIf { it.isConfirmed }?.year
+            combine(currencyPreference.defaultCurrency, countryFlow, setupFlow, profileFlow) { _, _, setup, _ ->
+                setup.takeIf { it.isConfirmed && it.country.equals("ES", true) }?.year
+            }.drop(1).collect { year ->
+                if (year != selectedYear) {
+                    selectedYear = year
+                    _uiState.update { it.copy(fiscalYear = year ?: 0, fiscalMonthOrQuarter = 0) }
+                }
+                refreshFiscalSummary()
+            }
         }
         viewModelScope.launch {
             sheetsExportService.appearance.collect { state ->
@@ -300,34 +305,45 @@ class BackupViewModel @Inject constructor(
         premiumStatus.restorePremiumPurchase()
     }
 
-    /** Devuelve el Intent para lanzar el flujo de Sign-In de Google con scope Sheets. */
-    fun getSignInIntent(): Intent = sheetsExportService.getSignInIntent()
+    suspend fun beginSignIn(launch: (PendingIntent) -> Unit) {
+        try {
+            val resolution = sheetsExportService.beginAuthorization()
+            if (resolution != null) launch(resolution) else onAuthorized()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            onSignInFailure(failure)
+        }
+    }
 
-    /** Procesa el resultado del Sign-In (desde StartActivityForResult). */
-    fun handleSignInResult(data: Intent?) {
+    suspend fun handleSignInResult(data: Intent?) {
         if (data == null) {
             _uiState.update { it.copy(error = context.getString(R.string.google_sign_in_cancelled)) }
             return
         }
         try {
-            val task = GoogleSignIn.getSignedInAccountFromIntent(data)
-            val account: GoogleSignInAccount = task.getResult(ApiException::class.java)
-            cloudBackupPreferences.selectAccount(SheetsLinkStore.getAccountPreferenceKey(account.id, account.email))
-            _uiState.update {
-                it.copy(
-                    isSignedIn = true,
-                    email = account.email,
-                    hasSheetLink = sheetsSyncManager.isEnabled(account),
-                    sheetsUrl = sheetsSyncManager.getStoredId(account).takeIf(String::isNotBlank)?.let { "https://docs.google.com/spreadsheets/d/$it/edit" },
-                    error = null
-                )
-            }
-            if (premiumStatus.isPremium.value) loadCloudBackups()
-        } catch (e: ApiException) {
-            _uiState.update {
-                it.copy(error = context.getString(R.string.google_sign_in_error, e.statusCode, e.message ?: context.getString(R.string.no_details)))
-            }
+            sheetsExportService.finishAuthorization(data)
+            onAuthorized()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            onSignInFailure(failure)
         }
+    }
+
+    private fun onAuthorized() {
+        checkSignInStatus()
+        _uiState.update { it.copy(error = null) }
+        if (premiumStatus.isPremium.value) loadCloudBackups()
+    }
+
+    private fun onSignInFailure(failure: Exception) {
+        val message = if (failure is ApiException) {
+            context.getString(R.string.google_sign_in_error, failure.statusCode, context.getString(R.string.no_details))
+        } else {
+            context.getString(R.string.reconnect_google_permission_backup)
+        }
+        _uiState.update { it.copy(error = message) }
     }
 
     /**
@@ -703,7 +719,7 @@ class BackupViewModel @Inject constructor(
                     it.copy(
                         isCloudLoading = false,
                         cloudBackups = emptyList(),
-                        backupResult = BackupResult(true, context.getString(R.string.drive_backups_deleted, deleted))
+                        backupResult = BackupResult(true, context.resources.getQuantityString(R.plurals.drive_backups_deleted, deleted, deleted))
                     )
                 }
             } catch (error: Exception) {
@@ -744,12 +760,7 @@ class BackupViewModel @Inject constructor(
         reportJob = viewModelScope.launch {
             var temporary: File? = null
             try {
-                val ledger = if (format == ReportFormat.CSV) {
-                    reportWriter.generateLedger(reportFilter) { progress ->
-                        _uiState.update { it.copy(reportProgress = progress) }
-                    }
-                } else null
-                val file = ledger?.file ?: reportWriter.generateReport(format, reportFilter, reportDetail) { progress ->
+                val file = reportWriter.generateReport(format, reportFilter, reportDetail) { progress ->
                     _uiState.update { it.copy(reportProgress = progress) }
                 }
                 temporary = file
@@ -775,7 +786,7 @@ class BackupViewModel @Inject constructor(
                     context.startActivity((if (preview) intent else Intent.createChooser(intent, context.getString(R.string.share_chooser))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 recordReportExportForReview(inAppReviewTracker, preview)
-                _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger?.stats) }
+                _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = null) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(exportResult = null) }
                 throw cancelled
@@ -841,8 +852,10 @@ class BackupViewModel @Inject constructor(
                     saveFileToDownloads(ledger.file, ReportFormat.CSV.mime)
                 }
                 onExportGenerated()
-                runCatching { inAppReviewTracker?.recordExportCompleted() }
-                _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready)), ledgerStats = ledger.stats) }
+                runBestEffort("Record export for review") { inAppReviewTracker?.recordExportCompleted() }
+                val coverage = "${ledger.stats.includedInvoices} facturas de actividad incluidas · " +
+                    "${ledger.stats.excludedInvoices} excluidas por ámbito o desglose fiscal."
+                _uiState.update { it.copy(exportResult = BackupResult(true, coverage), ledgerStats = ledger.stats) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -871,17 +884,8 @@ class BackupViewModel @Inject constructor(
 
     private var fiscalRefreshJob: kotlinx.coroutines.Job? = null
 
-    fun saveFiscalManualInputs(year: Int, quarter: Int, amortizations: Double, hardToJustify: Double,
-        previous130Payments: Double?, vatCompensation: Double, prior130NegativeBalance: Double = 0.0) {
-        fiscalManualInputsStore.save(FiscalManualInputs(
-            year = year,
-            quarter = quarter,
-            amortizations = java.math.BigDecimal.valueOf(amortizations.coerceAtLeast(0.0)),
-            hardToJustifyAdjustment = java.math.BigDecimal.valueOf(hardToJustify.coerceAtLeast(0.0)),
-            previous130Payments = previous130Payments?.let { java.math.BigDecimal.valueOf(it.coerceAtLeast(0.0)) },
-            vatCompensation = java.math.BigDecimal.valueOf(vatCompensation.coerceAtLeast(0.0)),
-            prior130NegativeBalance = java.math.BigDecimal.valueOf(prior130NegativeBalance.coerceAtLeast(0.0))
-        ))
+    fun saveFiscalManualInputs(inputs: FiscalManualInputs) {
+        fiscalManualInputsStore.save(inputs)
         refreshFiscalSummary()
     }
 
@@ -890,9 +894,18 @@ class BackupViewModel @Inject constructor(
         _uiState.update { it.copy(isFiscalLoading = true, fiscalError = false) }
         fiscalRefreshJob = viewModelScope.launch {
             try {
-                val calendar = Calendar.getInstance()
-                val year = _uiState.value.fiscalYear.takeIf { it > 0 } ?: calendar.get(Calendar.YEAR)
-                val month = calendar.get(Calendar.MONTH) + 1
+                val fiscalSetup = fiscalProfilePreference?.fiscalSetup?.value
+                val spanish = fiscalSetup?.country.equals("ES", ignoreCase = true)
+                val calendar = if (spanish) Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Madrid"))
+                    else Calendar.getInstance()
+                val cutoff = calendar.timeInMillis
+                val year = _uiState.value.fiscalYear.takeIf { it > 0 }
+                    ?: fiscalSetup?.takeIf { spanish && it.isConfirmed }?.year ?: calendar.get(Calendar.YEAR)
+                val month = when {
+                    !spanish || year == calendar.get(Calendar.YEAR) -> calendar.get(Calendar.MONTH) + 1
+                    year < calendar.get(Calendar.YEAR) -> 12
+                    else -> 1
+                }
                 val stored = _uiState.value.fiscalMonthOrQuarter
                 val selector = if (stored in 1..12) stored else month
                 val data = snapshots.financialSnapshot()
@@ -905,12 +918,12 @@ class BackupViewModel @Inject constructor(
                     ?: predominantCountry(data.invoices, year)
                 val config = fiscalConfigRepository.getConfigByCountry(countryCode)
                 val requested = config.vatPeriodTypeOrNull() ?: _uiState.value.fiscalRequestedPeriod
-                val period = VatPeriodCalculator.forCountry(config, year, selector, requested)
+                val period = VatPeriodCalculator.forCountry(config, year, selector, requested, calendar.timeZone)
                 val summary = VatSummaryCalculator.summary(
                     period = period,
                     currency = currency,
-                    invoices = data.invoices,
-                    incomes = data.incomes,
+                    invoices = data.invoices.filter { it.fecha <= cutoff },
+                    incomes = data.incomes.filter { it.fecha <= cutoff },
                     fiscalConfig = config
                 )
                 // El bloque fiscal español depende de la situación fiscal confirmada, no del país
@@ -919,7 +932,6 @@ class BackupViewModel @Inject constructor(
                 val isAutonomo = userProfileModePreference?.userProfileMode?.value
                     ?.let { it != com.gastos.domain.model.UserProfileMode.PARTICULAR }
                     ?: _uiState.value.isAutonomo
-                val fiscalSetup = fiscalProfilePreference?.fiscalSetup?.value
                 val calculateSpanishBlock = isAutonomo && (
                     fiscalSetup == null ||
                     !fiscalSetup.isConfirmed ||
@@ -933,13 +945,15 @@ class BackupViewModel @Inject constructor(
                         invoices = data.invoices,
                         incomes = data.incomes,
                         manual = fiscalManualInputsStore.get(period.year, spanishQuarter),
-                        setup = fiscalSetup ?: com.gastos.domain.model.SpanishFiscalSetup()
+                        setup = fiscalSetup ?: com.gastos.domain.model.SpanishFiscalSetup(year = period.year),
+                        cutoff = cutoff,
+                        manualInputsFor = fiscalManualInputsStore::get
                     )
                 } else null
                 // El prompt de situación fiscal se muestra una sola vez a quien aún no la
                 // confirmó; no se repite al volver a Trimestres.
                 val noticePending = calculateSpanishBlock &&
-                    (fiscalSetup == null || !fiscalSetup.isConfirmed) &&
+                    fiscalSetup?.forYear(period.year)?.isConfirmed != true &&
                     (fiscalProfilePreference?.fiscalSetupNoticeSeen()?.not() ?: false)
                 _uiState.update {
                     it.copy(
@@ -1033,7 +1047,7 @@ class BackupViewModel @Inject constructor(
                     }
                 }
                 onExportGenerated()
-                runCatching { inAppReviewTracker?.recordExportCompleted() }
+                runBestEffort("Record export for review") { inAppReviewTracker?.recordExportCompleted() }
                 _uiState.update { it.copy(exportResult = BackupResult(true, context.getString(R.string.report_ready))) }
             } catch (cancelled: CancellationException) {
                 _uiState.update { it.copy(exportResult = null) }

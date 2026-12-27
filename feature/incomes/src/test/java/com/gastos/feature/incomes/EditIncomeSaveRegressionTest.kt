@@ -1,5 +1,6 @@
 package com.gastos.feature.incomes
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.common.SaveState
 import com.gastos.common.TaxFormRow
@@ -33,7 +34,7 @@ class EditIncomeSaveRegressionTest {
         val original = Income(id = 1, fecha = 1, concepto = "Synthetic", monto = 112.0, moneda = "CAD", taxes = taxes, ivaPercent = null,
             evidence = DocumentEvidence(ScannedDocument(kind = "factura_emitida", taxBase = 100.0, vatAmount = 12.0, taxes = taxes)))
         coEvery { repo.getIncomeById(1) } returns original
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.loadIncome(1, es); advanceUntilIdle()
         assertEquals("", vm.form.value.ivaPercent)
         vm.updateActivityScope(FiscalActivity.BUSINESS)
@@ -49,7 +50,7 @@ class EditIncomeSaveRegressionTest {
     }
 
     @Test fun `invalid percentage and database failure preserve entered values`() = runTest(dispatcher) {
-        val vm=EditIncomeViewModel(context,repo,sync)
+        val vm=EditIncomeViewModel(context,repo,sync, savedStateHandle = SavedStateHandle())
         vm.updateConcepto("Synthetic")
         vm.updateMonto("12,50")
         vm.updateIvaPercent("150")
@@ -69,7 +70,7 @@ class EditIncomeSaveRegressionTest {
     @Test fun `comma amount is persisted once even after double tap and remote failure`() = runTest(dispatcher) {
         coEvery { repo.insertIncome(any()) } returns 4L
         coEvery { sync.upsertIncome(any()) } throws java.io.IOException("offline")
-        val vm=EditIncomeViewModel(context,repo,sync)
+        val vm=EditIncomeViewModel(context,repo,sync, savedStateHandle = SavedStateHandle())
         vm.updateConcepto("Synthetic"); vm.updateMonto("1.234,50")
         vm.saveIncome(es); vm.saveIncome(es)
         advanceUntilIdle()
@@ -82,7 +83,7 @@ class EditIncomeSaveRegressionTest {
         val original=Income(id=1,fecha=1,concepto="Synthetic",monto=110.5,ivaPercent=10.0,
             driveFileId="file",driveAccountId="account",imagenUri="local")
         coEvery { repo.getIncomeById(1) } returns original
-        val vm=EditIncomeViewModel(context,repo,sync)
+        val vm=EditIncomeViewModel(context,repo,sync, savedStateHandle = SavedStateHandle())
         vm.loadIncome(1,es); advanceUntilIdle()
         assertEquals("110,5",vm.form.value.monto)
         assertEquals("10",vm.form.value.ivaPercent)
@@ -93,7 +94,7 @@ class EditIncomeSaveRegressionTest {
     @Test fun `all setters ignore edits while local save is pending`() = runTest(dispatcher) {
         val stored = kotlinx.coroutines.CompletableDeferred<Long>()
         coEvery { repo.insertIncome(any()) } coAnswers { stored.await() }
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.updateConcepto("Initial"); vm.updateMonto("20")
         vm.saveIncome(es); runCurrent()
         assertTrue(vm.uiState.value.isSaving)
@@ -124,7 +125,7 @@ class EditIncomeFiscalBaseTest {
 
     @Test fun `T1 autonomo income saves base VAT and withholding and feeds 130 correctly`() = runTest(dispatcher) {
         coEvery { repo.insertIncome(any()) } returns 1L
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.updateConcepto("Cliente")
         vm.updateActivityScope(com.gastos.domain.model.FiscalActivity.BUSINESS)
         vm.updateMonto("1000")
@@ -136,6 +137,7 @@ class EditIncomeFiscalBaseTest {
         val saved = slot<Income>()
         coVerify { repo.insertIncome(capture(saved)) }
         val income = saved.captured
+        assertEquals(TaxTreatment.TAXABLE, income.vatTreatment)
         assertEquals(1_060.0, income.monto, 0.001)
         assertEquals(1_000.0, income.evidence!!.document.taxBase!!, 0.001)
         assertEquals(210.0, income.evidence!!.document.vatAmount!!, 0.001)
@@ -159,7 +161,7 @@ class EditIncomeFiscalBaseTest {
     @Test fun `pending legacy income keeps review until base is confirmed and then stores it`() = runTest(dispatcher) {
         val original = legacyPendingIncome()
         coEvery { repo.getIncomeById(1) } returns original
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.loadIncome(1, es); advanceUntilIdle()
         assertTrue(vm.uiState.value.needsBaseReview)
         assertEquals("121", vm.form.value.monto)
@@ -167,7 +169,7 @@ class EditIncomeFiscalBaseTest {
         vm.updateConcepto("Revisado"); vm.saveIncome(es); advanceUntilIdle()
         assertEquals(SaveState.Success, vm.uiState.value.saveState)
 
-        val reopened = EditIncomeViewModel(context, repo, sync)
+        val reopened = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         reopened.loadIncome(1, es); advanceUntilIdle()
         assertTrue(reopened.uiState.value.needsBaseReview)
         reopened.updateTaxBase("100"); reopened.saveIncome(es); advanceUntilIdle()
@@ -185,7 +187,7 @@ class EditIncomeFiscalBaseTest {
 
     @Test fun `tax breakdown confirms the base and clears review`() = runTest(dispatcher) {
         coEvery { repo.getIncomeById(1) } returns legacyPendingIncome()
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.loadIncome(1, es); advanceUntilIdle()
         vm.updateTaxes(listOf(TaxFormRow(name = "IVA", rate = "21", base = "100", amount = "21", effect = TaxEffect.CHARGE)))
         vm.saveIncome(es); advanceUntilIdle()
@@ -198,7 +200,7 @@ class EditIncomeFiscalBaseTest {
 
     @Test fun `business income with tax breakdown treats the main amount as base and computes the total`() = runTest(dispatcher) {
         coEvery { repo.insertIncome(any()) } returns 9L
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.updateConcepto("Cliente con IVA")
         vm.updateActivityScope(FiscalActivity.BUSINESS)
         vm.updateMonto("1000")
@@ -218,7 +220,7 @@ class EditIncomeFiscalBaseTest {
             withholdingState = WithholdingState.UNKNOWN
         )
         coEvery { repo.getIncomeById(1) } returns original
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.loadIncome(1, es); advanceUntilIdle()
         assertEquals(FiscalActivity.UNKNOWN.name, vm.form.value.activityScope)
         assertEquals(TaxTreatment.UNKNOWN.name, vm.form.value.vatTreatment)
@@ -234,7 +236,7 @@ class EditIncomeFiscalBaseTest {
 
     @Test fun `pending legacy income with tax breakdown keeps primary field as collected monto`() = runTest(dispatcher) {
         coEvery { repo.getIncomeById(1) } returns legacyPendingIncome()
-        val vm = EditIncomeViewModel(context, repo, sync)
+        val vm = EditIncomeViewModel(context, repo, sync, savedStateHandle = SavedStateHandle())
         vm.loadIncome(1, es); advanceUntilIdle()
         assertTrue(vm.uiState.value.needsBaseReview)
         vm.updateTaxes(listOf(TaxFormRow(name = "IVA", rate = "21", base = "200", amount = "42", effect = TaxEffect.CHARGE)))

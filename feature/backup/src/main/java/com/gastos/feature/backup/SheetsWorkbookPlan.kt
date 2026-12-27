@@ -18,7 +18,7 @@ internal data class ManagedSheet(val title: String, val headers: List<Any>, val 
     val dateColumns: Set<Int> = emptySet(), val rateColumns: Set<Int> = emptySet(), val numberColumns: Set<Int> = emptySet(), val percentColumns: Set<Int> = emptySet(),
     val key: String = "", val datePattern: String = "yyyy-mm-dd", val legacyHeaderSets: List<List<Any>> = emptyList(),
     val strictAliasMatch: Boolean = false, val fiscalCanonicalHeaders: Map<String, String> = emptyMap(),
-    val fiscalMarkers: Set<String> = emptySet())
+    val fiscalMarkers: Set<String> = emptySet(), val integerColumns: Set<Int> = emptySet())
 internal data class SheetSnapshot(val id: Int, val title: String, val rows: List<List<Any>>, val rowCount: Int = 1000, val columnCount: Int = 26)
 internal data class ManagedRecord(val values: List<Any>, val legacyKey: Long? = null, val legacyChecks: Map<Int, Any> = emptyMap())
 
@@ -35,7 +35,8 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
     private var nextRow: Int = maxOf(1, snapshot.rows.size)
     private var finished: Boolean = false
     init {
-        var nextColumn: Int = headers.size
+        // The API trims empty trailing header cells even when a personal column has values below.
+        var nextColumn: Int = snapshot.rows.maxOfOrNull { it.size } ?: 0
         columns = definition.headers.mapIndexed { index, name ->
             val canonical = name.toString()
             val aliases: Set<String> = SheetsSchema.columnAliases(canonical)
@@ -64,6 +65,7 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
             check(matches.size <= 1) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
             matches.firstOrNull() ?: nextColumn++
         }
+        check(columns.distinct().size == columns.size) { "SHEETS_AMBIGUOUS_COLUMNS: ${definition.title}" }
         if ((columns.maxOrNull()?.plus(1) ?: 0) > snapshot.columnCount) {
             requests += Request().setAppendDimension(AppendDimensionRequest().setSheetId(snapshot.id).setDimension("COLUMNS")
                 .setLength((columns.maxOrNull()!! + 1) - snapshot.columnCount))
@@ -84,19 +86,42 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
         check(!finished) { "SHEETS_PLAN_FINISHED" }
         if (rows > nextRow) nextRow = rows
     }
+    /** Replace a generated report, clearing stale rows only in its mapped columns. */
+    fun replaceReport(rows: List<List<Any>>): List<Request> {
+        ensureRows(rows.size + 1)
+        rows.forEachIndexed { index, values ->
+            columns.indices.forEach { column -> put(index + 1, column, values.getOrNull(column)) }
+        }
+        for (index in (rows.size + 1) until snapshot.rows.size) {
+            val previous = snapshot.rows[index]
+            if (!managedCellsBlank(previous)) columns.indices.forEach { put(index, it, null) }
+        }
+        return finish()
+    }
+
+    // Build the identity indexes only for tables that receive records. A full synchronization
+    // must not scan every remote row again for each document, product and tax component.
+    private val rowsByKey by lazy(LazyThreadSafetyMode.NONE) {
+        val keyColumn = columns[definition.keyIndex]
+        (1 until snapshot.rows.size).groupBy { snapshot.rows[it].getOrNull(keyColumn)?.toString() }
+    }
+    private val rowsByLegacyId by lazy(LazyThreadSafetyMode.NONE) {
+        val keyColumn = columns[definition.keyIndex]
+        (1 until snapshot.rows.size).groupBy { snapshot.rows[it].getOrNull(keyColumn)?.toString()?.toDoubleOrNull() }
+    }
+    private val incomingKeys = mutableSetOf<String>()
+
     fun upsert(record: ManagedRecord) {
         require(record.values.size == definition.headers.size)
         val key: String = record.values[definition.keyIndex].toString()
         require(key.isNotBlank())
-        val keyColumn: Int = columns[definition.keyIndex]
-        val matching: List<Int> = snapshot.rows.indices.drop(1).filter { index ->
-            snapshot.rows[index].getOrNull(keyColumn)?.toString() == key
-        }
+        check(incomingKeys.add(key)) { "SHEETS_DUPLICATE_UUID" }
+        val matching = rowsByKey[key].orEmpty()
         check(matching.size <= 1) { "SHEETS_DUPLICATE_UUID" }
         val legacyRow: Int? = if (matching.isEmpty() && record.legacyKey != null) {
-            snapshot.rows.indices.drop(1).filter { index ->
-                snapshot.rows[index].getOrNull(keyColumn)?.toString()?.toDoubleOrNull() == record.legacyKey.toDouble()
-            }.also { check(it.size <= 1) { "SHEETS_AMBIGUOUS_LEGACY_ID" } }.firstOrNull()?.also { row ->
+            val candidates = rowsByLegacyId[record.legacyKey.toDouble()].orEmpty()
+            check(candidates.size <= 1) { "SHEETS_AMBIGUOUS_LEGACY_ID" }
+            candidates.singleOrNull()?.also { row ->
                 check(record.legacyChecks.isNotEmpty() && record.legacyChecks.all { (column, expected) ->
                     val actual: Any? = snapshot.rows[row].getOrNull(columns[column])
                     when (expected) {
@@ -110,7 +135,7 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
         val existing: Int? = matching.firstOrNull() ?: legacyRow
         val row: Int = existing ?: reusableRows.pollFirst() ?: nextRow++
         if (existing != null) reusableRows.remove(existing)
-        usedRows += row
+        check(usedRows.add(row)) { "SHEETS_DUPLICATE_UUID" }
         record.values.forEachIndexed { column, value -> put(row, column, value) }
     }
 
@@ -133,7 +158,8 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
 
     private fun managedCellsBlank(row: List<Any>): Boolean =
         columns.all { row.getOrNull(it)?.toString().orEmpty().isBlank() }
-    fun clearWhere(predicate: (List<Any>) -> Boolean) {        snapshot.rows.forEachIndexed { index, raw ->
+    fun clearWhere(predicate: (List<Any>) -> Boolean) {
+        snapshot.rows.forEachIndexed { index, raw ->
             if (index > 0 && index !in usedRows && predicate(columns.map { raw.getOrNull(it) ?: "" })) {
                 definition.headers.indices.forEach { put(index, it, null) }
                 usedRows += index
@@ -217,6 +243,7 @@ internal class SheetsWorkbookPlan(val definition: ManagedSheet, val snapshot: Sh
     private fun numberFormat(index: Int): NumberFormat? = when {
         index in definition.dateColumns -> NumberFormat().setType("DATE").setPattern(definition.datePattern)
         index in definition.rateColumns -> NumberFormat().setType("NUMBER").setPattern("0.000000")
+        index in definition.integerColumns -> NumberFormat().setType("NUMBER").setPattern("0")
         index in definition.percentColumns -> NumberFormat().setType("NUMBER").setPattern("0.00\" %\"")
         index in definition.numberColumns -> NumberFormat().setType("NUMBER").setPattern("#,##0.00")
         else -> null

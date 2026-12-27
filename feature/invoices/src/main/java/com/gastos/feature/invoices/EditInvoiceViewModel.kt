@@ -233,7 +233,7 @@ class EditInvoiceViewModel @Inject constructor(
     private val productRepository: ProductRepository,
     private val sheetsSyncManager: SheetsSyncManager,
     private val catalog: com.gastos.storage.CategoryCatalog? = null,
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val savedStateHandle: SavedStateHandle,
     private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null,
     private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {

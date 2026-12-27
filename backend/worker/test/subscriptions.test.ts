@@ -111,6 +111,78 @@ describe("subscription verification and status", () => {
     expect(ent?.ai_incluida).toBe(true);
   });
 
+  it.each(["verify", "status"])("isolates accelerated Play test renewals via %s", async (route) => {
+    const testPeriod = (minutes: number) => subscriptionPlay({
+      testPurchase: {},
+      startTime: new Date(NOW - 60_000).toISOString(),
+      lineItems: [{
+        productId: "finai_ai_150",
+        expiryTime: new Date(NOW + minutes * 60_000).toISOString(),
+        offerDetails: { basePlanId: "mensual" },
+      }],
+    });
+    const body = { product_type: "subs", product_id: "finai_ai_150", purchase_token: PURCHASE };
+    mock.playSubscription = testPeriod(4);
+    const first = await verify(body);
+    expect(first.status).toBe(200);
+    const session = String((await first.json() as { session_token: string }).session_token);
+    const initialPeriod = first.headers.get("x-finai-periodo");
+    const path = `ai_quotas/${await sha256Base64Url(PURCHASE)}_${initialPeriod}`;
+    db.docs.set(path, { ...db.docs.get(path), consultas_usadas: 1, escaneos_usados: 3 });
+    const status = (refresh: boolean) => handleRequest(
+      request("/v2/subscriptions/status" + (refresh ? "?refrescar=true" : ""), {
+        token: session,
+        headers: { "x-device-instance-id": "device-0001", "x-purchase-token": PURCHASE },
+      }), env, deps,
+    );
+    const same = await status(true);
+    expect(same.headers.get("x-finai-consultas-restantes")).toBe("149");
+    expect(same.headers.get("x-finai-escaneos-restantes")).toBe("147");
+    mock.playSubscription = testPeriod(9);
+    const renewed = route === "verify" ? await verify(body) : await status(true);
+    expect(renewed.status).toBe(200);
+    const newPeriod = renewed.headers.get("x-finai-periodo");
+    expect(newPeriod).not.toBe(initialPeriod);
+    expect(newPeriod).toBe(`test_${NOW + 9 * 60_000}`);
+    expect(renewed.headers.get("x-finai-consultas-restantes")).toBe("150");
+    expect(renewed.headers.get("x-finai-escaneos-restantes")).toBe("150");
+    expect(renewed.headers.get("x-finai-fecha-reinicio")).toBe("2026-12-08T12:09:00Z");
+    expect((await status(false)).headers.get("x-finai-periodo")).toBe(newPeriod);
+    expect(db.docs.get(path)?.consultas_usadas).toBe(1);
+    expect((await verify(body)).headers.get("x-finai-periodo")).toBe(newPeriod);
+  });
+
+  it("keeps the normal period even when the caller claims a test purchase with a short expiry", async () => {
+    mock.playSubscription = subscriptionPlay({
+      lineItems: [{
+        productId: "finai_ai_150",
+        expiryTime: new Date(NOW + 5 * 60_000).toISOString(),
+        offerDetails: { basePlanId: "mensual" },
+      }],
+    });
+    const result = await verify({
+      product_type: "subs", product_id: "finai_ai_150", purchase_token: PURCHASE,
+      testPurchase: {}, compra_prueba: true,
+    });
+    expect(result.status).toBe(200);
+    expect(result.headers.get("x-finai-periodo")).toBe("2026-12-08_2026-12-08");
+  });
+
+  it("does not overwrite a verified period with an invalid Play renewal date", async () => {
+    const { session } = await subscribe();
+    const path = `entitlements/${await sha256Base64Url(PURCHASE)}`;
+    const before = db.docs.get(path);
+    mock.playSubscription = subscriptionPlay({
+      lineItems: [{ productId: "finai_ai_150", expiryTime: "invalid" }],
+    });
+    const response = await handleRequest(request("/v2/subscriptions/status?refrescar=true", {
+      token: session,
+      headers: { "x-device-instance-id": "device-0001", "x-purchase-token": PURCHASE },
+    }), env, deps);
+    expect(response.status).toBe(502);
+    expect(db.docs.get(path)).toEqual(before);
+  });
+
   it("acknowledges a pending subscription", async () => {
     mock.playSubscription = subscriptionPlay({
       acknowledgementState: "ACKNOWLEDGEMENT_STATE_PENDING",

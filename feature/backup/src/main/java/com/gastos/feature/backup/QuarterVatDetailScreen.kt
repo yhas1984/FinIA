@@ -484,9 +484,6 @@ private fun ManualInputsCard(
     var amortizations by remember(quarter.period.year, quarter.period.quarter, manual) {
         mutableStateOf((manual?.amortizations ?: java.math.BigDecimal.ZERO).toPlainString())
     }
-    var hardToJustify by remember(quarter.period.year, quarter.period.quarter, manual) {
-        mutableStateOf((manual?.hardToJustifyAdjustment ?: java.math.BigDecimal.ZERO).toPlainString())
-    }
     var previous by remember(quarter.period.year, quarter.period.quarter, manual) {
         mutableStateOf(manual?.previous130Payments?.toPlainString().orEmpty())
     }
@@ -508,13 +505,16 @@ private fun ManualInputsCard(
             Text("Datos manuales del trimestre", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
             Text("Se guardan en la app por año y trimestre; no se escriben en celdas del libro.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            listOf(
-                "Amortizaciones" to (amortizations to { value: String -> amortizations = value }),
-                "Ajuste de difícil justificación (solo EDS)" to (hardToJustify to { value: String -> hardToJustify = value }),
-                "Pagos 130 previos (05) · vacío = automático" to (previous to { value: String -> previous = value }),
-                "Negativos 130 anteriores (15)" to (priorNegatives to { value: String -> priorNegatives = value }),
-                "Compensación 303 (110)" to (compensation to { value: String -> compensation = value })
-            ).forEach { (label, pair) ->
+            buildList<Pair<String, Pair<String, (String) -> Unit>>> {
+                if (quarter.supports130) {
+                    add("Amortizaciones acumuladas del ejercicio" to (amortizations to { value: String -> amortizations = value }))
+                    if ((quarter.period.quarter ?: 1) > 1) {
+                        add("Pagos 130 previos (05) · vacío = automático" to (previous to { value: String -> previous = value }))
+                        add("Negativos 130 anteriores (15)" to (priorNegatives to { value: String -> priorNegatives = value }))
+                    }
+                }
+                if (quarter.supports303) add("Compensación 303 (110)" to (compensation to { value: String -> compensation = value }))
+            }.forEach { (label, pair) ->
                 OutlinedTextField(
                     value = pair.first,
                     onValueChange = pair.second,
@@ -527,14 +527,13 @@ private fun ManualInputsCard(
             Button(
                 onClick = {
                     val amort = parse(amortizations) ?: return@Button
-                    val hard = parse(hardToJustify) ?: return@Button
                     val prev = previous.trim().let { text ->
                         if (text.isEmpty()) null else parse(text) ?: return@Button
                     }
                     val comp = parse(compensation) ?: return@Button
                     val negatives = parse(priorNegatives) ?: return@Button
                     onSave(FiscalManualInputs(quarter.period.year, quarter.period.quarter ?: 1,
-                        amortizations = amort, hardToJustifyAdjustment = hard,
+                        amortizations = amort,
                         previous130Payments = prev, vatCompensation = comp,
                         prior130NegativeBalance = negatives))
                 },

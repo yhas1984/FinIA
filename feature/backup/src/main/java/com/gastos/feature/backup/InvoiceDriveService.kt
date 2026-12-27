@@ -1,7 +1,8 @@
 package com.gastos.feature.backup
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.content.Context
-import android.net.Uri
 import com.gastos.domain.model.*
 import com.gastos.repository.InvoiceRepository
 import com.gastos.repository.IncomeRepository
@@ -82,16 +83,18 @@ class InvoiceDriveService @Inject constructor(
             var metadata = DriveImageMetadata(ref.fileId, ref.link, true, ref.accountId, ref.hash)
             suspend fun fail(code: String, deferred: Boolean = false, permanent: Boolean = false): ImageUpload {
                 metadata = metadata.copy(error = code)
-                if (stillCurrent()) save(metadata)
+                if (!stillCurrent() || !save(metadata)) {
+                    return ImageUpload(metadata, false, "CANCELLED", permanent = true)
+                }
                 return ImageUpload(metadata, false, code, deferred, permanent)
             }
             if (!stillCurrent()) return@withLock ImageUpload(metadata, false, "CANCELLED", permanent = true)
             if (!premiumStatus.isPremium.value) return@withLock fail("PREMIUM_REQUIRED", deferred = true)
             val account = sheetsExportService.getLastSignedInAccount()
                 ?: return@withLock fail("AUTH_REQUIRED", deferred = true)
-            val accountId = account.id ?: account.email.orEmpty()
+            val accountId = account.id
             if (ref.accountId != null && ref.accountId != accountId) return@withLock fail("WRONG_ACCOUNT", deferred = true)
-            val selected = account.account ?: return@withLock fail("AUTH_REQUIRED", deferred = true)
+            val selected = account.account
             try {
                 if (ref.sourceUri == null) {
                     // A data-only restore may contain a reservation whose upload succeeded
@@ -106,7 +109,7 @@ class InvoiceDriveService @Inject constructor(
                     }
                     return@withLock fail("MISSING_SOURCE", permanent = true)
                 }
-                val uri = Uri.parse(ref.sourceUri)
+                val uri = ref.sourceUri.toUri()
                 val digest = java.security.MessageDigest.getInstance("MD5")
                 val input = context.contentResolver.openInputStream(uri)
                     ?: return@withLock fail("MISSING_SOURCE", permanent = true)
@@ -198,20 +201,20 @@ class InvoiceDriveService @Inject constructor(
 
     suspend fun delete(remoteFileId: String, accountId: String? = null): Boolean = withContext(Dispatchers.IO) {
         val account = sheetsExportService.getLastSignedInAccount() ?: return@withContext false
-        if (accountId == null || accountId != (account.id ?: account.email.orEmpty())) return@withContext false
-        val selected = account.account ?: return@withContext false
+        if (accountId == null || accountId != account.id) return@withContext false
+        val selected = account.account
         try {
             runInterruptible { createDriveService(selected).files().delete(remoteFileId).execute() }; true
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: GoogleJsonResponseException) { if (error.statusCode == 404) true else throw error }
     }
 
-    fun activeAccountId(): String? = sheetsExportService.getLastSignedInAccount()?.let { it.id ?: it.email }
+    fun activeAccountId(): String? = sheetsExportService.getLastSignedInAccount()?.id
 
     suspend fun downloadImage(fileId: String, expectedAccountId: String?, destination: java.io.OutputStream) = withContext(Dispatchers.IO) {
         val account = sheetsExportService.getLastSignedInAccount() ?: throw ImageAccessException("AUTH_REQUIRED")
-        if (expectedAccountId != null && expectedAccountId != (account.id ?: account.email)) throw ImageAccessException("WRONG_ACCOUNT")
-        val selected = account.account ?: throw ImageAccessException("AUTH_REQUIRED")
+        if (expectedAccountId != null && expectedAccountId != account.id) throw ImageAccessException("WRONG_ACCOUNT")
+        val selected = account.account
         try {
             runInterruptible { createDriveService(selected).files().get(fileId).executeMediaAndDownloadTo(destination) }
         } catch (cancelled: CancellationException) { throw cancelled
@@ -221,7 +224,7 @@ class InvoiceDriveService @Inject constructor(
         } catch (_: java.io.IOException) { throw ImageAccessException("OFFLINE") }
     }
 
-    fun clearAccountCache() { prefs.edit().clear().apply() }
+    fun clearAccountCache() { prefs.edit { clear() } }
     private fun queryValue(value: String) = value.replace("\\", "\\\\").replace("'", "\\'")
 
     private fun createDriveService(account: android.accounts.Account): Drive {
@@ -252,7 +255,7 @@ class InvoiceDriveService @Inject constructor(
             } catch (error: GoogleJsonResponseException) {
                 if (error.statusCode != 404) throw error
             }
-            prefs.edit().remove(preferenceKey).apply()
+            prefs.edit { remove(preferenceKey) }
         }
 
         val existing = runInterruptible {
@@ -282,7 +285,7 @@ class InvoiceDriveService @Inject constructor(
                 .id
         }
 
-        prefs.edit().putString(preferenceKey, folderId).apply()
+        prefs.edit { putString(preferenceKey, folderId) }
         return folderId
     }
 

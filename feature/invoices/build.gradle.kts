@@ -1,14 +1,17 @@
 plugins {
     id("com.android.library")
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.devtools.ksp)
     alias(libs.plugins.hilt.android)
 }
 
 android {
+    lint { lintConfig = rootProject.file("gradle/lint-google-http-client.xml") }
+
     namespace = "com.gastos.feature.invoices"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 26

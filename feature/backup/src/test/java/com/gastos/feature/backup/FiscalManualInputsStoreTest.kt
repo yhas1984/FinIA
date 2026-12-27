@@ -34,6 +34,10 @@ class FiscalManualInputsStoreTest {
                     pending[firstArg()] = secondArg<Boolean>()
                     editor
                 }
+                every { editor.remove(any()) } answers {
+                    pending.remove(firstArg<String>())
+                    editor
+                }
                 every { editor.apply() } answers {
                     initial.clear()
                     initial.putAll(pending)
@@ -41,6 +45,24 @@ class FiscalManualInputsStoreTest {
             }
         }
         return prefs
+    }
+
+    @Test
+    fun `first quarter cannot import or persist a prior balance but keeps VAT compensation`() {
+        val raw = mutableMapOf<String, Any?>("y2026q1_previous130_forced" to true,
+            "y2026q1_previous130" to "70", "y2026q1_previousNegatives" to "80", "y2026q1_hard" to "200")
+        val context = mockk<Context> {
+            every { getSharedPreferences("finai_fiscal_manual_inputs", Context.MODE_PRIVATE) } returns memoryPrefs(raw)
+        }
+        val store = FiscalManualInputsStore(context)
+        assertNull(store.get(2026, 1).previous130Payments)
+        assertEquals(BigDecimal.ZERO, store.get(2026, 1).prior130NegativeBalance)
+        store.save(FiscalManualInputs(2026, 1, previous130Payments = BigDecimal.TEN,
+            prior130NegativeBalance = BigDecimal.TEN, vatCompensation = BigDecimal.TEN))
+        assertEquals(false, raw["y2026q1_previous130_forced"])
+        assertEquals("0", raw["y2026q1_previousNegatives"])
+        assertNull(raw["y2026q1_hard"])
+        assertEquals(BigDecimal.TEN, store.get(2026, 1).vatCompensation)
     }
 
     @Test

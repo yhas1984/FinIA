@@ -36,6 +36,28 @@ class SheetsWorkbookPlanTest {
         assertFalse(plan.hasUnmatchedLegacyRows())
         assertTrue(plan.finish().none { (it.updateCells?.start?.columnIndex ?: 0) >= 3 })
     }
+    @Test fun `profile transitions preserve amount columns in Spanish and English`() {
+        for (locale in SheetsSchema.LocaleCode.entries) {
+            val generic = managedSheetDefinitions(locale)
+            val fiscal = managedSheetDefinitions(locale, SheetsFiscalProfile.ES_AUTONOMO)
+            for ((sheet, amount) in listOf(0 to 10, 1 to 2)) {
+                val upgrade = SheetsWorkbookPlan(fiscal[sheet], SheetSnapshot(sheet, "book", listOf(generic[sheet].headers)))
+                assertEquals(amount, upgrade.columns[amount])
+                val downgrade = SheetsWorkbookPlan(generic[sheet], SheetSnapshot(sheet, "book", listOf(fiscal[sheet].headers)), true)
+                assertEquals(amount, downgrade.columns[amount])
+            }
+        }
+    }
+
+    @Test fun `new columns skip populated trailing columns with no header`() {
+        val plan = SheetsWorkbookPlan(definition, SheetSnapshot(1, "Expenses",
+            listOf(listOf("UUID", "Amount"), listOf("old", 20.0, "My notes"))))
+        assertEquals(listOf(0, 1, 3), plan.columns)
+        plan.upsert(ManagedRecord(listOf("old", 25.0, 9)))
+        val updates = plan.finish().mapNotNull { it.updateCells }
+        assertTrue(updates.none { 2 in it.start.columnIndex until it.start.columnIndex + it.rows.single().getValues().size })
+    }
+
     @Test fun `new columns append after personal columns rather than overwriting them`() {
         val plan = SheetsWorkbookPlan(definition, SheetSnapshot(1,"Expenses",listOf(listOf("UUID","Amount","My formula"))))
         assertEquals(listOf(0,1,3),plan.columns)
@@ -45,6 +67,13 @@ class SheetsWorkbookPlanTest {
         plan.upsert(ManagedRecord(listOf("=IMPORTXML(\"secret\")",20.0,9)))
         assertTrue(plan.finish().flatMap { it.updateCells?.rows.orEmpty() }.flatMap { it.getValues() }.none { it.userEnteredValue?.formulaValue != null })
     }
+    @Test fun `duplicate incoming UUID is rejected before a second row can be appended`() {
+        val plan = SheetsWorkbookPlan(definition, SheetSnapshot(1, "Expenses", listOf(definition.headers)))
+        plan.upsert(ManagedRecord(listOf("uuid", 20, 9)))
+        val duplicate = runCatching { plan.upsert(ManagedRecord(listOf("uuid", 25, 9))) }
+        assertEquals("SHEETS_DUPLICATE_UUID", duplicate.exceptionOrNull()?.message)
+    }
+
     @Test fun `duplicate identity or ambiguous headers are not merged`() {
         val duplicate = SheetsWorkbookPlan(definition, SheetSnapshot(1,"Expenses", listOf(definition.headers,listOf("uuid",20,9),listOf("uuid",20,9))))
         assertTrue(runCatching { duplicate.upsert(ManagedRecord(listOf("uuid",20,9))) }.isFailure)
@@ -65,7 +94,7 @@ class SheetsWorkbookPlanTest {
     @Test fun `complete fiscal set does not override a managed generic exact header`() {
         val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
             .toMutableList().apply {
-                addAll(SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO).takeLast(5))
+                addAll(SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO).drop(28).take(5))
                 add("Importe cobrado")
             }
         val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)[1]

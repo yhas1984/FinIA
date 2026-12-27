@@ -117,7 +117,7 @@ fun DashboardScreen(
 
     // Acumulador de arrastre; el cruce de posición se decide con la altura
     // real del widget que se está arrastrando (listState).
-    var dragAccumulated by remember { mutableStateOf(0f) }
+    var dragAccumulated by remember { mutableFloatStateOf(0f) }
     val handleDrag by rememberUpdatedState<(String, Float) -> Unit> { widgetId, deltaY ->
         dragAccumulated += deltaY
         val current = visibleWidgets.indexOf(widgetId)
@@ -1151,12 +1151,12 @@ fun WeeklyBarChart(dailyData: List<DayData>) {
 @Composable
 fun WeeklyBar(
     dayLabel: String,
-    expenseUnavailable: Boolean = false,
-    incomeUnavailable: Boolean = false,
     gastos: Double,
     ingresos: Double,
     maxValue: Double,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expenseUnavailable: Boolean = false,
+    incomeUnavailable: Boolean = false
 ) {
     val gastosHeight = ((gastos / maxValue) * 100).coerceAtLeast(4.0).dp
     val ingresosHeight = ((ingresos / maxValue) * 100).coerceAtLeast(4.0).dp

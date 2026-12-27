@@ -109,6 +109,8 @@ class CategoryCatalog @Inject constructor(private val database: AppDatabase, @da
         val source: String = AutomationCodec.key(merchant)
         if (source.isEmpty()) return null
         val values: List<Category> = list()
+        // No document in the history can match an absent or entirely archived catalog.
+        if (values.none { it.kind == kind && it.parentId.isEmpty() && !it.archived }) return null
         fun resolveParent(id: String?, name: String?): String? =
             id?.takeIf { candidate -> values.any { it.id == candidate && it.kind == kind && it.parentId.isEmpty() && !it.archived } }
                 ?: name?.takeIf(String::isNotBlank)?.let { text ->

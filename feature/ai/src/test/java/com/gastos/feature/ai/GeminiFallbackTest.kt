@@ -21,10 +21,10 @@ import org.json.JSONObject
 class GeminiFallbackTest {
     @Test fun `known model failures are shared between text validation and OCR for the same key`() = runTest {
         val calls = mutableListOf<String>()
-        val client = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 200 to success("ok"),
+        val client = client(calls, ArrayDeque(listOf(503 to "{}", 200 to success("ok"),
             200 to success("ok"), 200 to success("ok"))))
         client.generateContent(request)
-        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL), calls)
+        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL), calls)
         calls.clear()
         val image = request.copy(contents = listOf(GeminiContent("user", inlineDataParts = listOf(GeminiInlineDataPart("image/jpeg", "synthetic")))))
         client.generateContent(image)
@@ -37,7 +37,7 @@ class GeminiFallbackTest {
     @Test fun `model pause for one user key does not affect another key`() = runTest {
         val calls = mutableListOf<String>()
         val keys = mutableListOf<String>()
-        val responses = ArrayDeque(listOf(503 to "{}", 503 to "{}", 200 to success("ok"), 200 to success("ok")))
+        val responses = ArrayDeque(listOf(503 to "{}", 200 to success("ok"), 200 to success("ok")))
         val client = GeminiRestClient(GeminiTransport { _, key, model, _, _ ->
             calls.add(model)
             keys.add(key)
@@ -48,7 +48,111 @@ class GeminiFallbackTest {
         calls.clear()
         client.generateContent(request.copy(apiKey = "other-synthetic-key"))
         assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL), calls)
-        assertEquals(listOf("synthetic-key", "synthetic-key", "synthetic-key", "other-synthetic-key"), keys)
+        assertEquals(listOf("synthetic-key", "synthetic-key", "other-synthetic-key"), keys)
+    }
+
+    @Test fun `outage lasting several documents sends only one request per later scan`() = runTest {
+        val calls = mutableListOf<String>()
+        var time = 0L
+        val client = GeminiRestClient(GeminiTransport { _, _, model, _, _ ->
+            calls += model
+            when (model) {
+                GeminiRestClient.PRIMARY_MODEL -> { time += 45_000; response(408, "{}") }
+                GeminiRestClient.FALLBACK_MODEL -> { time += 22_000; response(503, "{}") }
+                else -> { time += 2_000; response(200, success("valid")) }
+            }
+        }, { fail("Unexpected backoff") }, { time }, { _, _, _ -> })
+        repeat(3) {
+            assertEquals("valid", client.generateContent(imageRequest()))
+            if (it != 2) time += 40_000
+        }
+        assertEquals(73_000L, time - 2 * 40_000L)
+        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL) +
+            List(3) { GeminiRestClient.LITE_FALLBACK_MODEL }, calls)
+    }
+
+    @Test fun `recovering primary remains available if another model cannot read a document`() = runTest {
+        var time = 0L
+        val calls = mutableListOf<String>()
+        val client = GeminiRestClient(GeminiTransport { _, _, model, _, _ ->
+            calls += model
+            when (calls.size) {
+                1 -> response(503, "{}")
+                3, 4 -> response(200, success("invalid"))
+                else -> response(200, success("valid"))
+            }
+        }, { fail() }, { time }, { _, _, _ -> })
+        client.generateContent(imageRequest())
+        time = 45_000
+        assertEquals("valid", client.generateContent(imageRequest()) { it == "valid" })
+        assertEquals(listOf(GeminiRestClient.FALLBACK_MODEL, GeminiRestClient.LITE_FALLBACK_MODEL,
+            GeminiRestClient.PRIMARY_MODEL), calls.takeLast(3))
+        client.generateContent(imageRequest())
+        assertEquals(GeminiRestClient.PRIMARY_MODEL, calls.last())
+    }
+
+    @Test fun `global spending limit pauses the same key across OCR and text and expires`() = runTest {
+        var time = 0L
+        var calls = 0
+        val client = GeminiRestClient(GeminiTransport { _, _, _, _, _ ->
+            if (++calls == 1) response(429, """{"error":{"message":"Project spend limit reached"}}""")
+            else response(200, success("ok"))
+        }, { fail() }, { time }, { _, _, _ -> })
+        for (operation in listOf(request, imageRequest())) {
+            try { client.generateContent(operation); fail() }
+            catch (error: GeminiApiException) { assertEquals(GeminiFailure.GLOBAL_QUOTA, error.category) }
+        }
+        assertEquals(1, calls)
+        assertEquals("ok", client.generateContent(request.copy(apiKey = "other")))
+        time = 300_001
+        assertEquals("ok", client.generateContent(request))
+        assertEquals(3, calls)
+    }
+
+    @Test fun `daily quota is shared across clients but never across credentials`() = runTest {
+        val state = GeminiAvailability()
+        val calls = mutableListOf<String>()
+        var time = 0L
+        fun newClient() = GeminiRestClient(GeminiTransport { _, _, model, _, _ ->
+            calls += model
+            if (calls.size == 1) response(429, """{"error":{"message":"billing account","details":[{"violations":[{"quotaId":"RequestsPerDay","quotaDimensions":{"model":"helium"}}]}]}}""")
+            else response(200, success("ok"))
+        }, { fail() }, { time }, { _, _, _ -> }, state)
+        newClient().generateContent(request)
+        time = 600_000L
+        newClient().generateContent(imageRequest())
+        assertEquals(GeminiRestClient.FALLBACK_MODEL, calls.last())
+        newClient().generateContent(request.copy(apiKey = "other"))
+        assertEquals(GeminiRestClient.PRIMARY_MODEL, calls.last())
+        time = 1_800_001L
+        newClient().generateContent(request)
+        assertEquals(GeminiRestClient.PRIMARY_MODEL, calls.last())
+    }
+
+    @Test fun `unreachable provider delay fails immediately without another upload`() = runTest {
+        var calls = 0
+        val client = GeminiRestClient(GeminiTransport { _, _, _, _, _ ->
+            calls++
+            response(429, "{}").newBuilder().header("Retry-After", "600").build()
+        }, { fail("Cannot retry within this operation") }, { 0L }, { _, _, _ -> })
+        try { client.generateContent(imageRequest()); fail() }
+        catch (error: GeminiApiException) { assertEquals(429, error.statusCode) }
+        assertEquals(1, calls)
+    }
+
+    @Test fun `retries reuse the serialized PDF and retain the full OCR deadline`() = runTest {
+        val payloads = mutableListOf<String>()
+        val client = GeminiRestClient(GeminiTransport { payload, _, _, _, timeout ->
+            assertEquals(45_000L, timeout)
+            payloads += payload
+            if (payloads.size == 1) response(503, "{}") else response(200, success("ok"))
+        }, { fail() }, { 0L }, { _, _, _ -> })
+        val pdf = GeminiInlineDataPart("application/pdf", "all-pages")
+        val operation = request.copy(contents = listOf(GeminiContent("user", inlineDataParts = listOf(pdf))))
+        assertEquals("ok", client.generateContent(operation))
+        assertSame(payloads.first(), payloads.last())
+        assertTrue(payloads.first().contains("all-pages"))
+        assertEquals(2, payloads.size)
     }
 
     @Test fun `completed structured stream does not wait for the server to close the connection`() = runTest {
@@ -132,17 +236,17 @@ class GeminiFallbackTest {
             response(code, body)
         }, {}, { 0L }, { _, _, _ -> })
 
-    @Test fun `two transient failures use 38 Flash fallback as the third request`() = runTest {
+    @Test fun `a transient failure uses 38 Flash immediately without resending to Helium`() = runTest {
         val calls = mutableListOf<String>()
-        val client = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 200 to success("ok"))))
+        val client = client(calls, ArrayDeque(listOf(503 to "{}", 200 to success("ok"))))
         assertEquals("ok", client.generateContent(request))
-        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL), calls)
+        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL), calls)
     }
     @Test fun `Helium and 38 Flash failing use 35 Flash-Lite as the final fallback`() = runTest {
         val calls = mutableListOf<String>()
-        val client = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 503 to "{}", 200 to success("lite"))))
+        val client = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 200 to success("lite"))))
         assertEquals("lite", client.generateContent(request))
-        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.PRIMARY_MODEL,
+        assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL,
             GeminiRestClient.FALLBACK_MODEL, GeminiRestClient.LITE_FALLBACK_MODEL), calls)
     }
     @Test fun `fast reading and detailed rereading preserve schema and image through Lite fallback`() = runTest {
@@ -202,9 +306,9 @@ class GeminiFallbackTest {
         listOf(401 to "{}", 400 to "{}", 429 to globalQuota,
             200 to """{"promptFeedback":{"blockReason":"SAFETY"}}""").forEach { failure ->
             val calls = mutableListOf<String>()
-            try { client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", failure))).generateContent(request); fail() }
+            try { client(calls, ArrayDeque(listOf(503 to "{}", failure))).generateContent(request); fail() }
             catch (_: GeminiApiException) { }
-            assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL), calls)
+            assertEquals(listOf(GeminiRestClient.PRIMARY_MODEL, GeminiRestClient.FALLBACK_MODEL), calls)
         }
     }
     @Test fun `daily per-model quota skips the primary retry and global quota stops`() = runTest {
@@ -242,10 +346,10 @@ class GeminiFallbackTest {
     }
     @Test fun `stream can fall back to Lite before any visible fragment`() = runTest {
         val calls = mutableListOf<String>()
-        val pieces = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 503 to "{}", 200 to "data: ${success("ok")}\n\n")))
+        val pieces = client(calls, ArrayDeque(listOf(503 to "{}", 503 to "{}", 200 to "data: ${success("ok")}\n\n")))
             .streamGenerateContent(request).toList()
         assertEquals(listOf("ok"), pieces)
-        assertEquals(4, calls.size)
+        assertEquals(3, calls.size)
         assertEquals(GeminiRestClient.LITE_FALLBACK_MODEL, calls.last())
     }
     @Test fun `cancellation never becomes a retry`() = runTest {
@@ -258,7 +362,7 @@ class GeminiFallbackTest {
         val failure = GeminiRestClient.classifyError(429, """{"error":{"details":[{"retryDelay":"4.5s"}]}}""", "2")
         assertEquals(4500L, failure.retryAfterMillis)
     }
-    @Test fun `chat and OCR use bounded call deadlines and never a fifth request`() = runTest {
+    @Test fun `chat and OCR use bounded call deadlines and never a fourth request`() = runTest {
         for (image in listOf(false,true)) {
             val deadlines=mutableListOf<Long>()
             val client=GeminiRestClient(GeminiTransport { _,_,_,_,timeout ->
@@ -266,8 +370,8 @@ class GeminiFallbackTest {
             }, {}, { 0L }, { _,_,_ -> })
             val operation=if (image) request.copy(contents=listOf(GeminiContent("user",inlineDataParts=listOf(GeminiInlineDataPart("image/jpeg","synthetic"))))) else request
             try { client.generateContent(operation); fail() } catch (_: GeminiApiException) { }
-            assertEquals(if (image) 3 else 4,deadlines.size)
-            assertTrue(deadlines.all { it in 1..(if(image) 45_000L else 22_500L) })
+            assertEquals(3,deadlines.size)
+            assertTrue(deadlines.all { it in 1..(if(image) 45_000L else 18_000L) })
         }
     }
 
@@ -298,9 +402,9 @@ class GeminiFallbackTest {
         assertEquals("gemini-3.8-flash", GeminiRestClient.FALLBACK_MODEL)
         assertEquals("gemini-3.5-flash-lite", GeminiRestClient.LITE_FALLBACK_MODEL)
         val calls = mutableListOf<String>()
-        try { client(calls, ArrayDeque(List(4) { 503 to "{}" })).generateContent(request); fail() }
+        try { client(calls, ArrayDeque(List(3) { 503 to "{}" })).generateContent(request); fail() }
         catch (_: GeminiApiException) { }
-        assertEquals(listOf("gemini-helium", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"), calls)
+        assertEquals(listOf("gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"), calls)
         calls.clear()
         try { client(calls, ArrayDeque(List(3) { 503 to "{}" })).generateContent(imageRequest()); fail() }
         catch (_: GeminiApiException) { }

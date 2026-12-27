@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gastos.extension.SafeLog
+import com.gastos.extension.runBestEffort
 import com.gastos.repository.ExchangeRateProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -65,7 +66,7 @@ class ExchangeRateProviderImpl @Inject constructor(
             val asOf = _lastUpdated.value
             val stale = asOf == null || System.currentTimeMillis() - asOf > MAX_AGE_MS
             if (stale) {
-                runCatching { refresh() }
+                runBestEffort("Refresh exchange rates") { refresh() }
             }
         }
     }

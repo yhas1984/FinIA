@@ -71,19 +71,19 @@ internal class GoogleGeminiTransport : GeminiTransport {
 class GeminiRestClient internal constructor(
     private val transport: GeminiTransport,
     private val wait: suspend (Long) -> Unit,
-    private val jitter: () -> Long,
-    private val log: (String, Long, String) -> Unit
+    private val nowMillis: () -> Long,
+    private val log: (String, Long, String) -> Unit,
+    private val availability: GeminiAvailability = GeminiAvailability()
 ) {
-    private data class ModelPause(val untilNanos: Long, val failure: GeminiApiException)
-    private val unavailableUntil = java.util.concurrent.ConcurrentHashMap<String, ModelPause>()
-    @Inject constructor() : this(GoogleGeminiTransport(), { delay(it) }, { kotlin.random.Random.nextLong(0, 251) },
-        { model, duration, category -> SafeLog.d("Gemini", "model=$model durationMs=$duration category=$category") })
+    @Inject constructor() : this(sharedTransport, { delay(it) }, { System.nanoTime() / 1_000_000L },
+        { model, duration, category -> SafeLog.d("Gemini", "model=$model durationMs=$duration category=$category") },
+        sharedAvailability)
 
     internal suspend fun generateContent(request: GeminiGenerateRequest, validate: (String) -> Boolean = { true }): String = withContext(Dispatchers.IO) {
         val budget = budget(request)
         withTimeoutOrNull(budget) {
             attempts(request, stream = false) { response ->
-                val envelope = JSONObject(runInterruptible { response.body?.string().orEmpty() })
+                val envelope = JSONObject(runInterruptible { response.body.string() })
                 val text = envelope.extractCandidateText()
                 if (text.isBlank() || !validate(text)) {
                     val candidate = envelope.optJSONArray("candidates")?.optJSONObject(0)
@@ -111,7 +111,7 @@ class GeminiRestClient internal constructor(
         var emitted = false
         val completed = withTimeoutOrNull(budget(request)) {
             attempts(request, stream = true, mayRetry = { !emitted }) { response ->
-                val reader = response.body?.charStream()?.buffered() ?: throw GeminiApiException(200, "Empty response", GeminiFailure.INVALID_OUTPUT)
+                val reader = response.body.charStream().buffered()
                 var event = StringBuilder()
                 var finished = false
                 val bufferedCommand = StringBuilder()
@@ -162,77 +162,61 @@ class GeminiRestClient internal constructor(
 
     private suspend fun <T> attempts(request: GeminiGenerateRequest, stream: Boolean,
         mayRetry: () -> Boolean = { true }, consume: suspend (okhttp3.Response) -> T): T {
-        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budget(request))
-        val models = if (isImageRequest(request)) OCR_MODELS else ATTEMPT_MODELS
-        val keyFingerprint = java.security.MessageDigest.getInstance("SHA-256").digest(request.apiKey.toByteArray())
+        val deadline: Long = nowMillis() + budget(request)
+        val isOcr: Boolean = isImageRequest(request)
+        val attemptLimit: Long = if (isOcr) OCR_ATTEMPT_MS else TEXT_ATTEMPT_MS
+        val key: String = java.security.MessageDigest.getInstance("SHA-256").digest(request.apiKey.toByteArray())
             .joinToString("") { "%02x".format(it) }
-        var step = 0
-        var last: Exception? = null
-        val attemptedModels = mutableSetOf<String>()
-        while (step < models.size) {
+        val candidates: List<String> = availability.candidates(key, MODELS, nowMillis())
+        // Reuse the complete, unchanged payload, including every page and the original OCR schema.
+        val body: String = request.toJson().toString()
+        var last: GeminiApiException? = null
+        for (model: String in candidates) {
             currentCoroutineContext().ensureActive()
-            val model = models[step]
-            val cacheKey = "$keyFingerprint:$model"
-            val pause = unavailableUntil[cacheKey]
-            // Share known outages across chat, key validation and OCR. A bounded retry
-            // already budgeted by this operation is still allowed for transient failures.
-            if (model !in attemptedModels && pause != null && pause.untilNanos > System.nanoTime()) {
-                last = pause.failure
-                step++
-                continue
-            }
-            val started = System.nanoTime()
-            attemptedModels.add(model)
+            if (model !in availability.candidates(key, MODELS, nowMillis())) continue
+            val started: Long = nowMillis()
+            val remaining: Long = deadline - started
+            if (remaining <= 0) throw GeminiApiException(408, "Gemini operation timed out")
             try {
-                val remainingMillis = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
-                if (remainingMillis <= 0) throw GeminiApiException(408, "Gemini operation timed out")
-                val response = transport.execute(request.toJson().toString(), request.apiKey, model, stream,
-                    minOf(budget(request) / models.size, remainingMillis))
-                val value = response.use {
-                    if (!it.isSuccessful) throw classifyError(it.code, runInterruptible { it.body?.string() }, it.header("Retry-After"))
+                val response: okhttp3.Response = transport.execute(body, request.apiKey, model, stream,
+                    minOf(attemptLimit, remaining))
+                val value: T = response.use {
+                    if (!it.isSuccessful) throw classifyError(it.code, runInterruptible { it.body.string() }, it.header("Retry-After"))
                     consume(it)
                 }
-                log(model, (System.nanoTime() - started) / 1_000_000, "SUCCESS")
-                unavailableUntil.remove(cacheKey)
+                log(model, nowMillis() - started, "SUCCESS")
+                availability.recovered(key, model, started)
                 return value
-            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
-                val failure = when (error) {
+                currentCoroutineContext().ensureActive()
+                val failure: GeminiApiException = when (error) {
                     is GeminiApiException -> error
                     is java.io.InterruptedIOException -> GeminiApiException(408, "Reading timed out")
                     is IOException -> GeminiApiException(503, "Connection interrupted")
                     is org.json.JSONException -> GeminiApiException(200, "Invalid model output", GeminiFailure.INVALID_OUTPUT)
                     else -> throw error
                 }
-                log(model, (System.nanoTime() - started) / 1_000_000,
+                log(model, nowMillis() - started,
                     "${failure.category.name} status=${failure.statusCode}" + (failure.diagnostics?.let { " $it" } ?: ""))
+                availability.record(key, model, failure, nowMillis())
                 if (!mayRetry() || failure.category in setOf(GeminiFailure.AUTH, GeminiFailure.BAD_REQUEST,
                         GeminiFailure.SAFETY, GeminiFailure.GLOBAL_QUOTA)) throw failure
                 last = failure
-                if (failure.category in setOf(GeminiFailure.DAILY_QUOTA, GeminiFailure.MODEL_UNAVAILABLE, GeminiFailure.RECOVERABLE)) {
-                    val cooldown = when (failure.category) {
-                        GeminiFailure.DAILY_QUOTA, GeminiFailure.MODEL_UNAVAILABLE -> 300_000L
-                        else -> 30_000L
-                    }
-                    if (unavailableUntil.size > 30) unavailableUntil.clear()
-                    unavailableUntil[cacheKey] = ModelPause(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxOf(cooldown, failure.retryAfterMillis)), failure)
-                }
-                val previousModel = model
-                step = if (!isImageRequest(request) && failure.category in setOf(GeminiFailure.DAILY_QUOTA, GeminiFailure.INVALID_OUTPUT, GeminiFailure.MODEL_UNAVAILABLE)) {
-                    if (step < 2) 2 else step + 1
-                } else step + 1
-                if (step < models.size) {
-                    val serverDelay = if (failure.category == GeminiFailure.DAILY_QUOTA) 0 else failure.retryAfterMillis
-                    val backoff = if (isImageRequest(request) && models[step] != previousModel) 0L else (500L shl step) + jitter()
-                    if (maxOf(serverDelay, backoff) > 0) wait(maxOf(serverDelay, backoff))
+                if (model == candidates.last()) throw failure
+                // Switching models does not retry the same endpoint. Honor an explicit server delay.
+                if (failure.category != GeminiFailure.DAILY_QUOTA && failure.retryAfterMillis > 0) {
+                    if (failure.retryAfterMillis >= deadline - nowMillis()) throw failure
+                    wait(failure.retryAfterMillis)
                 }
             }
         }
-        throw requireNotNull(last)
+        throw checkNotNull(last)
     }
 
     private fun isImageRequest(request: GeminiGenerateRequest): Boolean = request.contents.any { it.inlineDataParts.isNotEmpty() }
-    private fun budget(request: GeminiGenerateRequest): Long = if (isImageRequest(request)) 135_000L else 90_000L
+    private fun budget(request: GeminiGenerateRequest): Long = if (isImageRequest(request)) 135_000L else 54_000L
 
     private fun JSONObject.extractCandidateText(): String {
         optJSONObject("error")?.let { throw classifyError(it.optInt("code", 503), toString(), null) }
@@ -254,9 +238,11 @@ class GeminiRestClient internal constructor(
         const val PRIMARY_MODEL = "gemini-helium"
         const val FALLBACK_MODEL = "gemini-3.8-flash"
         const val LITE_FALLBACK_MODEL = "gemini-3.5-flash-lite"
-        private val ATTEMPT_MODELS = listOf(PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL, LITE_FALLBACK_MODEL)
-        private val OCR_MODELS = listOf(PRIMARY_MODEL, FALLBACK_MODEL, LITE_FALLBACK_MODEL)
-        private const val JSON_MIME = "application/json"
+        private val MODELS: List<String> = listOf(PRIMARY_MODEL, FALLBACK_MODEL, LITE_FALLBACK_MODEL)
+        private const val TEXT_ATTEMPT_MS: Long = 18_000L
+        private const val OCR_ATTEMPT_MS: Long = 45_000L
+        private val sharedAvailability: GeminiAvailability = GeminiAvailability()
+        private val sharedTransport: GoogleGeminiTransport by lazy { GoogleGeminiTransport() }
         internal fun classifyError(status: Int, raw: String?, retryAfter: String?): GeminiApiException {
             val error = runCatching { JSONObject(raw.orEmpty()).optJSONObject("error") }.getOrNull()
             val details = error?.optJSONArray("details")
@@ -268,6 +254,7 @@ class GeminiRestClient internal constructor(
             var daily = false
             var global = false
             var invalidCredential = false
+            var modelViolation: Boolean = false
             for (index in 0 until (details?.length() ?: 0)) {
                 val detail = details!!.optJSONObject(index) ?: continue
                 if (detail.optString("reason") in setOf("API_KEY_INVALID", "API_KEY_EXPIRED")) invalidCredential = true
@@ -278,9 +265,15 @@ class GeminiRestClient internal constructor(
                     val metric = (violation.optString("quotaId") + violation.optString("quotaMetric")).lowercase()
                     val perDay = "perday" in metric || "per_day" in metric
                     val model = violation.optJSONObject("quotaDimensions")?.optString("model").orEmpty()
+                    if (model.isNotBlank()) modelViolation = true
                     if (perDay && model.isNotBlank()) daily = true
                     if (perDay && model.isBlank() || "spend" in metric || "billing" in metric) global = true
                 }
+            }
+            if (status == 429 && !modelViolation) {
+                val message: String = error?.optString("message").orEmpty().lowercase()
+                if (listOf("spend limit", "spending cap", "billing account", "billing is disabled",
+                        "billing disabled").any { it in message }) global = true
             }
             val category = when {
                 status == 401 || status == 403 || invalidCredential -> GeminiFailure.AUTH

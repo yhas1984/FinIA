@@ -31,6 +31,28 @@ class DuplicateDocumentException(val matches: List<DuplicateMatch>) : IllegalSta
 
 object DocumentDuplicates {
     fun normalize(value: String?): String = value.orEmpty().trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    private val marks: Regex = Regex("\\p{M}+")
+    private fun foldCountry(value: String): String =
+        java.text.Normalizer.normalize(normalize(value), java.text.Normalizer.Form.NFD).replace(marks, "")
+    private val countryCodes: Map<String, String> by lazy {
+        buildMap {
+            for ((code, spanish) in FISCAL_COUNTRY_NAMES) {
+                val country: Locale = Locale.Builder().setRegion(code).build()
+                put(country.getISO3Country(), code)
+                put(foldCountry(spanish), code)
+                put(foldCountry(country.getDisplayCountry(Locale.ENGLISH)), code)
+            }
+        }
+    }
+
+    /** OCR can alternate between a localized country name, an unaccented name and an ISO code. */
+    private fun countriesConflict(first: String?, second: String?): Boolean {
+        if (first.isNullOrBlank() || second.isNullOrBlank() || first == second) return false
+        val left: String = foldCountry(first)
+        val right: String = foldCountry(second)
+        return (countryCodes[left] ?: left) != (countryCodes[right] ?: right)
+    }
+
     fun key(number: String?, document: ScannedDocument?): String? =
         if (document?.kind == "nomina") document.payPeriod?.takeIf(String::isNotBlank)?.let { "pay:${normalize(it)}" }
         else number?.takeIf(String::isNotBlank)?.let { "inv:${normalize(it).replace('O', '0')}" }
@@ -52,7 +74,7 @@ object DocumentDuplicates {
         val issuerId: String = normalize(incoming.issuerTaxId)
         val otherIssuerId: String = normalize(existing.issuerTaxId)
         if (issuerId.isNotEmpty() && otherIssuerId.isNotEmpty() && issuerId != otherIssuerId) return null
-        if (!incoming.country.isNullOrBlank() && !existing.country.isNullOrBlank() && normalize(incoming.country) != normalize(existing.country)) return null
+        if (countriesConflict(incoming.country, existing.country)) return null
         val identified: Boolean = issuerId.isNotEmpty() && issuerId == otherIssuerId
         if (!identified && (normalize(incoming.issuer).isEmpty() || normalize(incoming.issuer) != normalize(existing.issuer))) return null
         val compatible: Boolean = incoming.date == existing.date && incoming.currency == existing.currency && incoming.amount == existing.amount
@@ -73,7 +95,7 @@ object DocumentDuplicates {
         val employer: Boolean = if (!a.issuerTaxId.isNullOrBlank() && !b.issuerTaxId.isNullOrBlank())
             samePresent(a.issuerTaxId, b.issuerTaxId) else samePresent(a.issuer, b.issuer)
         if (!employer || !samePresent(a.workerId, b.workerId) || !samePresent(a.payPeriod, b.payPeriod)) return null
-        if (!a.country.isNullOrBlank() && !b.country.isNullOrBlank() && normalize(a.country) != normalize(b.country)) return null
+        if (countriesConflict(a.country, b.country)) return null
         val sameReference: Boolean = samePresent(a.payrollReference, b.payrollReference)
         val compatible: Boolean = samePresent(a.paymentKind, b.paymentKind) && incoming.currency == existing.currency && incoming.amount == existing.amount &&
             incoming.date == existing.date && a.gross == b.gross && a.socialSecurity == b.socialSecurity && a.withholdingPercent == b.withholdingPercent

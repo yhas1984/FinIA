@@ -1,29 +1,29 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.3.21"
-ksp = "2.3.10"
-compose-bom = "2026.06.01"
-room = "2.7.2"
-hilt = "2.58"
-navigation-compose = "2.9.8"
-core-ktx = "1.17.0"
-lifecycle = "2.9.4"
-activity-compose = "1.12.4"
-hilt-navigation-compose = "1.3.0"
-coroutines = "1.10.2"
-billing = "9.1.0"
+agp = "9.5.3"
+kotlin = "2.5.0"
+ksp = "2.3.16"
+compose-bom = "2026.12.00"
+room = "2.8.5"
+hilt = "2.61"
+navigation-compose = "2.10.2"
+core-ktx = "1.20.0"
+lifecycle = "2.11.1"
+activity-compose = "1.13.1"
+hilt-navigation-compose = "1.4.0"
+coroutines = "1.11.0"
+billing = "9.2.1"
 play-review = "2.0.2"
 installreferrer = "2.2"
-play-services-auth = "21.6.0"
-mlkit-document-scanner = "16.0.0-beta1"
-datastore = "1.2.1"
+play-services-auth = "22.0.0"
+mlkit-document-scanner = "16.0.0"
+datastore = "1.3.0"
 androidx-security-crypto = "1.1.0"
-tink = "1.23.0"
-bouncycastle = "1.86"
-work = "2.11.2"
+tink = "1.24.0"
+bouncycastle = "1.87"
+work = "2.12.0"
 hilt-work = "1.4.0"
-kotlinx-serialization = "1.11.0"
-okhttp = "4.12.0"
+kotlinx-serialization = "1.13.0"
+okhttp = "5.5.1"
 firebase-auth = "25.0.0"
 credentials = "1.6.0"
 googleid = "1.2.1"
@@ -31,10 +31,15 @@ google-services = "4.6.0"
 junit = "4.13.2"
 androidx-test-ext = "1.3.0"
 espresso = "3.7.0"
-mockk = "1.14.3"
+mockk = "1.14.13"
 turbine = "1.2.1"
 
 [libraries]
+json-test = { module = "org.json:json", version = "20261213" }
+play-integrity = { module = "com.google.android.play:integrity", version = "1.7.0" }
+androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version = "1.4.2" }
+kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
+
 # Compose
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
 compose-ui = { group = "androidx.compose.ui", name = "ui" }
@@ -54,7 +59,7 @@ navigation-compose = { group = "androidx.navigation", name = "navigation-compose
 
 # Room
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 
 # Hilt
@@ -71,9 +76,11 @@ androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lif
 # Coroutines
 coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
 coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 
 # Networking
+guava = { module = "com.google.guava:guava", version = "33.8.0-android" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 
@@ -93,7 +100,7 @@ play-services-auth = { group = "com.google.android.gms", name = "play-services-a
 mlkit-document-scanner = { group = "com.google.android.gms", name = "play-services-mlkit-document-scanner", version.ref = "mlkit-document-scanner" }
 
 # Google API Client (Sheets REST v4)
-google-api-client-android = { group = "com.google.api-client", name = "google-api-client-android", version = "2.7.0" }
+google-api-client-android = { group = "com.google.api-client", name = "google-api-client-android", version = "2.9.4" }
 google-api-services-sheets = { group = "com.google.apis", name = "google-api-services-sheets", version = "v4-rev20250616-2.0.0" }
 google-api-services-drive = { group = "com.google.apis", name = "google-api-services-drive", version = "v3-rev20260712-2.0.0" }
 
@@ -124,7 +131,6 @@ turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 google-devtools-ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

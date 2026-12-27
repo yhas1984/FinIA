@@ -1,5 +1,8 @@
 package com.gastos.feature.backup
 
+import org.junit.After
+import org.junit.Before
+import com.gastos.extension.availableBackupBytes
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -16,6 +19,17 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 
 class DataOnlyBackupTest {
+    @Before
+    fun provideStorageSpace() {
+        mockkStatic(::availableBackupBytes)
+        every { availableBackupBytes(any()) } returns 2L * 1024 * 1024 * 1024
+    }
+
+    @After
+    fun resetStorageSpace() {
+        unmockkStatic(::availableBackupBytes)
+    }
+
     @Test fun `restoring backup retains operation identity after chat history was cleared`() = runTest {
         Fixture().use { f ->
             val operation = CommandOperation("operation", "Spent 20", "SAVED", "EXPENSE", f.original.invoices.first().documentUuid, "Saved", 123L)
@@ -49,8 +63,7 @@ class DataOnlyBackupTest {
     @Test fun `restore with insufficient free storage leaves data and images untouched`() = runTest {
         Fixture().use { f ->
             val archive = f.archive(BackupMode.COMPLETE)
-            val lowSpace = mockk<File> { every { usableSpace } returns 32L * 1024 * 1024 }
-            every { f.context.filesDir } returns lowSpace
+            every { availableBackupBytes(f.context.filesDir) } returns 32L * 1024 * 1024
             try { f.service.restore(archive.inputStream(), f.password.copyOf()); fail() }
             catch (_: IllegalArgumentException) { }
             assertEquals(0, f.data.commits)
@@ -114,7 +127,7 @@ class DataOnlyBackupTest {
     private class Fixture : AutoCloseable {
         val root = Files.createTempDirectory("finai-data-backup").toFile()
         val photo = File(root, "original.jpg").apply { writeText("synthetic photograph") }
-        val info = PackageInfo().apply { versionName = "test"; versionCode = 1 }
+        val info = PackageInfo().apply { versionName = "test" }
         val manager = mockk<PackageManager> { every { getPackageInfo(any<String>(), any<Int>()) } returns info }
         val context = mockk<Context> {
             every { getString(any()) } returns "Backup error"

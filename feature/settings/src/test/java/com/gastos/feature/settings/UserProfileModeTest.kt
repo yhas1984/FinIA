@@ -127,6 +127,16 @@ class UserProfileModeTest {
             kotlinx.coroutines.withTimeout(5_000) {
                 assertEquals(setupWithBox13, repo.fiscalSetup.first { it == setupWithBox13 })
             }
+            val nextYear = setupWithBox13.draftForYear(2027).copy(confirmedAt = 2L,
+                exempt130By70 = false, turnover2025 = com.gastos.domain.model.ReferenceTurnover.NO_ACTIVITY)
+            repo.saveFiscalSetup(nextYear)
+            val annual = kotlinx.coroutines.withTimeout(5_000) { repo.fiscalSetup.first { it.year == 2027 } }
+            assertEquals(setupWithBox13, annual.forYear(2026))
+            assertNull(annual.previousYearNetIncome)
+            val both = repo.snapshotSettings()
+            repo.restoreSettings(snap)
+            repo.restoreSettings(both)
+            assertEquals(annual, repo.snapshotSettings().fiscalSetup)
         } finally {
             tempDir.deleteRecursively()
         }

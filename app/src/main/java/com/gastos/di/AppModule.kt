@@ -1,6 +1,7 @@
 package com.gastos.di
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -328,6 +329,12 @@ abstract class RemoteSyncBindingsModule {
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+    // The deletion receipt depends on the disk write succeeding. The KTX editor returns Unit.
+    private fun clearPreferencesForDeletion(editor: SharedPreferences.Editor): Boolean {
+        editor.clear()
+        return editor.commit()
+    }
+
 
     @Provides
     @Singleton
@@ -400,10 +407,7 @@ object AppModule {
                     // SharedPreferences normal corrompería el archivo cifrado.
                     true
                 } else {
-                    context.getSharedPreferences(name, Context.MODE_PRIVATE)
-                        .edit()
-                        .clear()
-                        .commit()
+                    clearPreferencesForDeletion(context.getSharedPreferences(name, Context.MODE_PRIVATE).edit())
                 }
             }
         )

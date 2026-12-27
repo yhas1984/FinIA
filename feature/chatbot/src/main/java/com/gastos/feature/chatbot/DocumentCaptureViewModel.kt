@@ -1,5 +1,6 @@
 package com.gastos.feature.chatbot
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -174,7 +175,7 @@ class DocumentCaptureViewModel @Inject constructor(
     }
 
     private suspend fun read(draft: DocumentDraftEntity, profile: OcrProfile = OcrProfile.FAST) {
-        when (val result: DocumentReadResult = reader.readDocument(Uri.parse(draft.imageUri), profile)) {
+        when (val result: DocumentReadResult = reader.readDocument(draft.imageUri.toUri(), profile)) {
             is DocumentReadResult.Ready -> {
                 val evidence: DocumentEvidence = result.evidence.copy(sourceSha256 = draft.sourceSha256)
                 val blocking = DocumentValidator.blockingIssues(evidence.document)

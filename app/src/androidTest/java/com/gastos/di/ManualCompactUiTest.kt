@@ -7,7 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,8 +32,8 @@ class ManualCompactUiTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val localizedContext: android.content.Context by lazy {
         val config = Configuration(context.resources.configuration).apply {
-            setLocale(Locale("es"))
-            setLocales(android.os.LocaleList(Locale("es")))
+            setLocale(Locale.forLanguageTag("es"))
+            setLocales(android.os.LocaleList(Locale.forLanguageTag("es")))
         }
         context.createConfigurationContext(config)
     }
@@ -53,6 +53,7 @@ class ManualCompactUiTest {
     }
     @Before
     fun seedProfile() {
+        org.junit.Assume.assumeTrue("Use -PisolatedUiTests=true", context.packageName == "com.gastos.ingresos.uitest.dev")
         runBlocking {
             EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
                 .settingsRepository()

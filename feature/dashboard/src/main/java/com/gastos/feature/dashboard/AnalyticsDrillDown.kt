@@ -1,5 +1,6 @@
 package com.gastos.feature.dashboard
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -192,7 +193,7 @@ private fun SubcategoryList(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = stringResource(R.string.count_movements_format, sub.count, fmt(sub.total)),
+                        text = pluralStringResource(R.plurals.count_movements_format, sub.count, sub.count, fmt(sub.total)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

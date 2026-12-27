@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="voice_unavailable">Voice recognition unavailable</string>
-    <string name="voice_listening">Listening...</string>
-    <string name="voice_speak_now">Speak now...</string>
-    <string name="voice_processing">Processing...</string>
+    <string name="voice_listening">Listening…</string>
+    <string name="voice_speak_now">Speak now…</string>
+    <string name="voice_processing">Processing…</string>
     <string name="voice_error_audio">Audio error</string>
     <string name="voice_error_client">Client error</string>
     <string name="voice_error_permissions">Insufficient permissions</string>

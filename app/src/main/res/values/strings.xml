@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FinAI</string>
-    <string name="lang_es">español</string>
-    <string name="lang_en">inglés</string>
     <string name="dashboard_title">Inicio</string>
     <string name="expenses_title">Gastos</string>
     <string name="income_title">Ingresos</string>
@@ -44,7 +42,6 @@
     <string name="ai_choice_cta_own">Configurar mi clave de Google AI</string>
     <string name="ai_choice_cta_none">Elige una opción para continuar</string>
     <string name="ai_choice_manual">Ahora no, empezar en manual · 0 €</string>
-    <string name="ai_choice_price_fallback">Ver planes</string>
     <string name="widget_escaner_etiqueta">Escanear documento (2×1)</string>
     <string name="widget_escaner_etiqueta_4x1">Escanear documento (4×1)</string>
     <string name="widget_escaner_descripcion">Escanea con la cámara o adjunta una imagen o PDF</string>

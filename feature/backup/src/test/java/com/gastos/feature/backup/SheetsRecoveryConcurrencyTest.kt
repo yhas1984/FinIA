@@ -2,7 +2,6 @@
 package com.gastos.feature.backup
 
 import com.gastos.repository.PremiumStatusProvider
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import io.mockk.*
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +12,7 @@ import org.junit.Test
 
 class SheetsRecoveryConcurrencyTest {
     @Test fun `worker queued before recovery checks the persisted pause after acquiring the workbook lock`() = runTest {
-        val account = mockk<GoogleSignInAccount> {
+        val account = mockk<DriveAccount> {
             every { id } returns "account"
             every { email } returns "test@example.invalid"
         }

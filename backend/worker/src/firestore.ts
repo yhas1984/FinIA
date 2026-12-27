@@ -15,6 +15,7 @@ export interface QueryResult {
 }
 
 export interface Transaction {
+  getMany(paths: string[]): Promise<Array<DocData | null>>;
   get(path: string): Promise<DocData | null>;
   set(path: string, data: DocData, options?: { createOnly?: boolean }): void;
   delete(path: string): void;
@@ -110,15 +111,7 @@ export class RestFirestore implements Firestore {
     const results: Array<DocData | null> = [];
     for (let offset = 0; offset < paths.length; offset += 500) {
       const chunk = paths.slice(offset, offset + 500);
-      const response = await this.request(`${this.base}:batchGet`, {
-        method: "POST",
-        body: JSON.stringify({ documents: chunk.map((path) => this.name(path)) }),
-      });
-      const rows = (await response.json()) as Array<{
-        found?: { fields?: Record<string, unknown> };
-        missing?: string;
-      }>;
-      results.push(...rows.map((row) => (row.found ? fromFsFields(row.found.fields) : null)));
+      results.push(...await this.batchGetInTransaction(chunk));
     }
     return results;
   }
@@ -247,17 +240,29 @@ export class RestFirestore implements Firestore {
     return encoded;
   }
 
-  async batchGetInTransaction(paths: string[], transaction: string): Promise<Array<DocData | null>> {
+  async batchGetInTransaction(paths: string[], transaction?: string): Promise<Array<DocData | null>> {
     if (paths.length === 0) return [];
     const response = await this.request(`${this.base}:batchGet`, {
       method: "POST",
       body: JSON.stringify({ documents: paths.map((path) => this.name(path)), transaction }),
     });
     const rows = (await response.json()) as Array<{
-      found?: { fields?: Record<string, unknown> };
+      found?: { name: string; fields?: Record<string, unknown> };
       missing?: string;
     }>;
-    return rows.map((row) => (row.found ? fromFsFields(row.found.fields) : null));
+    // batchGet streams documents in arbitrary order, including missing entries.
+    if (paths.length === 1 && rows.length === 1) {
+      return [rows[0].found ? fromFsFields(rows[0].found.fields) : null];
+    }
+    const byName = new Map(rows.map(row => [
+      row.found?.name ?? row.missing,
+      row.found ? fromFsFields(row.found.fields) : null,
+    ]));
+    return paths.map(path => {
+      const doc = byName.get(this.name(path));
+      if (doc === undefined) throw new Error("Incomplete Firestore batchGet");
+      return doc;
+    });
   }
 }
 
@@ -268,6 +273,10 @@ class RestTransaction implements Transaction {
     private readonly db: RestFirestore,
     private readonly transactionId: string,
   ) {}
+
+  getMany(paths: string[]) {
+    return this.db.batchGetInTransaction(paths, this.transactionId);
+  }
 
   async get(path: string): Promise<DocData | null> {
     const [doc] = await this.db.batchGetInTransaction([path], this.transactionId);

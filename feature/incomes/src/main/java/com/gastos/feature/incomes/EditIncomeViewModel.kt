@@ -88,7 +88,7 @@ class EditIncomeViewModel @Inject constructor(
     private val incomeRepository: IncomeRepository,
     private val sheetsSyncManager: SheetsSyncManager,
     private val catalog: com.gastos.storage.CategoryCatalog? = null,
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val savedStateHandle: SavedStateHandle,
     private val entryDefaults: com.gastos.repository.ManualEntryDefaultsProvider? = null,
     private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
@@ -367,7 +367,18 @@ class EditIncomeViewModel @Inject constructor(
         }
     }
 
-    fun updateIvaPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(ivaPercent = value, manualAmountAdjusted = false) } }
+    fun updateIvaPercent(value: String) {
+        if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return
+        _form.update { form ->
+            val typedRate = value.trim().replace(',', '.').toDoubleOrNull()
+            val treatment = when {
+                typedRate != null && typedRate > 0.0 -> TaxTreatment.TAXABLE.name
+                form.vatTreatment == TaxTreatment.TAXABLE.name -> TaxTreatment.UNKNOWN.name
+                else -> form.vatTreatment
+            }
+            form.copy(ivaPercent = value, vatTreatment = treatment, manualAmountAdjusted = false)
+        }
+    }
     fun updateIrpfPercent(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(irpfPercent = value, manualAmountAdjusted = false) } }
     fun updateNotas(value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return; _form.update { it.copy(notas = value) } }
     fun updateDocumentField(field: String, value: String) { if (_uiState.value.isSaving || _uiState.value.saveState == SaveState.Success) return;
@@ -454,10 +465,14 @@ class EditIncomeViewModel @Inject constructor(
             val baseSemantics = _uiState.value.isAutonomo && !clearStaleFiscalInParticular &&
                 (form.amountIsBase || originalIncome == null ||
                     (form.taxes.isNotEmpty() && businessScope && !_uiState.value.needsBaseReview))
-            fun round2(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
+            fun round2(value: Double): Double = java.math.BigDecimal.valueOf(value)
+                .setScale(2, java.math.RoundingMode.HALF_UP).toDouble()
+            fun charge(base: Double, rate: Double): Double = java.math.BigDecimal.valueOf(base)
+                .multiply(java.math.BigDecimal.valueOf(rate)).movePointLeft(2)
+                .setScale(2, java.math.RoundingMode.HALF_UP).toDouble()
             val fiscalBase = if (baseSemantics) primaryAmount else null
-            val computedVat = if (fiscalBase != null) round2(fiscalBase * ((iva ?: 0.0) / 100.0)) else null
-            val computedWithholding = if (fiscalBase != null) round2(fiscalBase * (irpf / 100.0)) else null
+            val computedVat = fiscalBase?.let { charge(it, iva ?: 0.0) }
+            val computedWithholding = fiscalBase?.let { charge(it, irpf) }
             val breakdownCharges = parsedTaxes?.takeIf { it.isNotEmpty() }?.let { DocumentTaxes.total(it, TaxEffect.CHARGE) }
             val breakdownWithholding = parsedTaxes?.takeIf { it.isNotEmpty() }
                 ?.let { DocumentTaxes.total(it, TaxEffect.WITHHOLDING) } ?: 0.0

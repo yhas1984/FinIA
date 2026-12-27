@@ -1,9 +1,9 @@
 package com.gastos.feature.chatbot
 
+import androidx.core.net.toUri
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gastos.common.image.calculateImageSampleSize
 import com.gastos.domain.model.*
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -118,8 +119,8 @@ private fun CaptureResultNotice(state: CaptureUiState, model: DocumentCaptureVie
                     DropdownMenu(expanded = showOptions, onDismissRequest = { showOptions = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.capture_view_photo)) }, onClick = {
                             showOptions = false
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW)
-                                .setDataAndType(Uri.parse(state.selected.imageUri), "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                            runBestEffort("Open capture preview") { context.startActivity(Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(state.selected.imageUri.toUri(), "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
                         })
                         if (hasMatches) DropdownMenuItem(text = { Text(stringResource(R.string.capture_retry)) },
                             onClick = { showOptions = false; model.reread() })
@@ -158,7 +159,7 @@ internal fun DocumentPhoto(uri: String) {
     val bitmap by produceState<Bitmap?>(null, uri) {
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
-                val parsed = Uri.parse(uri)
+                val parsed = uri.toUri()
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
@@ -180,7 +181,7 @@ internal fun DocumentPhoto(uri: String) {
     bitmap?.takeIf { !it.isRecycled }?.let { image ->
         Image(image.asImageBitmap(), contentDescription = stringResource(R.string.capture_photo),
             modifier = Modifier.fillMaxWidth().height(180.dp).clickable {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                runBestEffort("Open capture preview") { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri.toUri(), "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
             })
     }
 }

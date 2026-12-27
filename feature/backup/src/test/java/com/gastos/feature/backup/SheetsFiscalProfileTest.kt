@@ -21,7 +21,7 @@ class SheetsFiscalProfileTest {
     private val invoice = Invoice(
         fecha = 1_700_000_000_000, proveedor = "Proveedor", tipo = InvoiceType.GASTO,
         total = 1_060.0, baseImponible = 1_000.0, cuotaIva = 210.0, ivaPercent = 21.0, irpfPercent = 15.0,
-        nifEmisor = "B00000000", nifReceptor = "B12345678",
+        nifEmisor = "B00000000", nifReceptor = "B12345678", documentKind = InvoiceDocumentKind.COMPLETA,
         activityScope = FiscalActivity.BUSINESS, vatTreatment = TaxTreatment.TAXABLE,
         withholdingState = WithholdingState.KNOWN, vatDeductible = VatDeductible.YES,
         taxes = listOf(
@@ -40,18 +40,20 @@ class SheetsFiscalProfileTest {
 
     @Test fun `ES profile appends exactly the agreed income columns`() {
         val headers = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
-        assertEquals(listOf("Base imponible", "IVA %", "Cuota IVA", "Retención IRPF (€)", "NIF cliente"), headers.takeLast(5))
+        assertEquals(listOf("Base imponible", "IVA %", "Cuota IVA", "Retención IRPF (€)", "NIF cliente"), headers.drop(28).take(5))
         assertEquals("Importe cobrado", headers[2])
-        assertEquals(33, headers.size)
+        assertEquals(37, headers.size)
+        assertEquals("Número de factura emitida", headers[33])
         val generic = SheetsSchema.ingresosHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC)
         assertEquals(28, generic.size)
     }
 
     @Test fun `ES profile appends exactly the agreed received-invoice columns`() {
         val headers = SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
-        assertEquals(listOf("Retención IRPF (€)", "Actividad o personal", "IVA deducible (sí/no)", "Trimestre"), headers.takeLast(4))
+        assertEquals(listOf("Retención IRPF (€)", "Actividad o personal", "IVA deducible (sí/no)", "Trimestre"), headers.drop(30).take(4))
         assertEquals("Total del documento (a pagar)", headers[10])
-        assertEquals(34, headers.size)
+        assertEquals(39, headers.size)
+        assertEquals("Gasto IRPF (€)", headers[38])
         assertEquals(30, SheetsSchema.recibidasHeaders(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.GENERIC).size)
     }
 
@@ -170,7 +172,7 @@ class SheetsFiscalProfileTest {
         val generic = managedSheetDefinitions(SheetsSchema.LocaleCode.ES)
         val fiscal = managedSheetDefinitions(SheetsSchema.LocaleCode.ES, SheetsFiscalProfile.ES_AUTONOMO)
         assertEquals(28, generic[1].headers.size)
-        assertEquals(33, fiscal[1].headers.size)
+        assertEquals(37, fiscal[1].headers.size)
         assertEquals("yyyy-mm-dd", generic[1].datePattern)
         assertEquals("dd/MM/yyyy", fiscal[1].datePattern)
     }

@@ -35,16 +35,16 @@
 
 | Capa | Tecnología |
 |---|---|
-| **UI** | Jetpack Compose (BOM `2026.06.01`), Material 3, Navigation Compose `2.9.8` |
-| **DI** | Hilt `2.52` |
-| **Persistencia** | Room `2.7.2` (SQLite), DataStore Preferences `1.2.1`, EncryptedSharedPreferences (API key) |
+| **UI** | Jetpack Compose (BOM `2026.12.00`), Material 3, Navigation Compose `2.10.2` |
+| **DI** | Hilt `2.61` |
+| **Persistencia** | Room `2.8.5` (SQLite), DataStore Preferences `1.3.0`, EncryptedSharedPreferences (API key) |
 | **IA** | API REST de Gemini mediante OkHttp |
 | **Voz** | SpeechRecognizer de Android (es-ES) |
 | **Cámara** | `ActivityResultContracts.TakePicture` (app de cámara del sistema) + FileProvider |
-| **Sheets** | Google Sheets API v4 + Google Sign-In (Play Services Auth `21.6.0`), scope limitado `drive.file` |
-| **Backup** | WorkManager `2.11.2`, Drive `appDataFolder` (`drive.appdata`), AES-256-GCM + PBKDF2 |
-| **Monetización** | Google Play Billing `9.1.0` |
-| **Asincronía** | Kotlin Coroutines `1.10.2` |
+| **Sheets** | Google Sheets API v4 + AuthorizationClient (Play Services Auth `22.0.0`), acceso a archivos mediante `drive.file` |
+| **Backup** | WorkManager `2.12.0`, Drive `appDataFolder` (`drive.appdata`), AES-256-GCM + PBKDF2 |
+| **Monetización** | Google Play Billing `9.2.1` |
+| **Asincronía** | Kotlin Coroutines `1.11.0` |
 
 ---
 
@@ -77,7 +77,9 @@ Arquitectura **modular multi-módulo** en 3 capas (clean-ish), con inyección de
 
 ## 🤖 Inteligencia Artificial (Gemini)
 
-FinAI usa **Gemini** con la clave propia del usuario. La cadena usa `gemini-helium` como principal, `gemini-3.8-flash` como primer respaldo y `gemini-3.5-flash-lite` como último respaldo: como máximo cuatro solicitudes por operación, 90 segundos para chat y 135 para OCR. El Worker gestionado desplegado usa `gemini-helium` para OCR y chat, con `gemini-3.8-flash` de respaldo en OCR y chat. No cambia de modelo ante credenciales inválidas, bloqueos de seguridad o restricciones globales conocidas. La disponibilidad y las cuotas dependen de Google y del proyecto del usuario; el respaldo no garantiza capacidad gratuita adicional. Tras empezar a mostrar una respuesta, una interrupción conserva el texto y ofrece reintentar su sustitución. El nivel de thinking se mantiene bajo en chat y consultas, y medio en OCR.
+Con clave propia, FinAI prueba primero `gemini-helium` y dispone de `gemini-3.8-flash` y `gemini-3.5-flash-lite` como respaldo. Cada modelo recibe como máximo una solicitud por operación. El chat y las consultas tienen un límite de 54 segundos. El escaneo conserva los 135 segundos, la resolución alta y los perfiles rápido y detallado. Las lecturas idénticas que coinciden en el tiempo comparten una solicitud. Una relectura posterior es independiente.
+
+FinAI recuerda temporalmente los fallos por clave y modelo durante la sesión. Respeta las esperas indicadas por Google y detiene los reintentos ante credenciales inválidas, bloqueos de seguridad o límites globales conocidos. Si el chat ya mostró texto, se conserva para que el usuario decida si quiere reintentarlo. La disponibilidad y el coste dependen del proyecto de Google. El servicio gestionado usa su propia configuración de modelos y cuotas.
 
 ### Configuración
 1. Obtén tu propia clave API en **[Google AI Studio](https://aistudio.google.com/apikey)**. La disponibilidad de modelos, cuotas y posibles costes depende de tu cuenta de Google.
@@ -104,7 +106,7 @@ Ejemplos: «crea la categoría Forza y la subcategoría Gasolina», «cambia la 
 
 Desde **Backup** puedes vincular tu cuenta de Google:
 
-- **Permisos** — `drive.file` para el libro y las fotografías que autoriza FinAI; `drive.appdata` para las copias cifradas privadas. No se solicita el scope amplio `spreadsheets`.
+- **Permisos de Google** — FinAI usa `drive.file` para el libro y las fotos y `drive.appdata` para las copias privadas cifradas. OpenID y el correo verificado identifican la cuenta elegida. Tras actualizar desde Google Sign-In, vuelve a conectar la misma cuenta para recuperar tu libro. Al cerrar sesión se borra la selección de cuenta y se conserva el vínculo del libro.
 - **Un libro continuo** — seis hojas funcionales: *Facturas Recibidas* (gastos), *Ingresos*, *Productos*, *Impuestos*, *Resumen* y *Análisis personal*. No se crea un archivo por mes. En Resumen, año y mes admiten `0` para todos; las tablas tienen filtros.
 - **Sincronizar cambios** — un toque comprueba y actualiza los datos del libro vinculado, incluidos productos, impuestos y borrados pendientes, en una operación conjunta. El botón espera la confirmación de Google y muestra el resultado real. Cada documento se identifica por UUID y los reintentos no duplican filas. La cola visible pertenece a la cuenta y al libro actuales; la sincronización en segundo plano omite documentos sin cambios ya confirmados.
 - **Impuestos fieles** — se exportan los componentes disponibles y su relación con documento o producto, incluyendo retenciones. Lo desconocido queda vacío. Bruto y neto solo se muestran cuando se conocen.
@@ -153,7 +155,7 @@ FinAI usa un formato portable `.finai` para que una copia sobreviva a la desinst
 ## ⚙️ Requisitos
 
 - **Android 8.0 (API 26)+**
-- compileSdk / targetSdk: **API 36**
+- SDK de compilación **37.1** y API objetivo **37**
 - Java 17
 - Una clave propia de Gemini de Google AI Studio; disponibilidad, cuotas y costes según el proyecto del usuario
 
@@ -216,23 +218,17 @@ cp scripts/.env.example scripts/.env   # rellena los valores reales (URL, issuer
 
 ### Validación funcional reciente
 
-La build de desarrollo se ha validado con:
+La [verificación de las bibliotecas](CORRECCIONES-LINT-BIBLIOTECAS.md) incluye las pruebas unitarias, Android Lint de todos los módulos y el descarte de los auxiliares TLS de Google por R8.
 
 ```bash
-# Unit tests, lint dirigido y APK debug
-./gradlew testDebugUnitTest \
-  :feature:ai:lintDebug \
-  :feature:invoices:lintDebug \
-  :feature:chatbot:lintDebug \
-  :app:assembleDebug
-
-# Tests instrumentados en un dispositivo Android 16 / API 36
-./gradlew :app:connectedDebugAndroidTest
+./gradlew testDebugUnitTest lintDebug :app:assembleDebug
+./gradlew :app:minifyReleaseWithR8
+./gradlew -PisolatedUiTests=true :app:assembleDebug :app:assembleDebugAndroidTest :feature:ai:assembleDebugAndroidTest
 ```
 
-Room utiliza el esquema **15** y la cola remota el esquema **5**, con migraciones no destructivas. Las pruebas de esta entrega y sus límites se documentan en `dev-docs/implementation/finai-reliability-progress.md`. Las verificaciones con servicios simulados no equivalen a una prueba contra una cuenta real de Google.
+La última orden genera los paquetes aislados para las pruebas de interfaz. Las pruebas reales de Sheets y Drive se ejecutan por separado en FinAI Dev, con el libro privado de QA. Consulta el [desglose de resultados](dev-docs/verificacion-lint.json) y los [antecedentes de validación](dev-docs/implementation/finai-reliability-progress.md).
 
-El lint dirigido no presenta incidencias propias en `feature:ai`; `feature:chatbot` y `feature:invoices` solo muestran avisos procedentes de `google-http-client` (`TrustAllX509TrustManager`).
+Room utiliza el esquema **21** y la cola remota el esquema **5**.
 
 > El `signingConfigs.release` lee credenciales de variables de entorno (`FINAI_KEYSTORE_FILE`, `FINAI_KEYSTORE_PASSWORD`, `FINAI_KEY_ALIAS`, `FINAI_KEY_PASSWORD`) o de `gradle.properties`; nunca se hardcodean en el repo.
 >

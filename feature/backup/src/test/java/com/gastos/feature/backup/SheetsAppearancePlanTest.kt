@@ -63,6 +63,17 @@ class SheetsAppearancePlanTest {
         assertTrue(SheetsAppearancePlan.requests(mark(book()),SheetsSchema.LocaleCode.ES).isEmpty())
         assertTrue(runCatching { SheetsAppearancePlan.requests(mark(book(),version=SheetsAppearancePlan.VERSION + 1),SheetsSchema.LocaleCode.ES,true) }.isFailure)
     }
+    @Test fun `a named range with an omitted zero id protects only sheet zero from chart overlap`() {
+        val source = book()
+        val summary = source.sheets[4]
+        val range = GridRange().setStartRowIndex(2).setEndRowIndex(25).setStartColumnIndex(4).setEndColumnIndex(6)
+        source.namedRanges = listOf(NamedRange().setName("personal").setRange(range))
+        assertEquals(1 to 3, SheetsAppearancePlan.chartAnchor(summary, source))
+        source.sheets[0].properties.sheetId = 4
+        summary.properties.sheetId = 0
+        assertEquals(27 to 0, SheetsAppearancePlan.chartAnchor(summary, source))
+    }
+
     @Test fun `existing personal notes and formulas prevent the guide and move new chart below occupied area`() {
         val source = book()
         source.sheets[4].data = listOf(GridData().setStartRow(3).setStartColumn(3).setRowData(listOf(RowData().setValues(listOf(CellData().setNote("Personal note"))))))

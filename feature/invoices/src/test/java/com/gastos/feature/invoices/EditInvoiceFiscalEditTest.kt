@@ -1,5 +1,6 @@
 package com.gastos.feature.invoices
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.domain.model.DocumentEvidence
 import com.gastos.domain.model.Invoice
@@ -90,7 +91,8 @@ class EditInvoiceFiscalEditTest {
             context = context,
             invoiceRepository = repo,
             productRepository = productRepo,
-            sheetsSyncManager = mockk<SheetsSyncManager>(relaxed = true)
+            sheetsSyncManager = mockk<SheetsSyncManager>(relaxed = true),
+            savedStateHandle = SavedStateHandle()
         )
     }
 

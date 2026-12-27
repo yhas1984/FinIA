@@ -144,6 +144,55 @@ class BackupQuarterAndProGateTest {
     }
 
     @Test
+    fun `general CSV exports income and unitemized expenses and rejects empty filters`() = runTest {
+        val root = java.nio.file.Files.createTempDirectory("finai-export").toFile()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = androidx.lifecycle.ViewModelStore()
+        try {
+            val output = java.io.ByteArrayOutputStream()
+            val destination = mockk<Uri>()
+            val context = mockk<Context>(relaxed = true) {
+                every { cacheDir } returns root
+                every { filesDir } returns root
+                every { getString(any()) } returns "header"
+                every { contentResolver.openOutputStream(destination, "wt") } returns output
+            }
+            val data = com.gastos.repository.BackupDataset(
+                invoices = listOf(Invoice(id = 2, fecha = 1, proveedor = "SyntheticShop", tipo = InvoiceType.GASTO, total = 25.0)),
+                products = emptyList(), fiscalConfigs = emptyList(), chatMessages = emptyList(),
+                incomes = listOf(Income(id = 1, fecha = 1, concepto = "SyntheticSalary", monto = 1000.0, moneda = "EUR"))
+            )
+            val writer = FinancialReportWriter(context, mockk { coEvery { financialSnapshot() } returns data },
+                mockk { every { defaultCurrency } returns MutableStateFlow("EUR") },
+                mockk { every { rates } returns MutableStateFlow(mapOf("EUR" to 1.0)); every { lastUpdated } returns MutableStateFlow(1L) })
+            val vm = createVm(context, writer, isPro = true)
+            store.put("export", vm)
+            advanceUntilIdle()
+            fun export(filter: com.gastos.domain.model.ReportFilter): String {
+                output.reset()
+                vm.reportFilter = filter
+                vm.exportToCsv(context, destination)
+                awaitExportSettled(vm, 30_000)
+                return output.toString("UTF-8")
+            }
+            val all = com.gastos.domain.model.ReportFilter()
+            val salary = export(all.copy(kind = com.gastos.domain.model.DocumentKind.INCOME))
+            assertEquals(true, vm.uiState.value.exportResult?.success)
+            org.junit.Assert.assertTrue(salary.contains("SyntheticSalary"))
+            assertFalse(salary.contains("SyntheticShop"))
+            val mixed = export(all)
+            org.junit.Assert.assertTrue(mixed.contains("SyntheticSalary") && mixed.contains("SyntheticShop"))
+            assertEquals("", export(all.copy(startInclusive = 100)))
+            assertEquals(false, vm.uiState.value.exportResult?.success)
+        } finally {
+            store.clear()
+            advanceUntilIdle()
+            Dispatchers.resetMain()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `exportToCsv blocks non-Pro user without generating ledger`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -161,6 +210,7 @@ class BackupQuarterAndProGateTest {
 
                 assertFalse(vm.uiState.value.exportResult?.success ?: true)
                 coVerify(exactly = 0) { reportWriter.generateLedger(any(), any()) }
+                coVerify(exactly = 0) { reportWriter.generateReport(any(), any(), any(), any()) }
             } finally {
                 // Cancelar y drenar el scheduler antes de quitar el Main de test: las
                 // reanudaciones de cancelación de viewModelScope se despachan a Dispatchers.Main.
@@ -226,6 +276,7 @@ class BackupQuarterAndProGateTest {
 
                 assertFalse(vm.uiState.value.exportResult?.success ?: true)
                 coVerify(exactly = 0) { reportWriter.generateLedger(any(), any()) }
+                coVerify(exactly = 0) { reportWriter.generateReport(any(), any(), any(), any()) }
                 coVerify(exactly = 0) { reportWriter.generate(any(), any(), any()) }
             } finally {
                 // Cancelar y drenar el scheduler antes de quitar el Main de test: las

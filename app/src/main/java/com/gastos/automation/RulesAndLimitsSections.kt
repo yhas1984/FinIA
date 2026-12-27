@@ -1,5 +1,6 @@
 package com.gastos.automation
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -76,7 +77,7 @@ internal fun LimitsSection(
                 entry.spent?.let { formatMoney(it, entry.limit.currency) } ?: stringResource(DashboardR.string.total_unavailable),
                 formatMoney(entry.limit.amount, entry.limit.currency)), style = MaterialTheme.typography.bodyMedium)
             entry.ratio?.let { ratio -> LinearProgressIndicator(progress = { ratio.toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) }
-            if (entry.partial) Text(stringResource(DashboardR.string.limit_partial, entry.excluded), style = MaterialTheme.typography.bodySmall)
+            if (entry.partial) Text(pluralStringResource(DashboardR.plurals.limit_partial, entry.excluded, entry.excluded), style = MaterialTheme.typography.bodySmall)
             else entry.remaining?.let { Text(stringResource(if (it >= 0) DashboardR.string.limit_remaining else DashboardR.string.limit_exceeded,
                 formatMoney(kotlin.math.abs(it), entry.limit.currency)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Spacer(Modifier.height(8.dp))

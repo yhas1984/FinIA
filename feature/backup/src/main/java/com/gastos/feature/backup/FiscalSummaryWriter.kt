@@ -7,6 +7,7 @@ import com.gastos.domain.model.CountryFiscalConfig
 import com.gastos.domain.model.TaxPeriodType
 import com.gastos.domain.model.Income
 import com.gastos.domain.model.Invoice
+import com.gastos.extension.runBestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -287,7 +288,7 @@ class FiscalSummaryWriter @Inject constructor(
             pdf.finishPage(current)
             file.outputStream().use { pdf.writeTo(it) }
         } finally {
-            page?.let { runCatching { pdf.finishPage(it) } }
+            page?.let { runBestEffort("Close PDF page") { pdf.finishPage(it) } }
             pdf.close()
         }
     }

@@ -9,11 +9,11 @@
     <string name="report_earning">Earning</string>
     <string name="report_deduction">Deduction</string>
     <string name="report_payroll_item">Payroll item</string>
-    <string name="restore_sheets_scope">Restoring will remove %1$d expense rows and %2$d income rows from the linked workbook. Personal columns and all Drive documents are kept. Changes remain queued until this account and workbook are available.</string>
+    <string name="restore_sheets_scope">Restoring will remove rows from the linked workbook. Expense rows to remove (%1$d) · Income rows to remove (%2$d). Personal columns and all Drive documents will be kept. Changes stay queued until this account and workbook are available.</string>
     <string name="restore_sheets_confirm">Restore and update Sheets</string>
     <string name="sheets_recovery_title">Recover Sheets data</string>
     <string name="sheets_recovery_empty">No local recovery copies are available for this workbook yet.</string>
-    <string name="sheets_recovery_scope">Restore %1$d rows and remove %2$d rows managed by FinAI. Personal sheets, columns, notes, filters and charts are kept. App data is unchanged.</string>
+    <string name="sheets_recovery_scope">FinAI rows to restore (%1$d) · FinAI rows to remove (%2$d). Personal sheets, columns, notes, filters and charts will be kept. App data will stay unchanged.</string>
     <string name="sheets_recovery_pause">Automatic sync is paused for this workbook. “Sync changes” will send the current app data again.</string>
     <string name="sheets_recovery_done">Recovery copy restored in the same workbook. Automatic sync is paused.</string>
     <string name="sheets_recovery_apply">Restore copy</string>

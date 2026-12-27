@@ -180,7 +180,7 @@ class BillingRestoreRegressionTest {
         every { purchaseState } returns Purchase.PurchaseState.PURCHASED
         every { purchaseToken } returns token
         every { isAcknowledged } returns true
-        every { products } returns listOf(productId)
+        every { productsList } returns listOf(Purchase.Product(productId, 1))
     }
 
     private fun seedVerified(at: Long = System.currentTimeMillis()) {
@@ -200,7 +200,7 @@ class BillingRestoreRegressionTest {
     private fun aiPending(token: String = "ai-pending") = mockk<Purchase> {
         every { purchaseState } returns Purchase.PurchaseState.PENDING
         every { purchaseToken } returns token
-        every { products } returns listOf(BillingManager.AI_SUBSCRIPTION_SKU)
+        every { productsList } returns listOf(Purchase.Product(BillingManager.AI_SUBSCRIPTION_SKU, 1))
     }
 
     @Test
@@ -440,7 +440,7 @@ class BillingRestoreRegressionTest {
         setField(manager, "premiumConfirmationPending", true)
         val pending = mockk<Purchase> {
             every { purchaseState } returns Purchase.PurchaseState.PENDING
-            every { products } returns listOf(BillingManager.PREMIUM_SKU)
+            every { productsList } returns listOf(Purchase.Product(BillingManager.PREMIUM_SKU, 1))
         }
         queryResponses.addLast(ok to listOf(pending))
         queryResponses.addLast(ok to emptyList())
@@ -886,7 +886,7 @@ class BillingRestoreRegressionTest {
         val pendingPurchase = mockk<Purchase> {
             every { purchaseState } returns Purchase.PurchaseState.PENDING
             every { purchaseToken } returns "paid-pending"
-            every { products } returns listOf(BillingManager.PREMIUM_SKU)
+            every { productsList } returns listOf(Purchase.Product(BillingManager.PREMIUM_SKU, 1))
         }
         held[0].onQueryPurchasesResponse(ok, listOf(pendingPurchase))
         assertTrue(

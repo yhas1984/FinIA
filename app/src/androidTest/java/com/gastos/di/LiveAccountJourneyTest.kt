@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.gastos.MainActivity
 import com.gastos.domain.model.*
 import com.gastos.feature.backup.*
+import com.gastos.feature.chatbot.ChatMessage
 import com.gastos.feature.chatbot.DocumentCaptureViewModel
 import com.gastos.feature.chatbot.ChatbotViewModel
 import com.gastos.feature.settings.SecureStorage
@@ -25,7 +26,6 @@ import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.*
-import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,10 +39,13 @@ import com.google.api.services.drive.model.File as DriveFile
 
 /** Only run with explicit permission: writes synthetic records and a dedicated Google workbook. */
 @RunWith(AndroidJUnit4::class)
-class LiveAccountJourneyTest {
+class LiveAccountJourneyTest : OptionalDeviceTest() {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
-    private val root = File(context.getExternalFilesDir(null), "live-account").apply { mkdirs() }
+    private val root by lazy {
+        val dir = isolated?.context?.filesDir ?: context.getExternalFilesDir(null)
+        File(dir, "live-account").apply { mkdirs() }
+    }
     private val report = JSONObject().put("syntheticOnly", true)
     private val cases = JSONArray()
     private val runId = "QA-" + System.currentTimeMillis().toString().takeLast(8)
@@ -56,11 +59,15 @@ class LiveAccountJourneyTest {
     private lateinit var scenario: ActivityScenario<MainActivity>
     private lateinit var capture: DocumentCaptureViewModel
     private lateinit var chat: ChatbotViewModel
+    private val temporaryMessage by lazy {
+        context.getString(com.gastos.feature.ai.R.string.ai_friendly_api_temporary_unavailable)
+    }
+    private var retries = 0
 
     @Test fun realAccountJourney(): Unit = runBlocking {
         assumeTrue("Requires explicit -e liveAccount true", InstrumentationRegistry.getArguments().getString("liveAccount") == "true")
         check(context.packageName.endsWith(".dev"))
-        app = EntryPointAccessors.fromApplication(context, LiveAccountTestEntryPoint::class.java)
+        app = testApp(context, seed = false)
         val key = SecureStorage(context).getString(SecureStorage.KEY_GEMINI_API_KEY)
         check(key.isNotBlank()) { "Gemini is not configured" }
         check(app.sheets().isSignedIn()) { "Google account or permissions missing" }
@@ -69,7 +76,7 @@ class LiveAccountJourneyTest {
         val oldLink = app.sync().getStoredId(account)
         report.put("runId", runId).put("googleConfigured", true).put("geminiConfigured", true)
             .put("premiumInitially", app.premium().isPremium.value)
-        app.billing().debugSetPremium(true)
+        if (isolated == null) app.billing().debugSetPremium(true)
         val credential = GoogleAccountCredential.usingOAuth2(context, listOf(DriveScopes.DRIVE_FILE)).setSelectedAccount(account.account)
         val initializer = com.google.api.client.http.HttpRequestInitializer { request ->
             credential.initialize(request); request.connectTimeout = 15_000; request.readTimeout = 45_000; request.numberOfRetries = 0
@@ -78,14 +85,14 @@ class LiveAccountJourneyTest {
         googleDrive = Drive.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance(), initializer).setApplicationName("FinAI QA").build()
         val baseline = app.snapshots().snapshot()
         report.put("initialExpenses", baseline.invoices.size).put("initialIncomes", baseline.incomes.size)
-        val privateRoot = File(context.filesDir, "live_account_recovery").apply { mkdirs() }
+        val privateRoot = File((isolated?.context ?: context).filesDir, "live_account_recovery").apply { mkdirs() }
         val passwordFile = File(privateRoot, "$runId.password")
         passwordFile.writeText(UUID.randomUUID().toString())
         // Keep the user's recovery key untouched, including after successful restore.
         val testContext = object : ContextWrapper(context) {
             override fun getSharedPreferences(name: String, mode: Int) = super.getSharedPreferences("qa_${runId}_$name", mode)
         }
-        val archive = BackupArchiveService(context, app.snapshots(), app.settings(), app.images(),
+        val archive = isolated?.archive ?: BackupArchiveService(context, app.snapshots(), app.settings(), app.images(),
             BackupKeyStore(testContext), BackupRestoreJournal(context), app.outbox(), app.cache())
         archive.configurePassword(passwordFile.readText().toCharArray())
         val baselineFile = File(privateRoot, "$runId-before.finai")
@@ -95,11 +102,15 @@ class LiveAccountJourneyTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
             scenario.onActivity { activity ->
-                capture = ViewModelProvider(activity)[DocumentCaptureViewModel::class.java]
-                chat = ViewModelProvider(activity)[ChatbotViewModel::class.java]
+                val models = isolated?.models(activity) ?: ViewModelProvider(activity)
+                capture = if (isolated == null) models[DocumentCaptureViewModel::class.java]
+                    else models["qa-capture", DocumentCaptureViewModel::class.java]
+                chat = if (isolated == null) models[ChatbotViewModel::class.java]
+                    else models["qa-chat", ChatbotViewModel::class.java]
             }
-            step("google_create_dedicated_workbook") {
-                book = withContext(Dispatchers.IO) { googleSheets.spreadsheets().create(Spreadsheet().setProperties(
+            isolated?.prepareImages()
+            step("google_dedicated_workbook") {
+                book = isolated?.book ?: withContext(Dispatchers.IO) { googleSheets.spreadsheets().create(Spreadsheet().setProperties(
                     SpreadsheetProperties().setTitle("FinAI - PRUEBAS SINTETICAS - $runId"))).execute().spreadsheetId }
                 app.sync().setSpreadsheetId(account, book)
                 app.sheets().exportToSheets(account, baseline.invoices, baseline.incomes, baseline.products, book)
@@ -107,19 +118,19 @@ class LiveAccountJourneyTest {
                 val titles = withContext(Dispatchers.IO) { googleSheets.spreadsheets().get(book).execute().sheets.map { it.properties.title } }
                 assertTrue(titles.containsAll(listOf("Resumen", "Facturas Recibidas", "Ingresos", "Productos", "Impuestos", "Análisis personal")))
             }
+            check(failures.isEmpty()) { "QA workbook unavailable" }
             addFixtures()
             for ((name, file) in fixtures) {
                 step("capture_$name") {
                     val start = SystemClock.elapsedRealtime()
-                    scenario.onActivity { capture.processImage(Uri.fromFile(file)) }
-                    withTimeout(210_000) { while (capture.state.value.busy) delay(100) }
+                    capturePhoto(file)
                     val state = capture.state.value
                     val timing = JSONObject().put("fixture", name).put("durationMs", SystemClock.elapsedRealtime() - start)
                         .put("saved", state.saved != null).put("issues", JSONArray(state.issues.map { "${it.field}:${it.reason}" }))
                         .put("message", state.message)
                     report.optJSONArray("captures")?.put(timing) ?: report.put("captures", JSONArray().put(timing))
                     if (name == "incomplete") {
-                        assertNull("An unreadable total must not become an invented amount", state.saved)
+                        assertNull("Unsafe extraction must require review: $name", state.saved)
                         assertNotNull("Original must remain available for retry", state.selected)
                     } else {
                         val identity = requireNotNull(state.saved) { "No automatic save: ${state.message}; ${state.issues}" }
@@ -168,8 +179,7 @@ class LiveAccountJourneyTest {
                 Canvas(copy).drawText("SECOND PHOTO", 50f, copy.height - 30f, Paint().apply { color = Color.GRAY; textSize = 20f })
                 val altered = File(root, "same-invoice-second-photo.png")
                 altered.outputStream().use { copy.compress(Bitmap.CompressFormat.PNG,100,it) }; copy.recycle()
-                scenario.onActivity { capture.processImage(Uri.fromFile(altered)) }
-                withTimeout(210_000) { while(capture.state.value.busy) delay(100) }
+                capturePhoto(altered)
                 assertTrue("Same invoice number not detected", capture.state.value.duplicates.isNotEmpty())
                 assertEquals(before.invoices.size, app.snapshots().snapshot().invoices.size)
             }
@@ -180,12 +190,21 @@ class LiveAccountJourneyTest {
                 assertTrue(capture.state.value.duplicates.isNotEmpty())
                 assertEquals(before.incomes.size, app.snapshots().snapshot().incomes.size)
             }
-            sendText("text_expense_without_tax", "Registra un gasto de 12,50 EUR en TEST $runId CAFETERIA con fecha 21/09/2026. No dispongo de IVA ni de detalle de productos.") {
-                val record = it.invoices.last(); assertEquals(12.50,record.total,0.001); assertNull(record.ivaPercent)
-                assertFalse(it.products.any { p -> p.invoiceId == record.id })
+            sendText("text_expense_without_tax", "Registra un gasto de 12,50 EUR en TEST $runId CAFETERIA con fecha 21/09/2026. No dispongo de IVA ni de detalle de productos.") { before, after ->
+                assertEquals("Expected one new expense", before.invoices.size + 1, after.invoices.size)
+                assertEquals(before.incomes.size, after.incomes.size)
+                val previous = before.invoices.mapTo(mutableSetOf()) { it.documentUuid }
+                val record = after.invoices.single { it.documentUuid !in previous }
+                assertEquals(12.50, record.total, 0.001)
+                assertNull(record.ivaPercent)
+                assertFalse(after.products.any { p -> p.invoiceId == record.id })
             }
-            sendText("text_generic_income", "Registra un ingreso de 35,00 EUR por TEST $runId REGALO con fecha 21/09/2026. Es un regalo, no una nomina. No hay datos de impuestos ni bruto ni neto.") {
-                val record = it.incomes.last(); assertEquals(35.0,record.monto,0.001)
+            sendText("text_generic_income", "Registra un ingreso de 35,00 EUR por TEST $runId REGALO con fecha 21/09/2026. Es un regalo, no una nomina. No hay datos de impuestos ni bruto ni neto.") { before, after ->
+                assertEquals("Expected one new income", before.incomes.size + 1, after.incomes.size)
+                assertEquals(before.invoices.size, after.invoices.size)
+                val previous = before.incomes.mapTo(mutableSetOf()) { it.documentUuid }
+                val record = after.incomes.single { it.documentUuid !in previous }
+                assertEquals(35.0, record.monto, 0.001)
                 assertNull(record.evidence?.document?.gross); assertNull(record.evidence?.document?.net)
                 assertEquals(0.0,record.totalDevengado,0.001); assertEquals(0.0,record.totalNeto,0.001)
             }
@@ -195,13 +214,25 @@ class LiveAccountJourneyTest {
                 val after = app.snapshots().snapshot()
                 assertEquals(before.invoices.size,after.invoices.size); assertEquals(before.incomes.size,after.incomes.size)
             }
+            // Capture uses the printed amount even when optional components disagree.
+            val expectedUploads = fixtures.keys.count { it != "incomplete" }
             step("drive_automatic_upload_expenses_and_incomes") {
+                isolated?.let {
+                    assertEquals(expectedUploads, captured.toSet().size)
+                    // Stop before uploading anything outside the expected synthetic captures.
+                    val data = app.snapshots().snapshot()
+                    val photos = data.invoices.filter { row -> row.imagenUri != null }.map { row -> row.documentUuid } +
+                        data.incomes.filter { row -> row.imagenUri != null }.map { row -> row.documentUuid }
+                    assertEquals(captured.toSet(), photos.toSet())
+                    it.session.processImages(app.outbox(), app.invoices(), app.incomes(), app.drive(), app.sync())
+                }
                 withTimeout(180_000) {
                     while(true) {
                         val data = app.snapshots().snapshot()
                         val done = data.invoices.filter { it.documentUuid in captured }.all { it.driveFileId != null && !it.driveUploadPending } &&
                             data.incomes.filter { it.documentUuid in captured }.all { it.driveFileId != null && !it.driveUploadPending }
-                        if(done && captured.size == 4) break
+                        if (done && captured.toSet().size == expectedUploads) break
+                        if (isolated != null) error("Drive processing incomplete: " + app.outbox().pending().map { it.lastError })
                         delay(1000)
                     }
                 }
@@ -222,17 +253,21 @@ class LiveAccountJourneyTest {
                 assertTrue(values("'Impuestos'!A1:M").size > 3)
             }
             step("sheets_personal_columns_and_rebuild") {
+                val customColumn = "AN" // The fiscal schema now occupies A:AM.
                 withContext(Dispatchers.IO) {
                     val expenseSheet = googleSheets.spreadsheets().get(book).execute().sheets.first { it.properties.title == "Facturas Recibidas" }
-                    googleSheets.spreadsheets().batchUpdate(book, BatchUpdateSpreadsheetRequest().setRequests(listOf(Request().setAppendDimension(
-                        AppendDimensionRequest().setSheetId(expenseSheet.properties.sheetId).setDimension("COLUMNS").setLength(2))))).execute()
-                    googleSheets.spreadsheets().values().update(book,"'Facturas Recibidas'!AA1:AA2",ValueRange().setValues(listOf(listOf("PERSONAL QA"),listOf("=1+2"))))
+                    if (expenseSheet.properties.gridProperties.columnCount < 40)
+                        googleSheets.spreadsheets().batchUpdate(book, BatchUpdateSpreadsheetRequest().setRequests(listOf(Request().setAppendDimension(
+                        AppendDimensionRequest().setSheetId(expenseSheet.properties.sheetId).setDimension("COLUMNS").setLength(40 - expenseSheet.properties.gridProperties.columnCount))))).execute()
+                    check(values("'Facturas Recibidas'!AN1:AN2").isEmpty())
+                    googleSheets.spreadsheets().values().update(book,"'Facturas Recibidas'!${customColumn}1:${customColumn}2",ValueRange().setValues(listOf(listOf("PERSONAL QA"),listOf("=1+2"))))
                         .setValueInputOption("USER_ENTERED").execute()
+                    report.put("columnInserted", true)
                 }
                 val data = app.snapshots().snapshot()
                 app.sheets().exportToSheets(account,data.invoices,data.incomes,data.products,book)
-                assertEquals("=1+2", values("'Facturas Recibidas'!AA2", "FORMULA")[0][0])
-                assertEquals(3.0, values("'Facturas Recibidas'!AA2")[0][0].toString().toDouble(),0.001)
+                assertEquals("=1+2", values("'Facturas Recibidas'!${customColumn}2", "FORMULA")[0][0])
+                assertEquals(3.0, values("'Facturas Recibidas'!${customColumn}2")[0][0].toString().toDouble(),0.001)
             }
             step("drive_idempotent_upload_and_download") {
                 val data = app.snapshots().snapshot()
@@ -249,6 +284,7 @@ class LiveAccountJourneyTest {
             step("delete_expense_keeps_drive_photo_and_cleans_sheets") {
                 val expense = app.snapshots().snapshot().invoices.first { it.documentUuid in captured }
                 app.sync().deleteLocal(expense)
+                if (isolated != null) assertEquals(0, app.sync().syncChanges())
                 withTimeout(120_000) { while(values("'Facturas Recibidas'!A1:AZ").any { row -> row.any { it.toString() == expense.documentUuid } }) delay(1000) }
                 withContext(Dispatchers.IO) { assertEquals(false, googleDrive.files().get(expense.driveFileId).setFields("trashed").execute().trashed) }
                 assertNull(app.invoices().getInvoiceById(expense.id))
@@ -258,17 +294,83 @@ class LiveAccountJourneyTest {
             report.put("failures", JSONArray(failures)); persist()
             if(oldLink.isNotBlank()) app.sync().setSpreadsheetId(account,oldLink)
             scenario.close()
+            isolated?.let {
+                passwordFile.delete()
+                baselineFile.delete()
+                File(root,"$runId-data.finai").delete()
+                File(root,"$runId-complete.finai").delete()
+                try {
+                    if (report.optBoolean("columnInserted")) withContext(Dispatchers.IO) {
+                        val column = values("'Facturas Recibidas'!AN1:AN2", "FORMULA")
+                        check(column.map { row -> row.single() } == listOf("PERSONAL QA", "=1+2"))
+                        googleSheets.spreadsheets().values().clear(book, "'Facturas Recibidas'!AN1:AN2", ClearValuesRequest()).execute()
+                    }
+                } finally {
+                    it.cleanJourney(captured.toSet())
+                }
+            }
         }
         assertTrue("Live failures: ${failures.joinToString()}; inspect live-account/report.json", failures.isEmpty())
     }
 
-    private suspend fun sendText(name: String, text: String, verify: (BackupDataset) -> Unit) = step(name) {
-        send(text); verify(app.snapshots().snapshot())
+    // Only the isolated live suite may exercise the UI retry after the model cooldown.
+    // Never replay a committed operation, a validation error or a quota rejection.
+    private suspend fun waitForService(before: BackupDataset, attempt: Int) {
+        check(isolated != null && InstrumentationRegistry.getArguments().getString("retryTemporaryGemini") == "true") {
+            "Gemini temporarily unavailable. UI retry is disabled."
+        }
+        check(attempt < 2 && retries < 4) { "Gemini remains temporarily unavailable" }
+        val current = app.snapshots().snapshot()
+        assertEquals(before.invoices, current.invoices)
+        assertEquals(before.incomes, current.incomes)
+        assertEquals(before.products, current.products)
+        retries++
+        report.put("temporaryRetries", retries)
+        persist()
+        delay(if (attempt == 0) 35_000L else 70_000L)
+        val latest = app.snapshots().snapshot()
+        assertEquals(before.invoices, latest.invoices)
+        assertEquals(before.incomes, latest.incomes)
+        assertEquals(before.products, latest.products)
+    }
+
+    private suspend fun capturePhoto(file: File) {
+        val before = app.snapshots().snapshot()
+        scenario.onActivity { capture.processImage(Uri.fromFile(file)) }
+        var attempt = 0
+        while (true) {
+            withTimeout(210_000) { while (capture.state.value.busy) delay(100) }
+            val result = capture.state.value
+            if (result.message != temporaryMessage) return
+            val draft = checkNotNull(result.selected)
+            check(result.saved == null && result.evidence == null && result.duplicates.isEmpty())
+            waitForService(before, attempt++)
+            scenario.onActivity {
+                check(capture.state.value.selected?.uuid == draft.uuid)
+                capture.reread()
+            }
+        }
+    }
+
+    private suspend fun sendText(name: String, text: String, verify: (BackupDataset, BackupDataset) -> Unit) = step(name) {
+        val before = app.snapshots().snapshot()
+        send(text)
+        verify(before, app.snapshots().snapshot())
     }
     private suspend fun send(text: String) {
         withTimeout(30_000) { while(chat.uiState.value.isProcessing) delay(100) }
+        val before = app.snapshots().snapshot()
         scenario.onActivity { chat.sendMessage(text) }
-        withTimeout(120_000) { while(chat.uiState.value.isProcessing) delay(100) }
+        var attempt = 0
+        while (true) {
+            withTimeout(120_000) { while(chat.uiState.value.isProcessing) delay(100) }
+            val state = chat.uiState.value
+            if (!state.canRetryIncomplete) break
+            val message = state.messages.filterIsInstance<ChatMessage.AI>().lastOrNull()?.text.orEmpty()
+            if (temporaryMessage !in message && "Gemini: RECOVERABLE (503)" !in message) break
+            waitForService(before, attempt++)
+            scenario.onActivity { chat.retryIncompleteResponse() }
+        }
         report.put("lastTextResult", chat.uiState.value.messages.takeLast(2).toString()); persist()
     }
     private suspend fun values(range: String, render: String = "UNFORMATTED_VALUE"): List<List<Any>> = withContext(Dispatchers.IO) {
@@ -294,7 +396,7 @@ class LiveAccountJourneyTest {
         step("encrypted_data_and_complete_backups") {
             val small = archive.createArchive(dataOnly,BackupMode.DATA_ONLY)
             val full = archive.createArchive(complete,BackupMode.COMPLETE)
-            assertEquals(0,small.imageCount); assertTrue(full.imageCount >= 4)
+            assertEquals(0,small.imageCount); assertTrue(full.imageCount >= captured.size)
             assertTrue(complete.length() > dataOnly.length())
             report.put("dataBackupBytes",dataOnly.length()).put("completeBackupBytes",complete.length())
         }
@@ -311,8 +413,14 @@ class LiveAccountJourneyTest {
         step("data_restore_recovers_edit_and_drive_links") {
             val expense = expected.invoices.first { it.documentUuid in captured }
             app.invoices().updateInvoice(expense.copy(notas="QA TEMPORARY EDIT"))
+            val originalSettings = isolated?.settings()?.snapshotSettings()
+            if (originalSettings != null) {
+                app.settings().restoreSettings(originalSettings.copy(darkMode = "dark"))
+                assertNotEquals(originalSettings, app.settings().snapshotSettings())
+            }
             dataOnly.inputStream().use { archive.restore(it,password.readText().toCharArray()) }
             val after = app.snapshots().snapshot()
+            if (originalSettings != null) assertEquals(originalSettings, app.settings().snapshotSettings())
             assertEquals(expected.invoices.map { it.documentUuid }.sorted(),after.invoices.map { it.documentUuid }.sorted())
             for (old in expected.invoices) {
                 val record = after.invoices.single { it.documentUuid == old.documentUuid }
@@ -325,14 +433,15 @@ class LiveAccountJourneyTest {
         }
         step("complete_restore_preserves_photos_and_taxes") {
             val result = complete.inputStream().use { archive.restore(it,password.readText().toCharArray()) }
-            assertTrue(result.restoredImages >= 4)
+            assertTrue(result.restoredImages >= captured.size)
             val after = app.snapshots().snapshot()
             after.invoices.filter { it.documentUuid in captured }.forEach { assertNotNull(app.images().managedFile(it.imagenUri)) }
             after.incomes.filter { it.documentUuid in captured }.forEach { assertNotNull(app.images().managedFile(it.imagenUri)) }
             assertEquals(expected.invoices.map { it.taxes },after.invoices.map { it.taxes })
         }
         step("drive_backup_create_list_download_restore") {
-            val cloud = CloudBackupService(context,archive,app.sheets(),app.premium())
+            val cloud = isolated?.let { it.session.isolatedCloud(archive, it.cloudNamespace) }
+                ?: CloudBackupService(context,archive,app.sheets(),app.premium())
             val previous = cloud.listBackups()
             val backup = cloud.createBackup()
             assertTrue(cloud.listBackups().any { it.fileId == backup.fileId })
@@ -340,7 +449,8 @@ class LiveAccountJourneyTest {
             assertEquals(0,downloaded.inputStream().use { archive.inspect(it) }.imageCount)
             // Do not attempt to decrypt a pre-existing recent user backup with the isolated QA key.
             check(previous.none { it.fileId == backup.fileId }) { "A recent existing backup was reused; restore needs its original password" }
-            downloaded.inputStream().use { archive.restore(it,password.readText().toCharArray()) }
+            try { downloaded.inputStream().use { archive.restore(it,password.readText().toCharArray()) } }
+            finally { downloaded.delete() }
             assertEquals(expected.invoices.size,app.snapshots().snapshot().invoices.size)
             for (record in app.snapshots().snapshot().incomes.filter { it.documentUuid in captured }) {
                 withContext(Dispatchers.IO) { assertEquals(false,googleDrive.files().get(record.driveFileId).setFields("trashed").execute().trashed) }

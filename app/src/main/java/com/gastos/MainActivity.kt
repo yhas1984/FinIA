@@ -8,10 +8,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -39,6 +42,7 @@ import com.gastos.domain.review.InAppReviewTracker
 import com.gastos.domain.widget.WidgetPromoState
 import com.gastos.domain.widget.WidgetPromoStore
 import com.gastos.extension.SafeLog
+import com.gastos.extension.runBestEffort
 import com.gastos.review.DialogVisibilityTracker
 import com.gastos.review.ReviewEligibilityGate
 import com.gastos.review.ReviewLaunchCoordinator
@@ -234,7 +238,7 @@ class MainActivity : ComponentActivity() {
     // mezclar idiomas. Documentado como temporal hasta completar values-en en Fase B.
     override fun attachBaseContext(newBase: android.content.Context) {
         val config = android.content.res.Configuration(newBase.resources.configuration)
-        val locale = java.util.Locale("es")
+        val locale = java.util.Locale.forLanguageTag("es")
         config.setLocale(locale)
         config.setLocales(android.os.LocaleList(locale))
         super.attachBaseContext(newBase.createConfigurationContext(config))
@@ -245,7 +249,7 @@ class MainActivity : ComponentActivity() {
         applyReformOverride(intent)
         accountCoordinator.ensureStarted()
         lifecycleScope.launch {
-            runCatching { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
+            runBestEffort("Capture install attribution") { installAttributionStore.captureOnceIfNeeded(installReferrerGateway) }
         }
         // S12.1: No pedir POST_NOTIFICATIONS en el arranque; se difiere hasta activar Recordatorios.
         if (savedInstanceState == null) {
@@ -508,7 +512,7 @@ fun FinAIApp(
     var pendingPostOnboardingRoute by rememberSaveable { mutableStateOf<String?>(null) }
     var skipWelcomeAfterAiChoice by rememberSaveable { mutableStateOf(false) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var restorePassword by remember { mutableStateOf("") }
+    val restorePassword = remember { TextFieldState() }
     val dialogVisibility = remember { DialogVisibilityTracker() }
     var screenHasOpenDialog by remember { mutableStateOf(false) }
     val onScreenDialogVisibilityChanged: (Any, Boolean) -> Unit = { instanceKey, open ->
@@ -538,7 +542,7 @@ fun FinAIApp(
     val screens = listOf(Screen.Dashboard, Screen.Invoices, Screen.Incomes)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val hasWidgetAiAccess = HomeAiAccess.shouldOpenChat(
+    val hasScanAccess = HomeAiAccess.canScan(
         byokKey = settingsState.settings.geminiApiKey,
         hasManagedSubscription = hasManagedAiSubscription
     )
@@ -550,14 +554,14 @@ fun FinAIApp(
         state = widgetScanState,
         settingsLoading = settingsState.isLoading,
         profileSelected = selectedProfileMode != null,
-        hasAiAccess = hasWidgetAiAccess,
+        hasAiAccess = hasScanAccess,
         isSetupScreen = onWidgetSetupScreen
     )
     val showWidgetJit = widgetScanState.action != null &&
         widgetScanState.phase == WidgetScanPhase.NEEDS_JIT &&
         !settingsState.isLoading &&
         selectedProfileMode != null &&
-        !hasWidgetAiAccess
+        !hasScanAccess
     LaunchedEffect(widgetReconcile) {
         val result = widgetReconcile
         when (result.decision) {
@@ -736,6 +740,13 @@ fun FinAIApp(
 
     LaunchedEffect(importedDocument) { if (importedDocument != null && selectedProfileMode != null) navController.navigate(Routes.CHATBOT) { launchSingleTop = true } }
 
+    // Spending reports query the local ledger. Only AI capture needs a key or a plan.
+    val openAssistant: () -> Unit = {
+        navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
+    }
+    val startAiScan: () -> Unit = {
+        if (hasScanAccess) openAssistant() else jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
+    }
     val floatingButton = when (currentDestination?.route) {
         // FAB del asistente en Inicio · Cristal tonal B+ (primaryContainer + aro primary).
         Screen.Dashboard.route -> {
@@ -749,22 +760,13 @@ fun FinAIApp(
                 icon = {
                     FinAiAssistantMark(
                         inkColor = markColors.ink,
-                        accentColor = markColors.accent,
-                        modifier = Modifier.size(24.dp)
+                        accentColor = markColors.accent
                     )
                 },
                 contentDescription = stringResource(R.string.open_ai_assistant),
                 onClick = {
                     settingsModel.markAssistantFabOnboardingSeen()
-                    when (HomeAiAccess.entryAction(
-                        byokKey = settingsState.settings.geminiApiKey,
-                        hasManagedSubscription = hasManagedAiSubscription
-                    )) {
-                        HomeAiEntryAction.OPEN_CHAT ->
-                            navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
-                        HomeAiEntryAction.SHOW_JIT ->
-                            jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
-                    }
+                    openAssistant()
                 },
                 shape = CircleShape,
                 border = BorderStroke(style.borderWidth, style.borderColor),
@@ -1060,28 +1062,8 @@ fun FinAIApp(
                             if (reformEnabled) Screen.Movements.route else Screen.Invoices.route
                         ) { launchSingleTop = true }
                     },
-                    onNavigateToChat = {
-                        when (HomeAiAccess.entryAction(
-                            byokKey = settingsState.settings.geminiApiKey,
-                            hasManagedSubscription = hasManagedAiSubscription
-                        )) {
-                            HomeAiEntryAction.OPEN_CHAT ->
-                                navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
-                            HomeAiEntryAction.SHOW_JIT ->
-                                jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.CHAT
-                        }
-                    },
-                    onScanTicket = {
-                        when (HomeAiAccess.entryAction(
-                            byokKey = settingsState.settings.geminiApiKey,
-                            hasManagedSubscription = hasManagedAiSubscription
-                        )) {
-                            HomeAiEntryAction.OPEN_CHAT ->
-                                navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
-                            HomeAiEntryAction.SHOW_JIT ->
-                                jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
-                        }
-                    },
+                    onNavigateToChat = openAssistant,
+                    onScanTicket = startAiScan,
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                     onNavigateToAccount = {
                         navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.ACCOUNT.name}") {
@@ -1148,12 +1130,7 @@ fun FinAIApp(
                     summary = backupState.fiscalSummary,
                     countryCode = settingsState.settings.defaultCountry,
                     manualInputs = backupState.fiscalSummary?.quarter?.manual,
-                    onSaveManualInputs = { inputs ->
-                        backupModel.saveFiscalManualInputs(inputs.year, inputs.quarter,
-                            inputs.amortizations.toDouble(), inputs.hardToJustifyAdjustment.toDouble(),
-                            inputs.previous130Payments?.toDouble(), inputs.vatCompensation.toDouble(),
-                            inputs.prior130NegativeBalance.toDouble())
-                    },
+                    onSaveManualInputs = backupModel::saveFiscalManualInputs,
                     showFiscalSetupNotice = backupState.showFiscalSetupNotice,
                     onDismissFiscalSetupNotice = backupModel::dismissFiscalSetupNotice,
                     onNavigateBack = { navController.popBackStack() },
@@ -1208,7 +1185,7 @@ fun FinAIApp(
                     },
                     onNavigateBack = { navController.popBackStack() },
                     widgetScanAction = widgetScanState.action.takeIf {
-                        hasWidgetAiAccess && !settingsState.isLoading && selectedProfileMode != null
+                        hasScanAccess && !settingsState.isLoading && selectedProfileMode != null
                     },
                     onWidgetScanConsumed = { consumed ->
                         onWidgetScanStateChange(WidgetScanFlow.consume(widgetScanState, consumed))
@@ -1359,16 +1336,7 @@ fun FinAIApp(
                             }
                         }
                     },
-                    onScanWithAi = {
-                        when (HomeAiAccess.entryAction(
-                            byokKey = settingsState.settings.geminiApiKey,
-                            hasManagedSubscription = hasManagedAiSubscription
-                        )) {
-                            HomeAiEntryAction.OPEN_CHAT -> navController.navigate(Routes.CHATBOT)
-                            HomeAiEntryAction.SHOW_JIT ->
-                                jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
-                        }
-                    }
+                    onScanWithAi = startAiScan
                 )
             }
             composable(
@@ -1461,7 +1429,7 @@ fun FinAIApp(
         AlertDialog(
             onDismissRequest = {
                 if (running == null) {
-                    restorePassword = ""
+                    restorePassword.clearText()
                     backupModel.dismissRestore()
                 }
             },
@@ -1475,13 +1443,11 @@ fun FinAIApp(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
-                        value = restorePassword,
-                        onValueChange = { restorePassword = it },
+                    OutlinedSecureTextField(
+                        state = restorePassword,
                         label = { Text("Contraseña de la copia") },
-                        singleLine = true,
                         enabled = running == null,
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        textObfuscationMode = TextObfuscationMode.Hidden,
                         modifier = Modifier.fillMaxWidth()
                     )
                     backupState.restoreSheetsImpact?.let { impact ->
@@ -1510,18 +1476,18 @@ fun FinAIApp(
                 } else if (running == null) {
                     Button(
                         onClick = {
-                            val pwd = restorePassword
-                            restorePassword = ""
+                            val pwd = restorePassword.text.toString()
+                            restorePassword.clearText()
                             backupModel.restorePendingBackup(context, pwd)
                         },
-                        enabled = restorePassword.isNotBlank()
+                        enabled = restorePassword.text.isNotBlank()
                     ) { Text("Restaurar") }
                 }
             },
             dismissButton = {
                 if (running == null || running.canCancel) {
                     TextButton(onClick = {
-                        restorePassword = ""
+                        restorePassword.clearText()
                         if (running == null) backupModel.dismissRestore() else backupModel.cancelRestore()
                     }) { Text("Cancelar") }
                 }
@@ -1682,10 +1648,11 @@ private fun ReformBottomBar(
     onAdd: () -> Unit
 ) {
     val fontScale = LocalDensity.current.fontScale
-    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val windowWidthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val windowWidth = with(LocalDensity.current) { windowWidthPx.toDp() }
     val alwaysShowLabel = fontScale <= 1.3f
     val showLabels = bottomBarLabelsVisible(fontScale)
-    val compactLabels = fontScale > 1.0f || screenWidthDp < 430
+    val compactLabels = fontScale > 1.0f || windowWidth < 430.dp
     NavigationBar {
         NavigationBarItem(
             selected = currentRoute == Screen.Dashboard.route,

@@ -94,7 +94,10 @@
     <string name="category_ingresos_month">Ingresos · %1$s</string>
     <string name="category_total_format">%1$s</string>
     <string name="percent_format">%1$.1f%%</string>
-    <string name="count_movements_format">%1$d mov. · %2$s</string>
+    <plurals name="count_movements_format">
+        <item quantity="one">%1$d movimiento · %2$s</item>
+        <item quantity="other">%1$d movimientos · %2$s</item>
+    </plurals>
 
     <string name="total_partial">Total parcial</string>
     <string name="total_unavailable">No disponible</string>

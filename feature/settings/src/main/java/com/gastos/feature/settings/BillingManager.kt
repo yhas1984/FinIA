@@ -18,6 +18,7 @@ import com.gastos.extension.SafeLog
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.account.SubscriptionPurchase
+import com.gastos.extension.runBestEffort
 import com.gastos.repository.AccountPurchaseProvider
 import com.gastos.repository.AccountSessionStore
 import com.gastos.repository.PremiumStatusProvider
@@ -509,7 +510,7 @@ class BillingManager internal constructor(
             .mapNotNull { (basePlanId, offers) ->
                 // Preferimos la oferta de lanzamiento si Play la devuelve; nunca inventamos precio.
                 val offer = offers.firstOrNull { offer ->
-                    offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
+                    offer.offerTags.any { it.equals("lanzamiento", ignoreCase = true) } ||
                         offer.offerId?.equals("lanzamiento", ignoreCase = true) == true
                 } ?: offers.firstOrNull() ?: return@mapNotNull null
                 val phases = offer.pricingPhases.pricingPhaseList.map { phase ->
@@ -525,7 +526,7 @@ class BillingManager internal constructor(
                     priceSummary = buildPriceSummary(phases),
                     formattedPrice = phases.firstOrNull()?.formattedPrice,
                     offerId = offer.offerId,
-                    isLaunchOffer = offer.offerTags?.any { it.equals("lanzamiento", ignoreCase = true) } == true ||
+                    isLaunchOffer = offer.offerTags.any { it.equals("lanzamiento", ignoreCase = true) } ||
                         offer.offerId?.equals("lanzamiento", ignoreCase = true) == true,
                     pricingPhases = phases
                 )
@@ -683,7 +684,7 @@ class BillingManager internal constructor(
                     queryPurchases()
                 } else {
                     purchases.forEach { purchase ->
-                        if (purchase.products.contains(AI_SUBSCRIPTION_SKU)) {
+                        if (purchase.productsList.any { product -> product.productId == AI_SUBSCRIPTION_SKU }) {
                             handleAiSubscription(purchase)
                         } else {
                             handlePurchase(purchase)
@@ -765,7 +766,7 @@ class BillingManager internal constructor(
             }
             _purchaseError.value = null
             if (!stale) updateLastSyncAt()
-            val matching = purchasesList.filter { it.products.contains(PREMIUM_SKU) }
+            val matching = purchasesList.filter { it.productsList.any { product -> product.productId == PREMIUM_SKU } }
             val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
             val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
             when {
@@ -882,7 +883,7 @@ class BillingManager internal constructor(
         // pero solo una respuesta vigente renueva la ventana de sincronización de IA.
         if (current) markAiSync()
         val pending = queryStateGeneration == aiStateGeneration && response.second.any {
-            it.products.contains(AI_SUBSCRIPTION_SKU) &&
+            it.productsList.any { product -> product.productId == AI_SUBSCRIPTION_SKU } &&
                 it.purchaseState == Purchase.PurchaseState.PENDING
         }
         handleSubscriptionPurchases(response.second, queryConnection, queryStateGeneration)
@@ -922,7 +923,7 @@ class BillingManager internal constructor(
         // Una respuesta lanzada antes del último positivo o de la última ausencia ya no
         // puede reabrir ni desactivar la suscripción, aunque su compra sea válida.
         if (queryStateGeneration != aiStateGeneration) return
-        val matching = purchasesList.filter { it.products.contains(AI_SUBSCRIPTION_SKU) }
+        val matching = purchasesList.filter { it.productsList.any { product -> product.productId == AI_SUBSCRIPTION_SKU } }
         val purchased = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
         val pending = matching.firstOrNull { it.purchaseState == Purchase.PurchaseState.PENDING }
         when {
@@ -1711,8 +1712,8 @@ class BillingManager internal constructor(
             accountDeleted = true
             // Si falló el borrado de algún marcador, se reescribe para que el próximo
             // arranque siga sellado aunque uno de los dos almacenes se haya limpiado.
-            runCatching { prefs.putAll(mapOf(KEY_ACCOUNT_DELETED to true)) }
-            runCatching { legacyPreferences().putAll(mapOf(KEY_ACCOUNT_DELETED to true)) }
+            runBestEffort("Persist account deletion flag") { check(prefs.putAll(mapOf(KEY_ACCOUNT_DELETED to true))) }
+            runBestEffort("Persist legacy account deletion flag") { check(legacyPreferences().putAll(mapOf(KEY_ACCOUNT_DELETED to true))) }
             SafeLog.w(TAG, "No se pudo quitar la marca de cuenta eliminada; Billing sigue sellado")
             return false
         }

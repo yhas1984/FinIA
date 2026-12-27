@@ -67,8 +67,8 @@ fun ManualErrorTarget(field: ManualField, errors: Map<ManualField, String>, atte
 
 @Composable
 fun ManualTextField(value: String, onChange: (String) -> Unit, label: String,
-    field: ManualField? = null, errors: Map<ManualField, String> = emptyMap(), attempt: Int = 0,
-    numeric: Boolean = false, modifier: Modifier = Modifier.fillMaxWidth()) {
+    modifier: Modifier = Modifier, field: ManualField? = null,
+    errors: Map<ManualField, String> = emptyMap(), attempt: Int = 0, numeric: Boolean = false) {
     val input: @Composable (Modifier, String?) -> Unit = { target, error ->
         OutlinedTextField(value, onChange, enabled = LocalManualInputEnabled.current, label = { Text(label) }, modifier = target.fillMaxWidth(),
             isError = error != null, supportingText = error?.let { { Text(it) } }, singleLine = true,
@@ -77,17 +77,17 @@ fun ManualTextField(value: String, onChange: (String) -> Unit, label: String,
                 else MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text))
     }
-    if (field == null) input(modifier, null) else ManualErrorTarget(field, errors, attempt, modifier, input)
+    if (field == null) input(modifier, null) else ManualErrorTarget(field, errors, attempt, modifier.fillMaxWidth(), input)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManualChoice(value: String, label: String, options: List<String>, onChange: (String) -> Unit,
-    modifier: Modifier = Modifier.fillMaxWidth(), error: String? = null) {
+    modifier: Modifier = Modifier, error: String? = null) {
     val enabled = LocalManualInputEnabled.current
     var open by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) open = false }
-    ExposedDropdownMenuBox(open, { if (enabled) open = it }, modifier) {
+    ExposedDropdownMenuBox(open, { if (enabled) open = it }, modifier.fillMaxWidth()) {
         OutlinedTextField(value, {}, enabled = enabled, label = { Text(label) }, readOnly = true, isError = error != null,
             shape = EssentialLayout.fieldShape, colors = essentialFieldColors(),
             supportingText = error?.let { { Text(it) } }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },

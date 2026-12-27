@@ -4,6 +4,7 @@ import android.content.Context
 import com.gastos.domain.account.AccountAuthResult
 import com.gastos.domain.account.AccountAuthState
 import com.gastos.domain.account.AccountUser
+import com.gastos.extension.runBestEffort
 import com.gastos.repository.AccountAuthRepository
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.EmailAuthProvider
@@ -71,7 +72,7 @@ class FirebaseAccountAuthRepository @Inject constructor(
         val result = requireAuth().createUserWithEmailAndPassword(email.trim(), password).awaitResult()
         val user = result.user ?: error("Firebase no devolvió el usuario.")
         if (!displayName.isNullOrBlank()) {
-            runCatching {
+            runBestEffort("Update profile name") {
                 user.updateProfile(
                     UserProfileChangeRequest.Builder().setDisplayName(displayName.trim()).build()
                 ).awaitResult()
