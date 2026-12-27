@@ -12,12 +12,15 @@
     <string name="chatbot_input_placeholder">Type here…</string>
     <string name="chatbot_cd_send">Send</string>
     <string name="chatbot_welcome_title">Hi! I\'m your FinAI assistant</string>
+    <string name="chatbot_local_mode">Local queries · Set up AI</string>
+    <string name="chatbot_local_intro">Check your spending by period, store, category or product. Totals are calculated on this device.</string>
+    <string name="chatbot_suggestion_item">How much did I spend on banana this month?</string>
     <string name="chatbot_welcome_body">I can help you log expenses, income, and check your finances.</string>
     <string name="chatbot_suggestion_expenses_month">How much have I spent this month?</string>
     <string name="chatbot_suggestion_salary">Record a 2500 euro payroll</string>
     <string name="chatbot_suggestion_supermarket">I spent 50 euros on groceries</string>
     <string name="chatbot_suggestion_balance">What\'s my balance?</string>
-    <string name="chatbot_typing_indicator">...</string>
+    <string name="chatbot_typing_indicator">…</string>
     <string name="chatbot_clear_dialog_title">Clear conversation</string>
     <string name="chatbot_clear_dialog_body">The local chat history will be deleted.</string>
     <string name="chatbot_clear_dialog_confirm">Clear</string>
@@ -48,7 +51,7 @@
     <string name="chatbot_products_bought_prefix">Purchased products %1$s</string>
     <string name="chatbot_voice_error">⚠️ %1$s. Use the text field.</string>
     <string name="chatbot_voice_error_generic">⚠️ Voice error: %1$s</string>
-    <string name="chatbot_scanning_image">📷 Scanning image...</string>
+    <string name="chatbot_scanning_image">📷 Scanning image…</string>
     <string name="chatbot_scan_error">❌ Scan error: %1$s</string>
     <string name="chatbot_no_api_key">You have not set up your Gemini API key yet. Go to Settings &gt; AI to add yours.</string>
     <string name="chatbot_api_key_card_title">Choose how to turn on the AI</string>
@@ -59,8 +62,14 @@
     <string name="chatbot_api_key_card_own_action">Use my own account (Gemini key)</string>
     <string name="chatbot_report_spending_title">🛒 Expenses in %1$s %2$s:</string>
     <string name="chatbot_report_spending_scope_title">💰 Expenses for %1$s:</string>
-    <string name="chatbot_report_count_purchases">• Count: %1$d purchases</string>
-    <string name="chatbot_report_count_transactions">• Count: %1$d transactions</string>
+    <plurals name="chatbot_report_count_purchases">
+        <item quantity="one">• Count: %1$d purchase</item>
+        <item quantity="other">• Count: %1$d purchases</item>
+    </plurals>
+    <plurals name="chatbot_report_count_transactions">
+        <item quantity="one">• Count: %1$d transaction</item>
+        <item quantity="other">• Count: %1$d transactions</item>
+    </plurals>
     <string name="chatbot_report_top_providers">📋 Top providers:</string>
     <string name="chatbot_report_income_title">💵 Income for %1$s:</string>
     <string name="chatbot_report_balance_title">📊 Balance for %1$s:</string>
@@ -69,22 +78,34 @@
     <string name="chatbot_report_balance_expenses">• Expenses: %1$s (%2$d)</string>
     <string name="chatbot_report_balance_remaining">• Left: %1$s %2$s</string>
     <string name="chatbot_report_total_line">• Total: %1$s</string>
-    <string name="chatbot_report_income_count">• Count: %1$d transactions</string>
+    <plurals name="chatbot_report_income_count">
+        <item quantity="one">• Count: %1$d transaction</item>
+        <item quantity="other">• Count: %1$d transactions</item>
+    </plurals>
     <string name="chatbot_report_top_sources">📋 Top sources:</string>
-    <string name="chatbot_report_units_line">• Count: %1$s units</string>
-    <string name="chatbot_units_short">%1$s units</string>
+    <string name="chatbot_report_units_line">• Quantity: %1$s</string>
+    <string name="chatbot_unknown_unit">%1$s (unit unknown)</string>
     <string name="chatbot_report_product_not_found">📦 I couldn\'t find an exact product for \'%1$s\' during %2$s.</string>
     <string name="chatbot_report_product_intro_group">📦 Expense on variants of \'%1$s\' during %2$s:</string>
     <string name="chatbot_report_product_intro_exact">📦 Expense on \'%1$s\' during %2$s:</string>
-    <string name="chatbot_report_matches">• Matches: %1$d lines · %2$d variants</string>
+    <string name="chatbot_report_matches">• Matching lines (%1$d) · Variants (%2$d)</string>
     <string name="chatbot_report_breakdown_product">Product breakdown:</string>
-    <string name="chatbot_report_more_variants">  • +%1$d more variants</string>
+    <plurals name="chatbot_report_more_variants">
+        <item quantity="one">  • %1$d more variant</item>
+        <item quantity="other">  • %1$d more variants</item>
+    </plurals>
     <string name="chatbot_report_by_store">By store:</string>
-    <string name="chatbot_report_more_stores">  • +%1$d more stores</string>
+    <plurals name="chatbot_report_more_stores">
+        <item quantity="one">  • %1$d more store</item>
+        <item quantity="other">  • %1$d more stores</item>
+    </plurals>
     <string name="chatbot_report_no_products">📦 There are no products recorded during %1$s.</string>
     <string name="chatbot_report_most_bought">🏆 Most purchased (by frequency):</string>
     <string name="chatbot_report_highest_spend">💸 Highest spend by product:</string>
-    <string name="chatbot_report_total_products">📊 Total products: %1$d items - %2$s</string>
+    <plurals name="chatbot_report_total_products">
+        <item quantity="one">📊 %1$d product · %2$s</item>
+        <item quantity="other">📊 %1$d products · %2$s</item>
+    </plurals>
     <string name="chatbot_report_products_header">📦 Products for %1$s:</string>
     <string name="chatbot_report_no_store">No store</string>
     <string name="chatbot_report_no_purchases_any_period">🛒 I couldn\'t find purchases in %1$s in any recorded period.</string>
@@ -95,8 +116,12 @@
     <string name="chatbot_report_breakdown_line">  • %1$s: %2$s</string>
     <string name="chatbot_report_provider_total">%1$s: %2$s · %3$s</string>
     <string name="chatbot_report_month_amount">  • %1$s: %2$s</string>
-    <string name="chatbot_report_product_line">  • %1$s: %2$s units · %3$s</string>
-    <string name="chatbot_report_ranked_product">  %1$s. %2$s: %3$d units - %4$s</string>
+    <string name="chatbot_report_product_line">  • %1$s: %2$s · %3$s</string>
+    <string name="chatbot_report_ranked_product">  %1$s. %2$s: %3$s · %4$s</string>
+    <plurals name="chatbot_item_count">
+        <item quantity="one">%1$s unit</item>
+        <item quantity="other">%1$s units</item>
+    </plurals>
     <string name="chatbot_report_ranked_product_amount">  %1$s. %2$s: %3$s</string>
     <string name="total_partial">Partial total</string>
     <string name="total_unavailable">Unavailable</string>
@@ -106,10 +131,13 @@
     <string name="chatbot_response_unavailable">This response could not be displayed. Check your recorded transactions before sending it again.</string>
     <string name="chatbot_retry_incomplete">Retry response</string>
     <string name="exchange_refresh_failed">Exchange rates could not be refreshed. Please try again.</string>
-        <string name="chatbot_monthly_summary">📦 %1$s: %2$s per month on average · %3$s total in %4$d purchases (%5$d months with data)</string>
+        <string name="chatbot_monthly_summary">📦 %1$s · Monthly average %2$s · Total %3$s · Purchases (%4$d) · Months with data (%5$d)</string>
     <string name="chatbot_monthly_line">• %1$s: %2$s</string>
     <string name="chatbot_ranking_title">📊 Ranking by %1$s · %2$s</string>
-    <string name="chatbot_ranking_line">%1$d. %2$s: %3$s (%4$d movements)</string>
+    <plurals name="chatbot_ranking_line">
+        <item quantity="one">%1$d. %2$s: %3$s (%4$d transaction)</item>
+        <item quantity="other">%1$d. %2$s: %3$s (%4$d transactions)</item>
+    </plurals>
     <string name="chatbot_compare_line">• %1$s: %2$s</string>
     <string name="chatbot_compare_result">Difference: %1$s · %2$s</string>
     <string name="chatbot_movement_line">%1$s: %2$s · %3$s · %4$s</string>

@@ -47,10 +47,10 @@ internal fun resolveFinAiAssistantMarkColors(
 internal fun FinAiAssistantMark(
     inkColor: Color,
     accentColor: Color,
-    modifier: Modifier = Modifier.size(24.dp)
+    modifier: Modifier = Modifier
 ) {
     Spacer(
-        modifier = modifier.drawWithCache {
+        modifier = modifier.size(24.dp).drawWithCache {
             val scale = minOf(size.width, size.height) / 24f
             val offsetX = (size.width - 24f * scale) / 2f
             val offsetY = (size.height - 24f * scale) / 2f

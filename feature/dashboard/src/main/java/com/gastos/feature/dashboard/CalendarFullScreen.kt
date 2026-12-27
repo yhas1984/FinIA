@@ -11,9 +11,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -360,7 +360,7 @@ fun CalendarFullScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
-                                imageVector = if (item.isExpense) Icons.Default.ReceiptLong else Icons.Default.Payments,
+                                imageVector = if (item.isExpense) Icons.AutoMirrored.Filled.ReceiptLong else Icons.Default.Payments,
                                 contentDescription = null,
                                 tint = if (item.isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                             )

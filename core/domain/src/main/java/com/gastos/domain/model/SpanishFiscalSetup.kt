@@ -47,6 +47,11 @@ enum class SpecialOperation {
  * [confirmedAt] nulo significa «sin contestar» y deja el libro en genérico.
  */
 @Serializable
+enum class ReferenceTurnover {
+    NO_ACTIVITY, BELOW_85000, FROM_85000_TO_249999, AT_LEAST_250000
+}
+
+@Serializable
 data class SpanishFiscalSetup(
     /** País fiscal elegido. Solo España habilita los modelos estatales. */
     val country: String? = null,
@@ -66,7 +71,12 @@ data class SpanishFiscalSetup(
     val prior130NegativeBalance: Double? = null,
     val year: Int = 2026,
     /** Marca de elección explícita. Null = no contestado. */
-    val confirmedAt: Long? = null
+    val confirmedAt: Long? = null,
+    val turnover2025: ReferenceTurnover? = null,
+    val fullRefund2025: Boolean? = null,
+    val specialPayment036: Boolean? = null,
+    /** Confirmed snapshots only. Each stored profile has an empty history. */
+    val history: Map<Int, SpanishFiscalSetup> = emptyMap()
 ) {
     private val common get() = territory == FiscalTerritory.COMUN && indirectTerritory == FiscalTerritory.COMUN
 
@@ -85,6 +95,35 @@ data class SpanishFiscalSetup(
     )
 
     /** 303 solo con territorio común, autónomo PF, ED/EDS, IVA general y operaciones soportadas. */
+    fun forYear(target: Int): SpanishFiscalSetup? = if (year == target) this
+        else history[target]?.takeIf { it.year == target && it.isConfirmed }
+
+    fun withHistoryFrom(saved: SpanishFiscalSetup): SpanishFiscalSetup {
+        val snapshots = (saved.history + (saved.year to saved)).filter { (key, profile) ->
+            key != year && profile.year == key && profile.isConfirmed
+        }
+        return copy(history = snapshots.mapValues { it.value.copy(history = emptyMap()) })
+    }
+
+    fun draftForYear(target: Int): SpanishFiscalSetup = forYear(target)?.copy(history = history)
+        ?: copy(year = target, confirmedAt = null, previousYearNetIncome = null,
+            prior130PaidOverride = null, prior130NegativeBalance = null, exempt130By70 = null,
+            turnover2025 = null, fullRefund2025 = null, specialPayment036 = null)
+
+    val requiresRefundAnswer get() = year == 2027 && turnover2025 == ReferenceTurnover.BELOW_85000
+    val requires036Answer get() = year == 2027 && (turnover2025 == ReferenceTurnover.FROM_85000_TO_249999 ||
+        (requiresRefundAnswer && fullRefund2025 == false))
+    val referenceComplete get() = year != 2027 || (turnover2025 != null &&
+        (!requiresRefundAnswer || fullRefund2025 != null) && (!requires036Answer || specialPayment036 != null))
+    val rate130: Int? get() = when {
+        year == 2026 -> 20
+        year != 2027 || !referenceComplete -> null
+        requiresRefundAnswer && fullRefund2025 == true -> null
+        requires036Answer && specialPayment036 == true -> null
+        turnover2025 == ReferenceTurnover.AT_LEAST_250000 -> 20
+        else -> 19
+    }
+
     val supports303: Boolean
         get() = confirmedAt != null && country.equals("ES", ignoreCase = true) && common &&
             contributorType == FiscalContributorType.AUTONOMO_PF &&
@@ -102,7 +141,7 @@ data class SpanishFiscalSetup(
             irpfRegime in setOf(IrpfRegime.ED_NORMAL, IrpfRegime.ED_SIMPLIFICADA) &&
             vatRegime == VatRegime.GENERAL &&
             activity in setOf(FiscalActivityType.PROFESIONAL, FiscalActivityType.EMPRESARIAL) &&
-            !(exempt130By70 == true && exemptionApplies) && !unsupportedOperations
+            !(exempt130By70 == true && exemptionApplies) && !unsupportedOperations && rate130 != null
 
     val supportsAnyModel: Boolean get() = supports303 || supports130
 
@@ -121,7 +160,6 @@ data class SpanishFiscalSetup(
                 FiscalTerritory.CEUTA, FiscalTerritory.MELILLA -> "En Ceuta y Melilla el impuesto indirecto es el IPSI (001/420), no el IVA. Este libro no lo calcula."
                 FiscalTerritory.BIZKAIA, FiscalTerritory.GIPUZKOA, FiscalTerritory.ALAVA, FiscalTerritory.NAVARRA ->
                     "Tu territorio tiene IVA e IRPF forales (303/300/F-69 y 130 foral). Este libro no calcula modelos forales."
-                else -> null
             }
             indirectTerritory != null && indirectTerritory != FiscalTerritory.COMUN ->
                 "El territorio del IVA no coincide con el de IRPF. Revisa tu domicilio fiscal con un gestor."
@@ -132,8 +170,7 @@ data class SpanishFiscalSetup(
                 VatRegime.RECARGO -> "Como minorista en recargo de equivalencia no liquidas el 303 por esas ventas y el 130 no se calcula con este perfil. El libro queda en modo genérico."
                 VatRegime.REAGP -> "En el régimen especial agrario no repercutes IVA y el 130 usa el apartado agrícola 08–11. Este libro no lo calcula: el bloque 303/130 queda en modo genérico."
                 VatRegime.CRITERIO_CAJA -> "El criterio de caja exige las casillas 62/63/74/75 y devengo por cobro/pago. Este libro no lo calcula: el bloque 303/130 queda en modo genérico."
-                VatRegime.REDA -> "El REDA sustituye los 303 trimestrales por una declaración anual y está pendiente de convalidación. El bloque 303/130 queda en modo genérico."
-                else -> null
+                VatRegime.REDA -> "El REDA sustituye los 303 trimestrales por una declaración anual. El bloque 303/130 queda en modo genérico."
             }
             irpfRegime == IrpfRegime.MODULOS -> "En módulos el pago fraccionado es el 131, no el 130, y el 303 no se calcula con este perfil. El libro queda en modo genérico."
             activity == FiscalActivityType.AGRICOLA ->
@@ -146,8 +183,16 @@ data class SpanishFiscalSetup(
                         .joinToString(", ") { it.humanLabel() } +
                     "). Esas casillas no se calculan; consulta 59/60/120/122/123/124 y 349/369 con tu gestor."
             exempt130By70 == true && exemptionApplies ->
-                "No estás obligado al 130 si el 70 % de tus ingresos profesionales del año anterior tuvo retención. Se muestra solo el 303."
-            year != 2026 -> "Los parámetros de $year (RDL 43/2026 pendiente de convalidación) no se aplican como definitivos."
+                "No estás obligado al 130 si el 70 % de tus ingresos profesionales del año anterior tuvo retención." +
+                    if (supports303) " Se muestra solo el 303." else ""
+            year == 2027 && !referenceComplete ->
+                "Confirma los datos de referencia de 2025 y la opción de pago para estimar el 130 de 2027."
+            requiresRefundAnswer && fullRefund2025 == true ->
+                "Exoneración del 130 de 2027 por cifra de negocios y devolución en 2025."
+            requires036Answer && specialPayment036 == true ->
+                "Modalidad especial elegida en el 036. Consulta el pago domiciliado en la AEAT."
+            year == 2027 -> "Estimación del 130 de 2027 con referencia a 2025. El 303 de 2027 queda fuera del alcance."
+            year != 2026 -> "Ejercicio $year fuera del alcance del cálculo."
             else -> null
         }
     }

@@ -1,5 +1,6 @@
 package com.gastos.storage
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
@@ -52,19 +53,19 @@ class InvoiceImageStorage @Inject constructor(
     fun isManaged(uri: String?): Boolean {
         if (uri.isNullOrBlank()) return false
         return runCatching {
-            val file = fileFor(Uri.parse(uri))
+            val file = fileFor(uri.toUri())
             file.parentFile?.canonicalFile == imageDir.canonicalFile
         }.getOrDefault(false)
     }
 
     fun delete(uri: String?): Boolean {
-        if (!isManaged(uri)) return false
-        return runCatching { fileFor(Uri.parse(uri)).delete() }.getOrDefault(false)
+        if (uri == null || !isManaged(uri)) return false
+        return runCatching { fileFor(uri.toUri()).delete() }.getOrDefault(false)
     }
 
     fun managedFile(uri: String?): File? {
-        if (!isManaged(uri)) return null
-        return runCatching { fileFor(Uri.parse(uri)) }
+        if (uri == null || !isManaged(uri)) return null
+        return runCatching { fileFor(uri.toUri()) }
             .getOrNull()
             ?.takeIf(File::isFile)
     }

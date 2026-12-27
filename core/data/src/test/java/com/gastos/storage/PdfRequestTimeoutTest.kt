@@ -12,6 +12,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PdfRequestTimeoutTest {
     @Test fun `internal deadline reports retryable failure and releases request`() = runTest {
         var released = false

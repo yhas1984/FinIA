@@ -1,14 +1,15 @@
 plugins {
     alias(libs.plugins.kotlin.serialization)
     id("com.android.library")
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.google.devtools.ksp)
     alias(libs.plugins.hilt.android)
 }
 
 android {
     namespace = "com.gastos.domain"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 26

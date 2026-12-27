@@ -1,5 +1,9 @@
 package com.gastos.data.account
 
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import java.time.Instant
+import com.gastos.domain.account.SubscriptionInfo
 import android.content.Context
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.QuotaSnapshot
@@ -25,6 +29,88 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountSubscriptionManagerRefreshTest {
+
+    @Test
+    fun `an expired Play period is verified once even if the cached JWT is still valid`(): Unit = runBlocking {
+        val now: Long = System.currentTimeMillis()
+        val ended = SubscriptionInfo("finai_ai_150", "mensual", "ACTIVA", finPeriodoPlay = Instant.ofEpochMilli(now).toString())
+        val renewed: SubscriptionInfo = ended.copy(finPeriodoPlay = Instant.ofEpochMilli(now + 300_000).toString())
+        val state = MutableStateFlow(AccountSessionState(sessionToken = "old", sessionExpiresAtMillis = now + 600_000, subscription = ended))
+        val store: AccountSessionStore = mockk(relaxed = true)
+        every { store.state } returns state
+        coEvery { store.saveVerifiedSubscription(any(), any(), any(), any(), any(), any()) } coAnswers {
+            state.value = state.value.copy(sessionToken = "fresh", subscription = renewed)
+        }
+        val auth: AccountAuthRepository = mockk()
+        coEvery { auth.currentIdToken(false) } returns "user"
+        val api: FinAiApiClient = mockk()
+        coEvery { api.checkDeviceSlot("user") } returns ApiResult.Success(Unit)
+        coEvery { api.verifySubscription("user", any()) } returns ApiResult.Success(
+            VerifiedSubscription("fresh", null, renewed, QuotaSnapshot(), false)
+        )
+        val purchases: AccountPurchaseProvider = mockk()
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(SubscriptionPurchase("original", "finai_ai_150", "mensual"))
+        val manager = AccountSubscriptionManager(mockk<Context>(relaxed = true), auth, api, store, purchases)
+        val tokens: List<String?> = List(3) { async { manager.sessionToken(false) } }.awaitAll()
+        assertTrue(tokens.all { it == "fresh" })
+        coVerify(exactly = 1) { api.verifySubscription("user", match { it.purchaseToken == "original" }) }
+        coVerify(exactly = 1) { api.checkDeviceSlot("user") }
+    }
+
+    @Test
+    fun `refresh returns the successful status of the renewed token`() = runBlocking {
+        val store = mockk<AccountSessionStore>(relaxed = true)
+        every { store.state } returns MutableStateFlow(AccountSessionState(sessionToken = "old"))
+        coEvery { store.setSubscription(any()) } just Runs
+        coEvery { store.setManagedEnabled(any()) } just Runs
+        coEvery { store.setNeedsRelink(any()) } just Runs
+        coEvery { store.updateQuota(any()) } just Runs
+        coEvery { store.setWarning(any()) } just Runs
+
+        val auth = mockk<AccountAuthRepository>(relaxed = true)
+        coEvery { auth.currentIdToken(any()) } returns "id"
+        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
+        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(
+            SubscriptionPurchase("purchase", "finai_ai", "mensual")
+        )
+        val api = mockk<FinAiApiClient>(relaxed = true)
+        coEvery { api.checkDeviceSlot(any()) } returns ApiResult.Success(Unit)
+        coEvery { api.subscriptionStatus("old", false, any()) } returns ApiResult.Failure(
+            httpStatus = 401,
+            code = "TOKEN_INVALIDO",
+            message = "Sesión caducada"
+        )
+        coEvery { api.verifySubscription(any(), any()) } returns ApiResult.Success(
+            VerifiedSubscription(
+                sessionToken = "new",
+                expiresAt = null,
+                subscription = null,
+                quota = QuotaSnapshot(),
+                aviso80 = false
+            )
+        )
+        coEvery { api.subscriptionStatus("new", false, any()) } returns ApiResult.Success(
+            SubscriptionStatus(
+                estado = "ACTIVA",
+                subscription = null,
+                quota = QuotaSnapshot(),
+                aviso80 = false,
+                manualFallback = true,
+                byokFallback = false
+            )
+        )
+
+        val result = AccountSubscriptionManager(
+            context = mockk<Context>(relaxed = true),
+            auth = auth,
+            api = api,
+            store = store,
+            purchases = purchases
+        ).refreshStatus()
+        coVerify(exactly = 1) { store.setManagedEnabled(true) }
+        assertTrue("Expected successful retry but received $result", result is ApiResult.Success)
+    }
+
 
     @Test
     fun `an inactive status clears the old subscription and needs relink`() = runBlocking {

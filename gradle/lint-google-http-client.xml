@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Only the two unused SslUtils callbacks in this exact upstream binary.
+         FinAI uses the default NetHttpTransport. R8 must discard these helpers
+         before release (see app/proguard-rules.pro). Re-evaluate on every update. -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore regexp="[/\\]a6d4fa5ccafb377d8533a9c05e1771c87a1d16dd[/\\]google-http-client-2\.2\.1\.jar$" />
+    </issue>
+</lint>

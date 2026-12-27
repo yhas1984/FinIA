@@ -75,6 +75,21 @@ class DocumentCaptureDatabaseTest {
         } finally { database.close() }
     }
 
+    @Test fun sameInvoiceOnAnotherPhotoWithDifferentCountrySpellingRequiresReview() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val invoices = InvoiceRepositoryImpl(database.invoiceDao(), database.productDao(), database)
+            invoices.insertInvoice(invoice().copy(paisCodigo = "Espana", nifEmisor = null))
+            try {
+                invoices.insertInvoice(invoice().copy(paisCodigo = "España", nifEmisor = null))
+                fail("The second scan must be reviewed before saving")
+            } catch (duplicate: DuplicateDocumentException) {
+                assertEquals(DuplicateStrength.POSSIBLE, duplicate.matches.single().strength)
+            }
+            assertEquals(1, database.invoiceDao().getInvoiceCount())
+        } finally { database.close() }
+    }
+
     @Test fun editsExcludeSelfAndReindexWhileCrossTypeMatchesRequireReview() = runBlocking {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {

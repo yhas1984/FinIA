@@ -126,11 +126,40 @@ class SpanishFiscalSetupTest {
         assertTrue(withNormalOperations.supports130)
     }
 
-    @Test fun `2027 keeps 130 conservative and disables 303`() {
+    @Test fun `2027 requires confirmed reference data and disables 303`() {
         val nextYear = common.copy(year = 2027)
         assertFalse(nextYear.supports303)
-        assertTrue(nextYear.supports130)
-        assertTrue(nextYear.modelWarning()!!.contains("RDL 43/2026"))
+        assertFalse(nextYear.supports130)
+        assertTrue(nextYear.modelWarning()!!.contains("2025"))
+        assertTrue(nextYear.copy(turnover2025 = ReferenceTurnover.NO_ACTIVITY).supports130)
+    }
+
+    @Test fun `2027 ordinary rates require the correct 2025 band and census choice`() {
+        val next = common.copy(year = 2027)
+        val small = next.copy(turnover2025 = ReferenceTurnover.BELOW_85000)
+        assertFalse(small.supports130)
+        assertFalse(small.copy(fullRefund2025 = true).supports130)
+        assertFalse(small.copy(fullRefund2025 = false).supports130)
+        assertEquals(19, small.copy(fullRefund2025 = false, specialPayment036 = false).rate130)
+        val medium = next.copy(turnover2025 = ReferenceTurnover.FROM_85000_TO_249999)
+        assertFalse(medium.supports130)
+        assertFalse(medium.copy(specialPayment036 = true).supports130)
+        assertEquals(19, medium.copy(specialPayment036 = false).rate130)
+        assertEquals(20, next.copy(turnover2025 = ReferenceTurnover.AT_LEAST_250000).rate130)
+        assertFalse(next.copy(year = 2028).supportsAnyModel)
+    }
+
+    @Test fun `year change clears tax inputs and never nests earlier snapshots`() {
+        val first = common.copy(previousYearNetIncome = 8_500.0, exempt130By70 = true)
+        val draft = first.draftForYear(2027)
+        assertNull(draft.previousYearNetIncome)
+        assertNull(draft.exempt130By70)
+        assertFalse(draft.isConfirmed)
+        val next = draft.copy(confirmedAt = 2L, exempt130By70 = false, turnover2025 = ReferenceTurnover.NO_ACTIVITY)
+            .withHistoryFrom(first)
+        assertEquals(first, next.forYear(2026))
+        assertEquals(first, next.draftForYear(2026).withHistoryFrom(next).copy(history = emptyMap()))
+        assertTrue(next.draftForYear(2026).withHistoryFrom(next).forYear(2027)!!.history.isEmpty())
     }
 
     @Test fun `particular and societies are outside the model block`() {

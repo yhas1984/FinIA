@@ -1,19 +1,23 @@
 package com.gastos.feature.backup
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Logout
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,8 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,10 +68,6 @@ fun BackupScreen(
     var confirmSheetsAction by rememberSaveable { mutableStateOf<String?>(null) }
     var exportMode by rememberSaveable { mutableStateOf(BackupMode.DATA_ONLY) }
     var showPasswordSetup by rememberSaveable { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
-    var passwordConfirmation by remember { mutableStateOf("") }
-    var passwordValidationError by remember { mutableStateOf<String?>(null) }
-    var restorePassword by remember { mutableStateOf("") }
     var showDeleteCloudConfirmation by rememberSaveable { mutableStateOf(false) }
     var externalLinkError by remember { mutableStateOf<String?>(null) }
     var showProDataPrompt by rememberSaveable { mutableStateOf(false) }
@@ -121,11 +119,32 @@ fun BackupScreen(
         }
     }
 
-    // Launcher para Google Sign-In con permisos de Sheets.
+    val scope = rememberCoroutineScope()
+    var signingIn by remember { mutableStateOf(false) }
     val signInLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
+        contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        viewModel.handleSignInResult(result.data)
+        scope.launch {
+            try {
+                viewModel.handleSignInResult(result.data.takeIf { result.resultCode == android.app.Activity.RESULT_OK })
+            } finally {
+                signingIn = false
+            }
+        }
+    }
+    val signIn: () -> Unit = {
+        if (!signingIn) scope.launch {
+            signingIn = true
+            var awaitingResult = false
+            try {
+                viewModel.beginSignIn { resolution ->
+                    signInLauncher.launch(IntentSenderRequest.Builder(resolution).build())
+                    awaitingResult = true
+                }
+            } finally {
+                if (!awaitingResult) signingIn = false
+            }
+        }
     }
 
     if (showReportDialog) {
@@ -324,7 +343,7 @@ fun BackupScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
-                            onClick = { signInLauncher.launch(viewModel.getSignInIntent()) },
+                            onClick = signIn,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null)
@@ -473,7 +492,7 @@ fun BackupScreen(
                             Text(stringResource(R.string.unlock_premium_backup_action))
                         }
                         !uiState.isSignedIn -> OutlinedButton(
-                            onClick = { signInLauncher.launch(viewModel.getSignInIntent()) },
+                            onClick = signIn,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(stringResource(R.string.connect_google_action)) }
                         !uiState.isBackupKeyConfigured -> Button(
@@ -573,7 +592,7 @@ fun BackupScreen(
                         }
                     } else if (!uiState.isSignedIn) {
                         OutlinedButton(
-                            onClick = { signInLauncher.launch(viewModel.getSignInIntent()) },
+                            onClick = signIn,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -582,14 +601,7 @@ fun BackupScreen(
                         }
                     } else {
                         if (uiState.hasSheetLink) {
-                            Button(onClick = { viewModel.exportToSheets() }, enabled = !uiState.isExportingSheets,
-                                modifier = Modifier.fillMaxWidth()) {
-                                if (uiState.isExportingSheets) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary)
-                                else Icon(Icons.Default.Sync, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(if (uiState.isExportingSheets) R.string.sheets_syncing_changes else R.string.sync_changes))
-                            }
+                            LinkedSheetsSyncButton(uiState.isExportingSheets) { viewModel.exportToSheets() }
                             if (uiState.sheetsRecoveryPaused) Text(stringResource(R.string.sheets_recovery_pause), style = MaterialTheme.typography.bodySmall)
 
                         } else {
@@ -940,31 +952,20 @@ fun BackupScreen(
     }
 
     if (showPasswordSetup) {
+        val password = remember { TextFieldState() }
+        val passwordConfirmation = remember { TextFieldState() }
+        var passwordValidationError by remember { mutableStateOf<Int?>(null) }
         AlertDialog(
             onDismissRequest = { showPasswordSetup = false },
             title = { Text(stringResource(R.string.recovery_password_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.recovery_password_help_text))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(stringResource(R.string.password_label)) },
-                        visualTransformation = rememberTimedPasswordVisualTransformation(password),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = passwordConfirmation,
-                        onValueChange = { passwordConfirmation = it },
-                        label = { Text(stringResource(R.string.confirm_password_label)) },
-                        visualTransformation = rememberTimedPasswordVisualTransformation(passwordConfirmation),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        singleLine = true
-                    )
+                    BackupPasswordField(password, stringResource(R.string.password_label))
+                    BackupPasswordField(passwordConfirmation, stringResource(R.string.confirm_password_label))
                     passwordValidationError?.let { message ->
                         Text(
-                            text = message,
+                            text = stringResource(message),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -972,27 +973,21 @@ fun BackupScreen(
                 }
             },
             confirmButton = {
-                val tooShortMessage = stringResource(R.string.backup_password_too_short)
-                val mismatchMessage = stringResource(R.string.backup_password_mismatch)
                 TextButton(onClick = {
-                    passwordValidationError = when {
-                        password.length < 8 -> tooShortMessage
-                        password != passwordConfirmation -> mismatchMessage
-                        else -> null
-                    }
+                    passwordValidationError = validateBackupPassword(password.text, passwordConfirmation.text)
                     if (passwordValidationError != null) return@TextButton
-                    viewModel.configureBackupPassword(password, passwordConfirmation)
-                    password = ""
-                    passwordConfirmation = ""
-                    passwordValidationError = null
+                    viewModel.configureBackupPassword(password.text.toString(), passwordConfirmation.text.toString())
+                    password.clearText()
+                    passwordConfirmation.clearText()
                     showPasswordSetup = false
                 }) { Text(stringResource(R.string.save_action)) }
             },
-            dismissButton = { TextButton(onClick = { passwordValidationError = null; showPasswordSetup = false }) { Text(stringResource(R.string.cancel_action)) } }
+            dismissButton = { TextButton(onClick = { showPasswordSetup = false }) { Text(stringResource(R.string.cancel_action)) } }
         )
     }
 
     uiState.pendingRestore?.let { pending ->
+        val restorePassword = remember(pending) { TextFieldState() }
         val running = uiState.restoreState as? BackupRestoreState.Running
         AlertDialog(
             onDismissRequest = { if (running == null) viewModel.dismissRestore() },
@@ -1007,14 +1002,10 @@ fun BackupScreen(
                         color = MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.SemiBold
                     )
-                    OutlinedTextField(
-                        value = restorePassword,
-                        onValueChange = { restorePassword = it },
-                        label = { Text(stringResource(R.string.recovery_password_title)) },
-                        visualTransformation = rememberTimedPasswordVisualTransformation(restorePassword),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        enabled = running == null,
-                        singleLine = true
+                    BackupPasswordField(
+                        restorePassword,
+                        stringResource(R.string.recovery_password_title),
+                        enabled = running == null
                     )
                     uiState.restoreSheetsImpact?.let { impact ->
                         Text(stringResource(R.string.restore_sheets_scope, impact.expenses, impact.incomes))
@@ -1037,10 +1028,10 @@ fun BackupScreen(
                 } else if (running == null) {
                     TextButton(
                         onClick = {
-                            viewModel.restorePendingBackup(context, restorePassword)
-                            restorePassword = ""
+                            viewModel.restorePendingBackup(context, restorePassword.text.toString())
+                            restorePassword.clearText()
                         },
-                        enabled = restorePassword.length >= 8 && !uiState.isLoading
+                        enabled = restorePassword.text.length >= 8 && !uiState.isLoading
                     ) { Text(stringResource(R.string.replace_and_restore_action)) }
                 }
             },
@@ -1079,7 +1070,7 @@ private fun openTrustedUrl(
     rawUrl: String,
     allowedHosts: Set<String>
 ): String? {
-    val uri = Uri.parse(rawUrl)
+    val uri = rawUrl.toUri()
     val host = uri.host?.lowercase(Locale.ROOT)
     if (uri.scheme != "https" || host !in allowedHosts) {
         return context.getString(R.string.invalid_link_message)
@@ -1133,4 +1124,18 @@ internal fun maskEmail(email: String): String {
     val domain = email.substring(at)
     val prefix = local.take(2)
     return "$prefix***$domain"
+}
+
+@Composable
+internal fun LinkedSheetsSyncButton(syncing: Boolean, onSync: () -> Unit) {
+    Button(onClick = onSync, enabled = !syncing, modifier = Modifier.fillMaxWidth()) {
+        if (syncing) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary)
+        } else {
+            Icon(Icons.Default.Sync, contentDescription = null)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(if (syncing) R.string.sheets_syncing_changes else R.string.sync_changes))
+    }
 }

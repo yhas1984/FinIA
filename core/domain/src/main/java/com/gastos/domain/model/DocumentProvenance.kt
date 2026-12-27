@@ -75,14 +75,15 @@ object DocumentEnrichment {
             notas = previous.notas, createdAt = previous.createdAt, financialRevision = previous.financialRevision + 1,
             manualAmountAdjusted = previous.manualAmountAdjusted)
         val old = previous.evidence?.document
-        val document = value.evidence?.document?.copy(date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(date)), issuer = merchant, currency = currency,
+        val captured = value.evidence?.document
+        val document = captured?.copy(date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(date)), issuer = merchant, currency = currency,
             number = value.numeroFactura, taxBase = value.baseImponible, vatAmount = value.cuotaIva, vatPercent = value.ivaPercent,
             issuerTaxId = value.nifEmisor, recipientTaxId = value.nifReceptor,
-            lines = select("lines", old?.lines?.takeIf { it.isNotEmpty() }, value.evidence?.document?.lines?.takeIf { it.isNotEmpty() }).orEmpty(),
-            linesComplete = select("linesComplete", old?.linesComplete, value.evidence?.document?.linesComplete), taxes = taxes, taxesComplete = select("taxesComplete", old?.taxesComplete, value.evidence?.document?.taxesComplete), country = value.paisCodigo,
-            withholdingAmount = select("withholdingAmount", old?.withholdingAmount, value.evidence?.document?.withholdingAmount),
-            discount = select("discount", old?.discount, value.evidence?.document?.discount), priceBasis = select("priceBasis", old?.priceBasis, value.evidence?.document?.priceBasis),
-            withholdingPercent = value.irpfPercent.takeIf { value.evidence?.document?.withholdingPercent != null || it != 0.0 }, category = value.categoria, subcategory = value.subcategoria)
+            lines = select("lines", old?.lines?.takeIf { it.isNotEmpty() }, captured.lines.takeIf { it.isNotEmpty() }).orEmpty(),
+            linesComplete = select("linesComplete", old?.linesComplete, captured.linesComplete), taxes = taxes, taxesComplete = select("taxesComplete", old?.taxesComplete, captured.taxesComplete), country = value.paisCodigo,
+            withholdingAmount = select("withholdingAmount", old?.withholdingAmount, captured.withholdingAmount),
+            discount = select("discount", old?.discount, captured.discount), priceBasis = select("priceBasis", old?.priceBasis, captured.priceBasis),
+            withholdingPercent = value.irpfPercent.takeIf { captured.withholdingPercent != null || it != 0.0 }, category = value.categoria, subcategory = value.subcategoria)
         return InvoiceEnrichment(value.copy(evidence = mergeEvidence(previous.evidence, value.evidence, document, conflicts, keepExisting)), conflicts.distinct())
     }
 

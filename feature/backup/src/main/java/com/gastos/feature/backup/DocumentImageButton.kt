@@ -7,11 +7,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
-import androidx.compose.material.icons.automirrored.filled.NavigateBefore
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.ui.Alignment
@@ -32,7 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.gastos.common.image.calculateImageSampleSize
 import kotlinx.coroutines.CancellationException
@@ -180,7 +180,7 @@ internal fun ZoomableDocument(bitmap: Bitmap, page: Int, zoom: DocumentZoomState
         zoom.scale = value.takeIf { it.isFinite() }?.coerceIn(1f, 6f) ?: 1f
         clampPan()
     }
-    val transform = rememberTransformableState { zoomFactor, pan, _ ->
+    val transform = rememberTransformableState { _, zoomFactor, pan, _ ->
         setZoom(zoom.scale * zoomFactor)
         zoom.panX += pan.x
         zoom.panY += pan.y

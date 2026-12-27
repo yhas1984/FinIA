@@ -1,5 +1,6 @@
 package com.gastos.data.account
 
+import com.gastos.domain.account.AiSessionAccess
 import android.content.Context
 import com.gastos.domain.account.AccountSessionState
 import com.gastos.domain.account.QuotaSnapshot
@@ -46,20 +47,20 @@ class AccountSubscriptionManager @Inject constructor(
     override val state: StateFlow<AccountSessionState> = store.state
     override val sessionState: StateFlow<AccountSessionState> = store.state
 
+    // A Play period can end before the session token expires. Re-check under the mutex
+    // so concurrent callers share the verification of a renewal with the same purchase token.
+    private fun cachedSessionToken(): String? {
+        val session: AccountSessionState = store.state.value
+        val nowMs: Long = System.currentTimeMillis()
+        if (AiSessionAccess.playPeriodEnded(session.subscription?.finPeriodoPlay, nowMs)) return null
+        val expiry: Long? = session.sessionExpiresAtMillis
+        return session.sessionToken?.takeIf { expiry == null || expiry > nowMs + TOKEN_MARGIN_MS }
+    }
+
     override suspend fun sessionToken(forceRefresh: Boolean): String? {
-        val current = store.state.value
-        val expiry = current.sessionExpiresAtMillis
-        val tokenValid = current.sessionToken != null &&
-            (expiry == null || expiry > System.currentTimeMillis() + 30_000L)
-        if (!forceRefresh && tokenValid) return current.sessionToken
+        if (!forceRefresh) cachedSessionToken()?.let { return it }
         return refreshMutex.withLock {
-            if (!forceRefresh) {
-                val cached = store.state.value
-                val cachedExpiry = cached.sessionExpiresAtMillis
-                val stillValid = cached.sessionToken != null &&
-                    (cachedExpiry == null || cachedExpiry > System.currentTimeMillis() + 30_000L)
-                if (stillValid) return@withLock cached.sessionToken
-            }
+            if (!forceRefresh) cachedSessionToken()?.let { return@withLock it }
             refreshLocked()?.sessionToken
         }
     }
@@ -206,15 +207,15 @@ class AccountSubscriptionManager @Inject constructor(
                     result.code == "TOKEN_INVALIDO" -> {
                         val refreshed = refreshMutex.withLock { refreshLocked() }?.sessionToken
                         if (refreshed != null && refreshed != token) {
-                            when (val retried = api.subscriptionStatus(refreshed, refresh = false)) {
+                            val retried = api.subscriptionStatus(refreshed, refresh = false)
+                            when (retried) {
                                 is ApiResult.Success -> applyStatus(retried.value)
                                 is ApiResult.Failure -> handleDefinitiveFailure(retried)
                             }
-                        } else if (!store.state.value.deviceUnlinked) {
-                            // Si /session ya marcó el dispositivo como expulsado, no se pisa
-                            // con el copy de inactividad real.
-                            markSubscriptionInactive()
+                            return retried
                         }
+                        // Only a definitive rejection during refresh invalidates the purchase.
+                        // A network failure cannot establish that the subscription has ended.
                     }
                 }
                 result
@@ -456,6 +457,7 @@ class AccountSubscriptionManager @Inject constructor(
         result.httpStatus == 403 && result.code == "DISPOSITIVO_NO_VINCULADO"
 
     private companion object {
+        const val TOKEN_MARGIN_MS: Long = 30_000L
         const val PREMIUM_PRODUCT_ID = "finai_premium"
         const val DEVICE_UNLINKED_MESSAGE =
             "Este móvil ya no está entre los 3 vinculados a tu IA. Recupéralo para volver a usarla."

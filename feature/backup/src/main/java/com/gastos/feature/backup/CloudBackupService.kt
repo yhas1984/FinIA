@@ -24,12 +24,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class CloudBackupService @Inject constructor(
-    @ApplicationContext private val context: Context,
+class CloudBackupService internal constructor(
+    private val context: Context,
     private val archiveService: BackupArchiveService,
     private val sheetsExportService: SheetsExportService,
-    private val premiumStatus: PremiumStatusProvider
+    private val premiumStatus: PremiumStatusProvider,
+    private val namespace: java.util.UUID?
 ) {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        archiveService: BackupArchiveService,
+        sheetsExportService: SheetsExportService,
+        premiumStatus: PremiumStatusProvider
+    ) : this(context, archiveService, sheetsExportService, premiumStatus, null)
+
+    // A separate QA namespace keeps the upload journal, discovery and retention disjoint.
+    private val backupKind = namespace?.let { "qa-$it" } ?: PROPERTY_VALUE
+    private val journalDirectory = namespace?.let { "cloud-upload-$it" } ?: "cloud-upload"
     private val backupMutex = Mutex()
 
     suspend fun createBackup(): CloudBackupInfo = withContext(Dispatchers.IO) {
@@ -40,7 +51,7 @@ class CloudBackupService @Inject constructor(
             }
             val accountKey = accountKey()
             val drive = driveService(accountKey)
-            val directory = File(context.noBackupFilesDir, "cloud-upload").apply { check(isDirectory || mkdirs()) }
+            val directory = File(context.noBackupFilesDir, journalDirectory).apply { check(isDirectory || mkdirs()) }
             val journal = CloudBackupUploadJournal(directory)
             var pending = journal.read(accountKey)
             val recovered = pending != null
@@ -73,12 +84,12 @@ class CloudBackupService @Inject constructor(
                 }
             }
             val confirmed = requireNotNull(remote)
-            check(confirmed.md5Checksum == upload.md5 && confirmed.appProperties?.get(PROPERTY_KIND) == PROPERTY_VALUE) { "CLOUD_UPLOAD_IDENTITY_MISMATCH" }
+            check(confirmed.md5Checksum == upload.md5 && confirmed.appProperties?.get(PROPERTY_KIND) == backupKind) { "CLOUD_UPLOAD_IDENTITY_MISMATCH" }
             val info = confirmed.toCloudBackupInfo().copy(accountKey = accountKey, recoveredUpload = recovered)
             journal.clear(accountKey)
             source.delete()
             var maintenanceWarning = false
-            try { pruneOldBackups(drive) }
+            try { if (namespace == null) pruneOldBackups(drive) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 maintenanceWarning = true
@@ -149,7 +160,7 @@ class CloudBackupService @Inject constructor(
         var page: String? = null
         do {
             val result = drive.files().list().setSpaces(APP_DATA_FOLDER)
-                .setQ("trashed=false and appProperties has { key='$PROPERTY_KIND' and value='$PROPERTY_VALUE' }")
+                .setQ("trashed=false and appProperties has { key='$PROPERTY_KIND' and value='$backupKind' }")
                 .setOrderBy("createdTime desc").setPageSize(100).setPageToken(page)
                 .setFields("nextPageToken,files($FILE_FIELDS)").execute()
             backups += result.files.orEmpty().mapNotNull { runCatching { it.toCloudBackupInfo() }.getOrNull() }
@@ -176,7 +187,6 @@ class CloudBackupService @Inject constructor(
             context.getString(R.string.reconnect_google_permission_backup)
         }
         val selectedAccount = account.account
-            ?: throw IllegalStateException(context.getString(R.string.selected_google_account_unavailable))
         val credential = GoogleAccountCredential.usingOAuth2(
             context,
             listOf(DriveScopes.DRIVE_APPDATA)
@@ -193,7 +203,7 @@ class CloudBackupService @Inject constructor(
     }
 
     private fun BackupPreview.toProperties(): Map<String, String> = mapOf(
-        PROPERTY_KIND to PROPERTY_VALUE,
+        PROPERTY_KIND to backupKind,
         "formatVersion" to BACKUP_FORMAT_VERSION.toString(),
         "createdAt" to createdAt.toString(),
         "appVersion" to appVersionName,

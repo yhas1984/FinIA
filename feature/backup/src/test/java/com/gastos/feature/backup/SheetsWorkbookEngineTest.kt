@@ -90,7 +90,7 @@ class SheetsWorkbookEngineTest {
             .write(listOf(invoice),emptyList(),emptyList(), initializeFilters = true)
         val filter = batches.single().requests.mapNotNull { it.setBasicFilter?.filter }
             .single { it.range.sheetId == 0 }
-        assertEquals(34, filter.range.endColumnIndex)
+        assertEquals(39, filter.range.endColumnIndex)
         assertTrue(filter.criteria.containsKey("1"))
     }
 
@@ -111,6 +111,77 @@ class SheetsWorkbookEngineTest {
         assertTrue(cells.contains("303"))
         assertTrue(cells.contains("Resultado del régimen general (46)"))
         assertTrue(cells.contains("130"))
+    }
+
+    @Test fun `restored fiscal tabs clear stale tails without writing into personal columns or tabs`() = runTest {
+        prepare()
+        val tabs = listOf("Trimestres" to SheetMetadata.TRIMESTRES, "Notas" to SheetMetadata.NOTAS)
+            .mapIndexed { index, (title, key) ->
+                Sheet().setProperties(SheetProperties().setSheetId(index + 6).setTitle(title).setHidden(true)
+                    .setGridProperties(GridProperties().setRowCount(1000).setColumnCount(10)))
+                    .setDeveloperMetadata(listOf(DeveloperMetadata().setMetadataKey(SheetMetadata.KEY).setMetadataValue(key)))
+            }
+        every { api.spreadsheets().get("book").setIncludeGridData(false).execute() } returns
+            Spreadsheet().setSheets(metadataSheets() + tabs)
+        val reports = listOf(SheetsSchema.trimestresHeaders, SheetsSchema.notasHeaders).map { headers ->
+            val rows = List(121) { row ->
+                when (row) {
+                    0 -> listOf("Personal") + headers
+                    120 -> listOf("Keep", "Obsolete", 99.0)
+                    else -> emptyList()
+                }
+            }
+            ValueRange().setValues(rows)
+        }
+        every {
+            api.spreadsheets().values().batchGet("book").setRanges(capture(requestedRanges))
+                .setValueRenderOption("UNFORMATTED_VALUE").setDateTimeRenderOption("SERIAL_NUMBER").execute()
+        } returns BatchGetValuesResponse().setValueRanges(List(4) { ValueRange() } + reports)
+        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO, SheetsFiscalProfile.GENERIC)
+            .write(emptyList(), emptyList(), emptyList())
+        val updates = batches.flatMap { it.requests }.mapNotNull { it.updateCells }
+        assertTrue(updates.none { it.start.sheetId == 5 })
+        assertEquals(6, requestedRanges.last().size)
+        val expenseFilter = batches.flatMap { it.requests }.mapNotNull { it.setBasicFilter?.filter }
+            .single { it.range.sheetId == 0 }
+        assertEquals(39, expenseFilter.range.endColumnIndex)
+        assertTrue(expenseFilter.criteria.containsKey("1"))
+        for (id in 6..7) {
+            val writes = updates.filter { it.start.sheetId == id }
+            assertTrue(writes.all { it.start.columnIndex > 0 })
+            assertTrue(writes.any { it.start.rowIndex == 1 })
+            val tail = writes.single { it.start.rowIndex == 120 }
+            assertTrue(tail.rows.single().getValues().all { it.userEnteredValue == null })
+        }
+    }
+
+    @Test fun `receipt and income separate surcharges while taxes retain both original bases`() = runTest {
+        prepare()
+        every { rates.convertWithMeta(any(), "EUR", "EUR") } answers {
+            ExchangeRateProvider.ConvertResult(firstArg(), 1.0, null, wasNative = true)
+        }
+        val taxes = listOf(
+            DocumentTax("IVA", 21.0, 100.0, 21.0, TaxTreatment.TAXABLE),
+            DocumentTax("Recargo de equivalencia", 5.2, 100.0, 5.2, TaxTreatment.TAXABLE)
+        )
+        val expense = Invoice(id = 1, fecha = 1, proveedor = "Shop", tipo = InvoiceType.GASTO, total = 126.2, taxes = taxes)
+        val income = Income(id = 2, fecha = 1, concepto = "Income", monto = 126.2, taxes = taxes)
+        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO)
+            .write(listOf(expense), listOf(income), emptyList())
+        val state = FakeSheetState(emptyMap())
+        batches.forEach(state::apply)
+        assertEquals(listOf(100.0, 21.0, 21.0, 5.2), state.values(0)[1].subList(5, 9))
+        assertEquals(listOf(100.0, 21.0, 21.0), state.values(1)[1].subList(28, 31))
+        val components = state.values(3).drop(1)
+        assertEquals(4, components.size)
+        assertTrue(components.all { it[6] == 100.0 })
+        assertEquals(listOf(5.2, 5.2, 21.0, 21.0), components.map { it[7] as Double }.sorted())
+        for (locale in SheetsSchema.LocaleCode.entries) {
+            val generic = SheetsSchema.expenseRow(expense, conversion.copy(locale = locale))
+            assertEquals(100.0, generic[5])
+            assertEquals(21.0, generic[7])
+            assertEquals(5.2, generic[8])
+        }
     }
 
     @Test fun `applied timeout retry updates document at existing row without duplicate append`() = runTest {
@@ -146,6 +217,24 @@ class SheetsWorkbookEngineTest {
         assertTrue(dataRows(2,1).isEmpty())
         assertTrue(dataRows(3,1).isNotEmpty())
         assertTrue(dataRows(3,2).isEmpty())
+    }
+
+    @Test fun `an incremental replacement cannot reuse a product belonging to a shared remote UUID`() = runTest {
+        val uuid = "shared"
+        val income = Income(id = 1, fecha = 1, concepto = "Income", monto = 1.0, documentUuid = uuid)
+        val old = Product(id = 1, invoiceId = 1, descripcion = "Original", precioUnitario = 1.0)
+        prepare(
+            incomes = listOf(descriptor.ingresosHeaders, SheetsSchema.incomeRow(income, conversion)),
+            products = listOf(descriptor.productosHeaders, SheetsSchema.productRow(old, "Owner", "EUR", conversion, uuid, 1))
+        )
+        val new = Invoice(id = 2, fecha = 2, proveedor = "New", tipo = InvoiceType.GASTO, total = 2.0)
+        SheetsWorkbookEngine(api, "book", conversion).write(
+            listOf(new), emptyList(), listOf(old.copy(id = 2, invoiceId = 2)),
+            deletions = setOf(SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS, uuid))
+        )
+        val productUpdates = batches.flatMap { it.requests }.mapNotNull { it.updateCells }
+            .filter { it.start.sheetId == 2 && it.start.rowIndex > 0 }
+        assertEquals(listOf(2), productUpdates.map { it.start.rowIndex })
     }
 
     @Test fun `income deletion never clears an expense with the same UUID`() = runTest {
@@ -259,7 +348,7 @@ class SheetsWorkbookEngineTest {
         val header = batches.flatMap { it.requests }.mapNotNull { it.updateCells }
             .first { it.start.sheetId == 0 && it.start.rowIndex == 0 }
             .rows.single().getValues()
-        assertEquals(34, header.size)
+        assertEquals(39, header.size)
         assertEquals("Retención IRPF (€)", header[30].userEnteredValue.stringValue)
         assertEquals("Actividad o personal", header[31].userEnteredValue.stringValue)
         assertEquals("IVA deducible (sí/no)", header[32].userEnteredValue.stringValue)
@@ -334,6 +423,17 @@ class SheetsWorkbookEngineTest {
         assertEquals(expected - descriptor.recibidasTitle, added)
         assertEquals(expected, added + descriptor.recibidasTitle)
         assertTrue(requests.none { it.addSheet?.properties?.title?.startsWith("Hoja") == true })
+    }
+
+    @Test fun `incomplete grid response cannot authorize removal of default tabs`() = runTest {
+        prepareTwoDefaultSheets()
+        every { api.spreadsheets().get("book").setIncludeGridData(true).setRanges(any()).execute() } returns
+            Spreadsheet().setSheets(emptyList())
+        val result = runCatching {
+            SheetsWorkbookEngine(api, "book", conversion).write(emptyList(), emptyList(), emptyList(), initializeWorkbook = true)
+        }
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("SHEETS_EXTRA_SHEET_CONTENT"))
+        assertTrue(batches.isEmpty())
     }
 
     @Test fun `extra default sheet with data aborts before any delete`() = runTest {
@@ -549,7 +649,7 @@ class SheetsWorkbookEngineTest {
         val state = FakeSheetState(emptyMap())
         val allInvoices = listOf(repsol, cafe)
         val allIncomes = listOf(income)
-        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO, setup = setup)
+        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO, setup = setup, now = { q4Date })
             .write(
                 invoices = allInvoices, incomes = emptyList(), products = emptyList(),
                 summaryInvoices = allInvoices, summaryIncomes = allIncomes
@@ -571,7 +671,7 @@ class SheetsWorkbookEngineTest {
         // Sync 3: borrado incremental de Repsol manteniendo Consultoria + Cafe en el libro.
         batches.clear()
         val afterDelete = FakeSheetState(emptyMap())
-        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO, setup = setup)
+        SheetsWorkbookEngine(api, "book", conversion, SheetsFiscalProfile.ES_AUTONOMO, setup = setup, now = { q4Date })
             .write(
                 invoices = emptyList(), incomes = emptyList(), products = emptyList(),
                 deletions = setOf(SheetsDocumentKey(RemoteSyncTarget.EXPENSE_SHEETS, repsol.documentUuid)),

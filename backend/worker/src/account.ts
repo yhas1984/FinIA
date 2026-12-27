@@ -161,40 +161,38 @@ export async function deleteAccount(request: Request, env: Env, deps: Deps): Pro
       tombstone_hasta_ms: nowMs + PENDING_TOMBSTONE_MS,
     });
     tx.delete(`users/${user.uid}`);
-
-    const linked = await tx.query("entitlements", { field: "uid", op: "==", value: user.uid }, 500);
-    for (const row of linked) {
-      const ent = normalizeEntitlement(row.data);
-      const tokenHash = ent?.token_hash || row.path.split("/").pop() || "";
-      tx.set(row.path, {
-        token_hash: tokenHash,
-        product_id: ent?.product_id ?? "",
-        tipo: ent?.tipo ?? "one_time",
-        estado: ent?.estado ?? "INACTIVA",
-        created_at: ent?.created_at || nowIso,
-        updated_at: nowIso,
-        retener_hasta_ms: nowMs + FIVE_YEARS_MS,
-      });
-    }
-
-    const quotas = await tx.query("ai_quotas", { field: "uid", op: "==", value: user.uid }, 500);
-    for (const row of quotas) {
-      const rest = { ...row.data };
-      delete rest.uid;
-      tx.set(row.path, rest);
-    }
-
-    const idempotency = await tx.query(
-      "ai_idempotency",
-      { field: "uid", op: "==", value: user.uid },
-      500,
-    );
-    for (const row of idempotency) {
-      const rest = { ...row.data };
-      delete rest.uid;
-      tx.set(row.path, rest);
-    }
   });
+
+  // Block new links first. Every committed page drops its uid, so a retry
+  // naturally resumes at the first remaining row, even after an interruption.
+  const pageSize = 250;
+  for (const collection of ["entitlements", "ai_quotas", "ai_idempotency"]) {
+    let count: number;
+    do {
+      count = await deps.firestore.runTransaction(async (tx) => {
+        const rows = await tx.query(collection, { field: "uid", op: "==", value: user.uid }, pageSize);
+        for (const row of rows) {
+          if (collection === "entitlements") {
+            const ent = normalizeEntitlement(row.data);
+            tx.set(row.path, {
+              token_hash: ent?.token_hash || row.path.split("/").pop() || "",
+              product_id: ent?.product_id ?? "",
+              tipo: ent?.tipo ?? "one_time",
+              estado: ent?.estado ?? "INACTIVA",
+              created_at: ent?.created_at || nowIso,
+              updated_at: nowIso,
+              retener_hasta_ms: nowMs + FIVE_YEARS_MS,
+            });
+          } else {
+            const rest = { ...row.data };
+            delete rest.uid;
+            tx.set(row.path, rest);
+          }
+        }
+        return rows.length;
+      });
+    } while (count === pageSize);
+  }
 
   try {
     await deleteFirebaseAuthUser(env, deps.fetch, user.uid);

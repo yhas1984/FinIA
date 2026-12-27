@@ -1,4 +1,3 @@
-@file:Suppress("DEPRECATION")
 package com.gastos.di
 
 import android.os.SystemClock
@@ -7,7 +6,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,12 +39,15 @@ class DemoRecordingControllerTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("recordDemo") == "true")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        check(context.packageName == "com.gastos.ingresos.dev")
+        val isolated = context.packageName == "com.gastos.ingresos.uitest.dev"
+        check(isolated || context.packageName == "com.gastos.ingresos.dev")
         val app = EntryPointAccessors.fromApplication(context, LiveAccountTestEntryPoint::class.java)
         val secure = SecureStorage(context)
         val staging = "demo_recording_temporary_key"
         val folder = File(context.getExternalFilesDir(null), "demo-control").apply { mkdirs() }
-        if (InstrumentationRegistry.getArguments().getString("resetDemo") == "true") {
+        val reset = InstrumentationRegistry.getArguments().getString("resetDemo") == "true"
+        check(!isolated || !reset)
+        if (reset) {
             val key = secure.getString(SecureStorage.KEY_GEMINI_API_KEY)
             check(key.isNotBlank())
             secure.putString(staging, key)
@@ -67,10 +69,13 @@ class DemoRecordingControllerTest {
         File(folder, "ready").writeText("ready")
         var last = ""
         try {
-            val deadline = SystemClock.elapsedRealtime() + 3 * 60 * 60 * 1000L
+            // Exercise the real control loop on a fresh install without resetting data or recording a screen.
+            val commands = if (isolated) listOf("status", "records", "stop").iterator() else null
+            val deadline = SystemClock.elapsedRealtime() + if (isolated) 30_000L else 3 * 60 * 60 * 1000L
             while (SystemClock.elapsedRealtime() < deadline) {
                 val commandFile = File(folder, "command.json")
-                val raw = commandFile.takeIf { it.exists() }?.readText()
+                val raw = commands?.next()?.let { JSONObject().put("id", it).put("action", it).toString() }
+                    ?: commandFile.takeIf { it.exists() }?.readText()
                 if (raw.isNullOrBlank() || raw == last) { delay(150); continue }
                 last = raw
                 val command = JSONObject(raw)
@@ -145,6 +150,8 @@ class DemoRecordingControllerTest {
                             speech.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                                 override fun onStart(id: String?) {}
                                 override fun onDone(id: String?) { finished.countDown() }
+                                override fun onError(id: String?, errorCode: Int) { finished.countDown() }
+                                @Deprecated("Required by UtteranceProgressListener for legacy engines")
                                 override fun onError(id: String?) { finished.countDown() }
                             })
                             val voice = File(folder, "voice.wav")
@@ -161,8 +168,17 @@ class DemoRecordingControllerTest {
                     // Compose exceptions can contain field values: never serialize their messages.
                     result.put("ok", false).put("errorType", error.javaClass.simpleName)
                 }
+                if (isolated) {
+                    check(result.getBoolean("ok"))
+                    when (command.getString("action")) {
+                        "status" -> check(result.getInt("expenses") == 0 && result.getInt("incomes") == 0 &&
+                            !result.getBoolean("googleConnected") && !result.getBoolean("geminiConfigured"))
+                        "records" -> check(result.getJSONArray("expenses").length() == 0 && result.getJSONArray("incomes").length() == 0)
+                    }
+                }
                 File(folder, "result.json").writeText(result.toString())
             }
+            check(commands?.hasNext() != true)
         } finally { scenario.close() }
     }
 }

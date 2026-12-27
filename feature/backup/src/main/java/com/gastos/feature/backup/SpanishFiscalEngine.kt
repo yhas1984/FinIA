@@ -9,7 +9,6 @@ import com.gastos.domain.model.InvoiceDocumentKind
 import com.gastos.domain.model.InvoiceType
 import com.gastos.domain.model.IrpfRegime
 import com.gastos.domain.model.SpanishFiscalSetup
-import com.gastos.domain.model.TaxEffect
 import com.gastos.domain.model.TaxTreatment
 import com.gastos.domain.model.VatDeductible
 import com.gastos.domain.model.mergeIncomes
@@ -61,6 +60,7 @@ data class Fiscal303(
     val boxes: Map<String, BigDecimal> = emptyMap(),
     val unclassifiedExpenses: Int = 0,
     val unclassifiedIncomes: Int = 0,
+    val outputWithheld: BigDecimal = ZERO_MONEY,
     val outputBlock: VatBlock = VatBlock(),
     val inputBlock: VatBlock = VatBlock()
 )
@@ -127,7 +127,6 @@ data class QuarterFiscalSummary(
  */
 object SpanishFiscalEngine {
     private val MADRID: TimeZone = TimeZone.getTimeZone("Europe/Madrid")
-    private val TWENTY = BigDecimal("20")
     private val ZERO = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
 
     private data class Boxes(val base: String, val rate: String, val quota: String)
@@ -145,45 +144,45 @@ object SpanishFiscalEngine {
         invoices: List<Invoice>,
         incomes: List<Income>,
         manual: FiscalManualInputs = FiscalManualInputs(year, quarter),
-        setup: SpanishFiscalSetup? = null
+        setup: SpanishFiscalSetup? = null,
+        cutoff: Long = Long.MAX_VALUE,
+        manualInputsFor: ((Int, Int) -> FiscalManualInputs)? = null
     ): QuarterFiscalSummary {
         require(quarter in 1..4) { "trimestre fuera de rango" }
         val period = VatPeriodCalculator.quarter(year, quarter, MADRID)
-        val mergedIncomes = mergeIncomes(invoices, incomes)
-        fun inPeriod(timestamp: Long) = timestamp >= period.startInclusive && timestamp < period.endExclusive
-
-        val businessIncomes = mergedIncomes.filter {
-            it.activityScope == FiscalActivity.BUSINESS && inPeriod(it.fecha) && it.moneda.equals("EUR", true)
+        val profile = setup?.forYear(year) ?: if (setup != null || year != 2026) SpanishFiscalSetup(year = year) else null
+        val started = period.startInclusive <= cutoff
+        val active303 = started && (profile?.supports303 ?: true)
+        val active130 = started && (profile?.supports130 ?: true)
+        val inputs = manual.validatedFor(year, quarter)
+        val yearStart = startOfYear(year)
+        fun inYear(date: Long) = date in yearStart until period.endExclusive && date <= cutoff
+        fun inPeriod(date: Long) = date >= period.startInclusive && inYear(date)
+        val mergedIncomes = mergeIncomes(invoices, incomes).filter { inYear(it.fecha) }
+        val purchases = invoices.filter { it.tipo == InvoiceType.GASTO && inYear(it.fecha) }
+        val (ambiguousIncome, usableIncomes) = mergedIncomes.partition {
+            it.taxes.size > 1 && it.fiscalCharges().ambiguousBase
         }
-        val reviewIncomes = businessIncomes.filter { it.needsBaseReview }
-        val activityIncomes = businessIncomes.filterNot { it.needsBaseReview }
-        val unclassifiedIncomes = mergedIncomes.count {
-            inPeriod(it.fecha) && it.moneda.equals("EUR", true) && (
-                it.activityScope == FiscalActivity.UNKNOWN ||
-                    (it.activityScope == FiscalActivity.BUSINESS && it.vatTreatment == TaxTreatment.UNKNOWN)
-                )
+        val (ambiguousExpense, usableExpenses) = purchases.partition {
+            it.taxes.size > 1 && it.fiscalCharges().ambiguousBase
         }
-        val unclassifiedExpenses = invoices.count {
-            it.tipo == InvoiceType.GASTO && inPeriod(it.fecha) && it.moneda.equals("EUR", true) && (
-                it.activityScope == FiscalActivity.UNKNOWN ||
-                    (it.activityScope == FiscalActivity.BUSINESS && (
-                        it.vatDeductible == VatDeductible.UNKNOWN ||
-                            it.documentKind == InvoiceDocumentKind.UNKNOWN ||
-                            it.vatTreatment == TaxTreatment.UNKNOWN
-                        ))
-                )
+        val reviewIncomes = usableIncomes.filter {
+            it.activityScope == FiscalActivity.BUSINESS && it.moneda.equals("EUR", true) && it.needsBaseReview
         }
-        val foreignDocuments = (invoices.map { it.fecha to it.moneda } + mergedIncomes.map { it.fecha to it.moneda })
-            .count { (date, currency) -> inPeriod(date) && !currency.equals("EUR", true) }
-
-        // 303: solo gastos de actividad, justificados y con IVA deducible = YES.
-        val expenseInvoices = invoices.filter {
-            it.tipo == InvoiceType.GASTO && it.activityScope == FiscalActivity.BUSINESS &&
-                it.vatDeductible == VatDeductible.YES && inPeriod(it.fecha) &&
-                it.moneda.equals("EUR", true) && it.documentKind != InvoiceDocumentKind.TICKET
+        val activityIncomes = usableIncomes.filter { it.isFiscalIncome() && inPeriod(it.fecha) }
+        val pendingIncomes = usableIncomes.filter {
+            it.moneda.equals("EUR", true) && !it.needsBaseReview && (it.activityScope == FiscalActivity.UNKNOWN ||
+                (it.activityScope == FiscalActivity.BUSINESS && it.vatTreatment == TaxTreatment.UNKNOWN))
         }
-        // El resumen de IVA solo se usa para el devengado; el soportado se calcula con los
-        // porcentajes de afectación de cada gasto.
+        val unclassifiedIncomes = pendingIncomes.count { inPeriod(it.fecha) }
+        val unclassifiedExpenses = usableExpenses.count {
+            inPeriod(it.fecha) && it.moneda.equals("EUR", true) && (it.activityScope == FiscalActivity.UNKNOWN ||
+                (it.activityScope == FiscalActivity.BUSINESS && (it.vatDeductible == VatDeductible.UNKNOWN ||
+                    it.documentKind == InvoiceDocumentKind.UNKNOWN || it.vatTreatment == TaxTreatment.UNKNOWN)))
+        }
+        val foreignDocuments = purchases.count { !it.moneda.equals("EUR", true) } +
+            mergedIncomes.count { !it.moneda.equals("EUR", true) }
+        val expenseInvoices = usableExpenses.filter { inPeriod(it.fecha) && it.canDeductVat() }
         val outputVat = VatSummaryCalculator.summary(
             period = period,
             currency = "EUR",
@@ -192,58 +191,91 @@ object SpanishFiscalEngine {
             fiscalConfig = null
         )
         val inputBlock = buildInput(expenseInvoices)
-        val v303 = build303(outputVat, inputBlock, manual, unclassifiedExpenses, unclassifiedIncomes)
-        val v130 = build130(year, quarter, invoices, incomes, manual, setup, reviewIncomes.size)
-            .let { it.copy(unclassified = it.unclassified + unclassifiedIncomes + reviewIncomes.size) }
+        val v303 = build303(outputVat, inputBlock, inputs, unclassifiedExpenses, unclassifiedIncomes, activityIncomes)
+        val accumulated = build130(year, quarter, usableExpenses, usableIncomes, inputs, profile, reviewIncomes.size, manualInputsFor)
+        val pendingExpenses = accumulated.unclassified +
+            usableExpenses.count { it.activityScope == FiscalActivity.UNKNOWN && it.moneda.equals("EUR", true) }
+        val v130 = accumulated.copy(unclassified = pendingExpenses + pendingIncomes.size + reviewIncomes.size)
 
         val warnings = mutableListOf<String>()
-        outputVat.output.lines
+        val ambiguous = ambiguousIncome.count {
+            it.activityScope == FiscalActivity.BUSINESS && it.moneda.equals("EUR", true)
+        } + ambiguousExpense.count {
+            it.activityScope == FiscalActivity.BUSINESS && it.moneda.equals("EUR", true)
+        }
+        if (ambiguous > 0) warnings +=
+            "Documentos excluidos por bases de impuestos ambiguas ($ambiguous). Revisa el desglose y el total."
+        if (active303) outputVat.output.lines
             .filter { line -> line.base.signum() != 0 || line.quota.signum() != 0 }
-            .filter { line ->
-                line.rate.compareTo(BigDecimal("21")) != 0 && line.rate.compareTo(BigDecimal("10")) != 0 &&
-                    line.rate.compareTo(BigDecimal("4")) != 0 && line.rate.signum() != 0
-            }
-            .map { line -> "Tipo ${line.rate.stripTrailingZeros().toPlainString()} % fuera del MVP; revisa el documento" }
+            .filterNot { supportedRate(it.rate) }
+            .map { "303 parcial. Tipo ${it.rate.stripTrailingZeros().toPlainString()} % fuera del MVP. " +
+                "Cuota excluida de la 27 por ${it.quota.toPlainString()} €. Revisa el documento." }
             .distinct()
             .forEach(warnings::add)
-        if (unclassifiedExpenses > 0) warnings +=
-            "$unclassifiedExpenses gastos sin clasificar no se han deducido · Revisar (marca actividad y IVA deducible)."
-        if (unclassifiedIncomes > 0) warnings +=
-            "$unclassifiedIncomes ingresos sin clasificar no se han contado en 303/130 · Revisar."
+        if (active303 && unclassifiedExpenses > 0) warnings +=
+            "$unclassifiedExpenses gastos sin clasificar no se han deducido en el 303. Revisa actividad, justificante e IVA."
+        if (active303 && unclassifiedIncomes > 0) warnings +=
+            "$unclassifiedIncomes ingresos sin clasificar excluidos del 303 del trimestre."
+        if (active130 && pendingIncomes.isNotEmpty()) warnings +=
+            "${pendingIncomes.size} ingresos sin clasificar excluidos del acumulado del 130."
+        if (active130 && pendingExpenses > 0) warnings +=
+            "$pendingExpenses gastos pendientes de revisar excluidos del acumulado del 130."
         if (reviewIncomes.isNotEmpty()) warnings +=
             "${reviewIncomes.size} ingresos antiguos sin base fiscal: «revisar base». No se ha adivinado si «monto» era base o cobrado."
         if (foreignDocuments > 0) warnings +=
             "$foreignDocuments documentos en otra moneda no incluidos en 303/130 (MVP solo EUR)."
-        if (setup?.supports303 == false && setup.isConfirmed) setup.modelWarning()?.let(warnings::add)
-        if (setup?.supports130 == false && setup.isConfirmed && setup.supports303) setup.modelWarning()?.let(warnings::add)
-        if (year != 2026) warnings += "Parámetros $year: 20 % conservador; el RDL 43/2026 sigue pendiente de convalidación (posible 19 %)."
-        if (setup?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA && quarter == 4 && year == 2026)
-            warnings += "4T 2026: difícil justificación al 10 % y tope 3.000 €, pendiente de convalidación del RDL 43/2026."
-        if (v130.needsPreviousYearIncome)
+        val setupWarning = if (!started) "Este trimestre aún no ha comenzado."
+        else if (setup != null && setup.forYear(year) == null)
+            "Falta confirmar la situación fiscal de $year. Los datos de ${setup.year} no se aplican."
+        else profile?.modelWarning()
+        if (profile?.isConfirmed == true || (setup != null && setup.year != year)) setupWarning?.let(warnings::add)
+        if (active130 && profile?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA && quarter == 4 && year == 2026)
+            warnings += "4T 2026 · difícil justificación al 10 % con tope de 3.000 € (RDL 43/2026 convalidado)."
+        if (active130 && manual.hardToJustifyAdjustment.signum() != 0)
+            warnings += "Se ha omitido el antiguo ajuste manual de difícil justificación. Revisa el cálculo automático."
+        if (active130 && v130.needsPreviousYearIncome)
             warnings += "Falta el rendimiento neto del año anterior: casilla 13 = 0 hasta que lo confirmes."
 
         return QuarterFiscalSummary(
             period = period,
             v303 = v303,
             v130 = v130,
-            manual = manual,
-            supports303 = setup?.supports303 ?: true,
-            supports130 = setup?.supports130 ?: true,
-            setupConfirmed = setup?.isConfirmed ?: true,
-            setupWarning = setup?.modelWarning(),
-            parametersNote = "303/130 estimado (orientativo) · parámetros $year" +
-                if (year == 2026 && setup?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA && quarter == 4)
-                    " · RDL 43/2026 pendiente de convalidación" else "",
+            manual = inputs,
+            supports303 = active303,
+            supports130 = active130,
+            setupConfirmed = profile?.isConfirmed ?: true,
+            setupWarning = setupWarning,
+            parametersNote = "Estimación orientativa · parámetros $year" +
+                if (year == 2026 && profile?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA && quarter == 4)
+                    " · RDL 43/2026 convalidado" else "",
             warnings = warnings.distinct()
         )
     }
+
+    private fun FiscalManualInputs.validatedFor(targetYear: Int, q: Int): FiscalManualInputs {
+        if (year != targetYear || quarter != q) return FiscalManualInputs(targetYear, q)
+        return copy(hardToJustifyAdjustment = ZERO,
+            previous130Payments = previous130Payments?.takeIf { q > 1 && it.signum() >= 0 },
+            prior130NegativeBalance = if (q > 1) prior130NegativeBalance.max(ZERO) else ZERO)
+    }
+
+    private fun Income.isFiscalIncome() = activityScope == FiscalActivity.BUSINESS && moneda.equals("EUR", true) &&
+        !needsBaseReview && vatTreatment != TaxTreatment.UNKNOWN
+
+    private fun Invoice.canDeductVat() = tipo == InvoiceType.GASTO && activityScope == FiscalActivity.BUSINESS &&
+        moneda.equals("EUR", true) && vatDeductible == VatDeductible.YES && vatDeductiblePct > 0 &&
+        vatTreatment == TaxTreatment.TAXABLE &&
+        documentKind in setOf(InvoiceDocumentKind.COMPLETA, InvoiceDocumentKind.SIMPLIFICADA_CON_NIF)
+
+    private fun supportedRate(rate: BigDecimal) = RATE_BOXES.any { it.first.compareTo(rate) == 0 }
 
     private fun build303(
         vat: FiscalSummary,
         input: VatBlock,
         manual: FiscalManualInputs,
         unclassifiedExpenses: Int,
-        unclassifiedIncomes: Int
+        unclassifiedIncomes: Int,
+        incomes: List<Income>
     ): Fiscal303 {
         val lines = RATE_BOXES.map { (rate, boxes) ->
             val line = vat.output.lines.firstOrNull { it.rate.compareTo(rate) == 0 }
@@ -256,7 +288,15 @@ object SpanishFiscalEngine {
                 quota = line?.quota ?: ZERO
             )
         }
-        val result27 = vat.output.quota.setScale(2, RoundingMode.HALF_UP)
+        val result27 = lines.fold(ZERO) { sum, line -> sum + line.quota }
+        val output = if (vat.output.lines.all { supportedRate(it.rate) }) vat.output else VatBlock(
+            lines = vat.output.lines.filter { supportedRate(it.rate) },
+            base = lines.fold(ZERO) { sum, line -> sum + line.base },
+            quota = result27,
+            documents = incomes.count { income ->
+                VatSummaryCalculator.incomeComponents(income).taxable.any { supportedRate(it.rate) }
+            }
+        )
         val result45 = input.quota.setScale(2, RoundingMode.HALF_UP)
         val result46 = result27.subtract(result45).setScale(2, RoundingMode.HALF_UP)
         val result64 = result46
@@ -290,7 +330,7 @@ object SpanishFiscalEngine {
         }
         return Fiscal303(
             lines = lines,
-            outputBase = vat.output.base,
+            outputBase = output.base,
             outputQuota = result27,
             exemptBase = vat.outputExemptBase,
             outOfScopeBase = vat.outputOutOfScopeBase,
@@ -305,7 +345,8 @@ object SpanishFiscalEngine {
             boxes = boxes,
             unclassifiedExpenses = unclassifiedExpenses,
             unclassifiedIncomes = unclassifiedIncomes,
-            outputBlock = vat.output,
+            outputWithheld = vat.irpfWithheld,
+            outputBlock = output,
             inputBlock = input
         )
     }
@@ -321,6 +362,7 @@ object SpanishFiscalEngine {
                 components.forEach { component ->
                     val quota = component.quota.multiply(BigDecimal(pct))
                         .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+                    if (quota.signum() == 0) return@forEach
                     val acc = byRate.getOrPut(component.rate.setScale(2, RoundingMode.HALF_UP)) {
                         Accum(ZERO, ZERO, mutableSetOf())
                     }
@@ -333,11 +375,12 @@ object SpanishFiscalEngine {
                 val quota = invoice.cuotaIva ?: invoice.evidence?.document?.vatAmount
                 val rate = invoice.ivaPercent
                 if (base != null && quota != null && rate != null) {
-                    val acc = byRate.getOrPut(BigDecimal(rate).setScale(2, RoundingMode.HALF_UP)) {
+                    val deductible = BigDecimal.valueOf(quota).multiply(BigDecimal(pct))
+                        .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
+                    if (deductible.signum() == 0) return@forEachIndexed
+                    val acc = byRate.getOrPut(BigDecimal.valueOf(rate).setScale(2, RoundingMode.HALF_UP)) {
                         Accum(ZERO, ZERO, mutableSetOf())
                     }
-                    val deductible = BigDecimal(quota).multiply(BigDecimal(pct))
-                        .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
                     acc.base = acc.base.add(VatSummaryCalculator.money(base))
                     acc.quota = acc.quota.add(deductible)
                     acc.docs += index
@@ -352,7 +395,7 @@ object SpanishFiscalEngine {
             lines = lines,
             base = lines.fold(ZERO) { acc, line -> acc.add(line.base) }.setScale(2, RoundingMode.HALF_UP),
             quota = lines.fold(ZERO) { acc, line -> acc.add(line.quota) }.setScale(2, RoundingMode.HALF_UP),
-            documents = expenses.size
+            documents = byRate.values.flatMap { it.docs }.distinct().size
         )
     }
 
@@ -363,14 +406,13 @@ object SpanishFiscalEngine {
         incomes: List<Income>,
         manual: FiscalManualInputs,
         setup: SpanishFiscalSetup?,
-        toReview: Int
+        toReview: Int,
+        manualInputsFor: ((Int, Int) -> FiscalManualInputs)?
     ): Fiscal130 {
         val start = startOfYear(year)
-        val merged = mergeIncomes(invoices, incomes)
-        val ratePercent = TWENTY // 2026 y 2027 conservador; el RDL puede bajar al 19 % en 2027.
+        val ratePercent = BigDecimal(if (setup == null) 20 else setup.rate130 ?: 0)
         val edSimplified = setup?.irpfRegime == IrpfRegime.ED_SIMPLIFICADA
         val previousNet = setup?.previousYearNetIncome
-        val amortizations = manual.amortizations.max(BigDecimal.ZERO)
 
         fun monthEnd(q: Int): Long = VatPeriodCalculator.quarter(year, q, MADRID).endExclusive
         fun inUntil(timestamp: Long, q: Int) = timestamp >= start && timestamp < monthEnd(q)
@@ -381,34 +423,28 @@ object SpanishFiscalEngine {
          * anterior (ese solo alimenta la casilla 13). El ajuste manual solo puede cubrir el tope
          * que quede libre y nunca se aplica si el rendimiento corriente es ≤ 0.
          */
-        fun hardToJustify(q: Int, income01: BigDecimal, expenses: BigDecimal): BigDecimal {
+        fun hardToJustify(q: Int, income01: BigDecimal, expenses: BigDecimal, amortizations: BigDecimal): BigDecimal {
             if (!edSimplified) return ZERO
             val pct: BigDecimal
             val cap: BigDecimal
             if (year == 2026 && q == 4) {
-                pct = if (setup?.territory == FiscalTerritory.CEUTA) BigDecimal("15") else BigDecimal("10")
+                pct = if (setup.territory == FiscalTerritory.CEUTA) BigDecimal("15") else BigDecimal("10")
                 cap = BigDecimal("3000")
             } else {
-                pct = if (setup?.territory == FiscalTerritory.CEUTA) BigDecimal("10") else BigDecimal("5")
+                pct = if (setup.territory == FiscalTerritory.CEUTA) BigDecimal("10") else BigDecimal("5")
                 cap = BigDecimal("2000")
             }
             val rendimiento = income01.subtract(expenses).subtract(amortizations)
                 .max(BigDecimal.ZERO)
             if (rendimiento.signum() <= 0) return ZERO
-            val automatic = rendimiento.multiply(pct).divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
-                .min(cap)
-            val remaining = cap.subtract(automatic).max(BigDecimal.ZERO)
-            val adjustment = manual.hardToJustifyAdjustment.max(BigDecimal.ZERO).min(remaining)
-            return automatic.add(adjustment).min(cap).setScale(2, RoundingMode.HALF_UP)
+            return rendimiento.multiply(pct).divide(BigDecimal("100"), 2, RoundingMode.HALF_UP).min(cap)
         }
 
         data class Partial(val income: BigDecimal, val expenses: BigDecimal, val withheld: BigDecimal, val unclassified: Int)
 
-        fun partialFor(q: Int): Partial {
-            val activityIncomes = merged.filter {
-                it.activityScope == FiscalActivity.BUSINESS && !it.needsBaseReview &&
-                    inUntil(it.fecha, q) && it.moneda.equals("EUR", true)
-            }
+        fun partialFor(q: Int, inputs: FiscalManualInputs): Partial {
+            val amortizations = inputs.amortizations.max(BigDecimal.ZERO)
+            val activityIncomes = incomes.filter { it.isFiscalIncome() && inUntil(it.fecha, q) }
             val income01 = activityIncomes.fold(ZERO) { acc, income -> acc.add(baseOf(income)) }
                 .setScale(2, RoundingMode.HALF_UP)
             val withholdings = activityIncomes.fold(ZERO) { acc, income -> acc.add(withholdingOf(income)) }
@@ -421,7 +457,7 @@ object SpanishFiscalEngine {
                 val value = expenseOf(invoice)
                 if (value == null) { unclassified++; acc } else acc.add(value)
             }
-            val hardToJustify = hardToJustify(q, income01, invoiceExpenses)
+            val hardToJustify = hardToJustify(q, income01, invoiceExpenses, amortizations)
             val totalExpenses = invoiceExpenses
                 .add(amortizations)
                 .add(hardToJustify)
@@ -432,17 +468,17 @@ object SpanishFiscalEngine {
         // La 05 es la suma de las 07 positivas de los trimestres anteriores del mismo año, que a su
         // vez ya llevan su propia 05. Se recalcula la cadena completa (01–07) sin recursión infinita.
         var autoPrevious = ZERO
-        var current = partialFor(1)
-        var current07 = ZERO
         for (q in 1..quarter) {
-            current = partialFor(q)
+            val inputs = if (q == quarter) manual else manualInputsFor?.invoke(year, q)?.validatedFor(year, q)
+                ?: FiscalManualInputs(year, q)
+            val current = partialFor(q, inputs)
             val rate04 = if (current.income.subtract(current.expenses).signum() > 0) {
                 current.income.subtract(current.expenses).multiply(ratePercent)
                     .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
             } else ZERO
-            val previous = manual.previous130Payments?.setScale(2, RoundingMode.HALF_UP)
+            val previous = inputs.previous130Payments?.setScale(2, RoundingMode.HALF_UP)
                 ?: if (q == 1) ZERO else autoPrevious
-            current07 = rate04.subtract(previous).subtract(current.withheld).setScale(2, RoundingMode.HALF_UP)
+            val current07 = rate04.subtract(previous).subtract(current.withheld).setScale(2, RoundingMode.HALF_UP)
             if (q < quarter) autoPrevious = autoPrevious.add(current07.max(BigDecimal.ZERO))
             if (q == quarter) {
                 val net03 = current.income.subtract(current.expenses).setScale(2, RoundingMode.HALF_UP)
@@ -508,16 +544,18 @@ object SpanishFiscalEngine {
         set(year, Calendar.JANUARY, 1, 0, 0, 0)
     }.timeInMillis
 
-    private fun baseOf(income: Income): BigDecimal {
-        val explicit = income.evidence?.document?.taxBase
-        if (explicit != null && explicit > 0.0) return VatSummaryCalculator.money(explicit)
-        val components = VatSummaryCalculator.incomeComponents(income)
-        val componentBase = components.taxable.fold(ZERO) { acc, value -> acc.add(value.base) }
-        if (componentBase.signum() > 0) return componentBase
-        return VatSummaryCalculator.money(income.monto)
+    internal fun incomeBase(income: Income): BigDecimal? {
+        if (!income.isFiscalIncome() || (income.taxes.size > 1 && income.fiscalCharges().ambiguousBase)) return null
+        return baseOf(income)
     }
 
-    /** Misma retención que el resumen de IVA: 303 y 130 no pueden divergir. */
+    private fun baseOf(income: Income): BigDecimal {
+        income.fiscalCharges().base?.takeIf { it > 0.0 }?.let { return VatSummaryCalculator.money(it) }
+        val components = VatSummaryCalculator.incomeComponents(income)
+        val base = components.taxable.fold(components.exemptBase + components.outOfScopeBase) { acc, line -> acc + line.base }
+        return if (base.signum() > 0) base else VatSummaryCalculator.money(income.monto)
+    }
+
     private fun withholdingOf(income: Income): BigDecimal =
         VatSummaryCalculator.incomeComponents(income).withholding
 
@@ -525,33 +563,37 @@ object SpanishFiscalEngine {
      * Gasto computable del 130: base afectada al porcentaje de IRPF más el IVA no deducible.
      * Devuelve null si no hay base ni cuota y el tratamiento es UNKNOWN (no se adivina un 21 %).
      */
-    private fun expenseOf(invoice: Invoice): BigDecimal? {
+    internal fun deductibleVat(invoice: Invoice): BigDecimal {
+        if (!invoice.canDeductVat() || (invoice.taxes.size > 1 && invoice.fiscalCharges().ambiguousBase)) return ZERO
+        return buildInput(listOf(invoice)).quota
+    }
+
+    internal fun expenseOf(invoice: Invoice): BigDecimal? {
+        if (invoice.tipo != InvoiceType.GASTO || invoice.activityScope != FiscalActivity.BUSINESS ||
+            !invoice.moneda.equals("EUR", true) || invoice.documentKind == InvoiceDocumentKind.UNKNOWN ||
+            invoice.vatTreatment == TaxTreatment.UNKNOWN || invoice.vatDeductible == VatDeductible.UNKNOWN ||
+            (invoice.taxes.size > 1 && invoice.fiscalCharges().ambiguousBase)
+        ) return null
+        val breakdown = invoice.fiscalCharges()
         val components = VatSummaryCalculator.invoiceComponents(invoice).taxable
         val componentBase = components.fold(ZERO) { acc, value -> acc.add(value.base) }
         val componentQuota = components.fold(ZERO) { acc, value -> acc.add(value.quota) }
-        val explicitBase = invoice.baseImponible?.takeIf { it > 0.0 }?.let(VatSummaryCalculator::money)
-            ?: invoice.evidence?.document?.taxBase?.takeIf { it > 0.0 }?.let(VatSummaryCalculator::money)
-        val explicitQuota = invoice.cuotaIva?.let(VatSummaryCalculator::money)
+        val explicitBase = breakdown.base?.takeIf { it > 0.0 }?.let(VatSummaryCalculator::money)
+        val explicitQuota = breakdown.quota?.takeIf { breakdown.primary.isNotEmpty() }?.let(VatSummaryCalculator::money)
+            ?: invoice.cuotaIva?.let(VatSummaryCalculator::money)
             ?: invoice.evidence?.document?.vatAmount?.let(VatSummaryCalculator::money)
         val rate = invoice.ivaPercent
         val base = explicitBase
             ?: componentBase.takeIf { it.signum() > 0 }
             ?: when {
-                invoice.vatTreatment == TaxTreatment.UNKNOWN -> return null
+                invoice.vatTreatment != TaxTreatment.TAXABLE -> VatSummaryCalculator.money(invoice.total)
                 rate != null && rate > 0.0 -> VatSummaryCalculator.money(invoice.total / (1.0 + rate / 100.0))
                 else -> VatSummaryCalculator.money(invoice.total)
             }
-        val quota = explicitQuota
+        val quota = if (invoice.vatTreatment != TaxTreatment.TAXABLE) ZERO else explicitQuota
             ?: componentQuota.takeIf { it.signum() > 0 }
             ?: if (rate != null && rate > 0.0) VatSummaryCalculator.money(base.toDouble() * rate / 100.0) else ZERO
-        val vatPct = if (invoice.vatDeductible == VatDeductible.YES &&
-            invoice.documentKind != InvoiceDocumentKind.TICKET
-        ) invoice.vatDeductiblePct.coerceIn(0, 100) else 0
-        val nonDeductibleVat = quota.subtract(
-            quota.multiply(BigDecimal(vatPct)).divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
-        )
-        // La parte no deducible del IVA forma parte del gasto, pero solo en la proporción en que
-        // el gasto es afecto al IRPF: turismo 0 % → 0; ticket 100 % → base + IVA.
+        val nonDeductibleVat = quota.subtract(deductibleVat(invoice))
         val irpfPct = BigDecimal(invoice.irpfDeductiblePct.coerceIn(0, 100))
         return base.add(nonDeductibleVat).multiply(irpfPct)
             .divide(BigDecimal("100"), 2, RoundingMode.HALF_UP)
@@ -568,10 +610,11 @@ internal fun fiscalYearSummaries(
     invoices: List<Invoice>,
     incomes: List<Income>,
     setup: SpanishFiscalSetup?,
+    cutoff: Long = Long.MAX_VALUE,
     manualInputsFor: (Int, Int) -> FiscalManualInputs
 ): List<QuarterFiscalSummary> = (1..4).map { quarter ->
     SpanishFiscalEngine.calculate(year, quarter, invoices, incomes,
-        manualInputsFor(year, quarter), setup = setup)
+        manualInputsFor(year, quarter), setup = setup, cutoff = cutoff, manualInputsFor = manualInputsFor)
 }
 
 internal fun fiscalBookSummary(
@@ -584,12 +627,25 @@ internal fun fiscalBookSummary(
     manualInputsFor: ((Int, Int) -> FiscalManualInputs)? = null
 ): QuarterFiscalSummary {
     val madrid = TimeZone.getTimeZone("Europe/Madrid")
-    val period = VatPeriodCalculator.quarterOf(now, madrid)
+    val clock = VatPeriodCalculator.quarterOf(now, madrid)
+    val selected = setup?.takeIf { it.isConfirmed }?.year ?: clock.year
+    val period = when {
+        selected < clock.year -> VatPeriodCalculator.quarter(selected, 4, madrid)
+        selected > clock.year -> VatPeriodCalculator.quarter(selected, 1, madrid)
+        else -> clock
+    }
     val quarter = period.quarter ?: 1
     val current = SpanishFiscalEngine.calculate(
         period.year, quarter, invoices, incomes,
         manual ?: manualInputsFor?.invoke(period.year, quarter)
-            ?: FiscalManualInputs(period.year, quarter), setup = setup
+            ?: FiscalManualInputs(period.year, quarter), setup = setup, cutoff = now, manualInputsFor = manualInputsFor
+    )
+    if (selected > clock.year) return current.copy(
+        supports303 = false, supports130 = false,
+        warnings = listOf("El ejercicio $selected aún no ha comenzado. El histórico usa los perfiles confirmados de cada ejercicio.")
+    )
+    if (selected < clock.year) return current.copy(
+        warnings = current.warnings + "Cierre del ejercicio seleccionado ($selected). Revisa el ejercicio ${clock.year} en Ajustes."
     )
     val future = (invoices.map { it.fecha } + incomes.map { it.fecha }).count { it > now }
     return if (future == 0) current else current.copy(

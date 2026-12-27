@@ -1,5 +1,6 @@
 package com.gastos.feature.backup
 
+import androidx.core.content.edit
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,11 +28,14 @@ class CloudBackupPreferences @Inject constructor(
             val legacyEnabled = prefs.getBoolean(KEY_ENABLED, false)
             val knownAccount = context.getSharedPreferences(com.gastos.storage.UserLocalDataRegistry.SHEETS_SYNC_PREFERENCES, Context.MODE_PRIVATE)
                 .getString("last_account_key", null)?.takeIf(String::isNotBlank)
-            val migration = prefs.edit().putBoolean("account_scope_migrated", true)
-                .remove(KEY_ENABLED).remove(KEY_LAST_SUCCESS).remove(KEY_LAST_ERROR)
-                .putBoolean("legacy_consent_pending", legacyEnabled && knownAccount == null)
-            if (legacyEnabled && knownAccount != null) migration.putBoolean(key(KEY_ENABLED, knownAccount), true)
-            migration.apply()
+            prefs.edit {
+                putBoolean("account_scope_migrated", true)
+                remove(KEY_ENABLED)
+                remove(KEY_LAST_SUCCESS)
+                remove(KEY_LAST_ERROR)
+                putBoolean("legacy_consent_pending", legacyEnabled && knownAccount == null)
+                if (legacyEnabled && knownAccount != null) putBoolean(key(KEY_ENABLED, knownAccount), true)
+            }
         }
     }
     private val mutableStatus: MutableStateFlow<CloudBackupStatus> = MutableStateFlow(readStatus())
@@ -44,7 +48,7 @@ class CloudBackupPreferences @Inject constructor(
 
     fun selectAccount(account: String?) {
         activeAccount = account?.takeIf(String::isNotBlank)
-        prefs.edit().putString("active_account", activeAccount).apply()
+        prefs.edit { putString("active_account", activeAccount) }
         mutableStatus.value = readStatus()
     }
 
@@ -57,20 +61,23 @@ class CloudBackupPreferences @Inject constructor(
     )
 
     fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(key(KEY_ENABLED), enabled).remove("legacy_consent_pending").apply()
+        prefs.edit {
+            putBoolean(key(KEY_ENABLED), enabled)
+            remove("legacy_consent_pending")
+        }
         mutableStatus.value = readStatus()
     }
 
     fun recordSuccess(timestamp: Long, account: String? = activeAccount) {
-        prefs.edit()
-            .putLong(key(KEY_LAST_SUCCESS, account), timestamp)
-            .remove(key(KEY_LAST_ERROR, account))
-            .apply()
+        prefs.edit {
+            putLong(key(KEY_LAST_SUCCESS, account), timestamp)
+            remove(key(KEY_LAST_ERROR, account))
+        }
         mutableStatus.value = readStatus()
     }
 
     fun recordError(message: String, account: String? = activeAccount) {
-        prefs.edit().putString(key(KEY_LAST_ERROR, account), message.take(240)).apply()
+        prefs.edit { putString(key(KEY_LAST_ERROR, account), message.take(240)) }
         mutableStatus.value = readStatus()
     }
 

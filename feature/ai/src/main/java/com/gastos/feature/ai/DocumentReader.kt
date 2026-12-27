@@ -53,7 +53,7 @@ internal object DocumentReader {
             "tipo_iva" to "vatPercent", "retencion_irpf" to "withholdingPercent", "importe_retencion" to "withholdingAmount",
             "descuento" to "discount", "devengado" to "gross", "liquido" to "net", "base_cotizacion" to "contributionBase", "seguridad_social" to "socialSecurity")
         numericKeys.forEach { (key, field) ->
-            if (!json.isNull(key) && readNumber(json, key) == null) { invalid.add(field); originals[field] = json.opt(key).toString() }
+            if (!json.isNull(key) && readNumber(json, key) == null) { invalid.add(field); originals[field] = json.opt(key)?.toString().orEmpty() }
         }
         (0 until (products?.length() ?: 0)).forEach { index ->
             val line: JSONObject = products?.optJSONObject(index) ?: JSONObject()
@@ -61,7 +61,7 @@ internal object DocumentReader {
             mapOf("cantidad" to "quantity", "precio_unitario" to "unitPrice", "subtotal" to "subtotal", "iva_percent" to "vatPercent").forEach { (key, name) ->
                 if (!line.isNull(key) && readNumber(line, key) == null) {
                     val field: String = "lines.$index.$name"
-                    invalid.add(field); originals[field] = line.opt(key).toString()
+                    invalid.add(field); originals[field] = line.opt(key)?.toString().orEmpty()
                 }
             }
         }
@@ -101,7 +101,7 @@ internal object DocumentReader {
             if (row == null) { invalid.add("$prefix.$index"); return@forEach }
             mapOf("porcentaje" to "rate", "base" to "base", "importe" to "amount").forEach { (key, name) ->
                 if (!row.isNull(key) && readNumber(row, key) == null) {
-                    invalid.add("$prefix.$index.$name"); originals["$prefix.$index.$name"] = row.opt(key).toString()
+                    invalid.add("$prefix.$index.$name"); originals["$prefix.$index.$name"] = row.opt(key)?.toString().orEmpty()
                 }
             }
             if (readText(row, "tratamiento") !in TaxTreatment.entries.map { it.name } + null) invalid.add("$prefix.$index.treatment")

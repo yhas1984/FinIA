@@ -73,9 +73,9 @@ class SheetsMigrationTest {
                 after[column] = value
             }
         }
-        assertEquals(personal.size + 4, after.size)
+        assertEquals(personal.size + 9, after.size)
         assertEquals(listOf("Retención IRPF (€)", "Actividad o personal", "IVA deducible (sí/no)", "Trimestre"),
-            after.takeLast(4))
+            after.drop(personal.size).take(4))
         assertEquals("Mi nota personal", after[1])
 
         val second = SheetsWorkbookPlan(definition, SheetSnapshot(0, definition.title, listOf(after), columnCount = 40))
@@ -83,6 +83,25 @@ class SheetsMigrationTest {
         assertEquals(definition.headers.size, second.columns.distinct().size)
         assertTrue(second.finish().none { it.appendDimension?.dimension == "COLUMNS" })
         assertTrue(second.finish().mapNotNull { it.updateCells }.none { it.start.columnIndex == 1 })
+    }
+
+    @Test fun `previous fiscal columns gain the new fields without displacing personal data in both languages`() {
+        for (language in SheetsSchema.LocaleCode.entries) {
+            val definitions = managedSheetDefinitions(language, SheetsFiscalProfile.ES_AUTONOMO)
+            for ((index, oldWidth) in listOf(34, 33).withIndex()) {
+                val def = definitions[index]
+                val headers = def.headers.take(oldWidth) + "Personal"
+                val personal = List<Any>(oldWidth) { "" } + listOf("private", "unlabelled")
+                val plan = SheetsWorkbookPlan(def, SheetSnapshot(index, def.title, listOf(headers, personal)))
+                assertEquals((0 until oldWidth).toList(), plan.columns.take(oldWidth))
+                assertEquals(oldWidth + 2, plan.columns[oldWidth])
+                assertTrue(plan.columns.none { it in oldWidth..oldWidth + 1 })
+                assertTrue(plan.finish().mapNotNull { it.updateCells }.all { req ->
+                    val start = req.start.columnIndex
+                    (start until start + req.rows.first().getValues().size).none { it in oldWidth..oldWidth + 1 }
+                })
+            }
+        }
     }
 
     @Test fun `migration keeps B9 B10 filters charts ranges and never deletes user objects`() = runTest {

@@ -44,7 +44,7 @@ class DirectDocumentCaptureTest {
         val invoice: Invoice = source.toInvoice("uuid", "photo", capturedAt = 1234L).first
         assertEquals(1234L, invoice.fecha)
         assertNull(invoice.evidence!!.document.date)
-        assertNull(invoice.evidence!!.document.issuer)
+        assertNull(invoice.evidence.document.issuer)
         assertEquals("USD", invoice.moneda)
         assertEquals(12.50, invoice.total, 0.0)
     }

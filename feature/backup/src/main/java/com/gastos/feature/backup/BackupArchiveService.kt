@@ -1,7 +1,8 @@
 package com.gastos.feature.backup
 
+import com.gastos.extension.availableBackupBytes
 import android.content.Context
-import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
 import com.gastos.local.database.AppDatabase
 import com.gastos.extension.SafeLog
 import com.gastos.repository.BackupDataRepository
@@ -410,9 +411,11 @@ class BackupArchiveService @Inject constructor(
             if (databaseCommitted || dataRepository.committedRestoreId() == restoreId) {
                 throw error
             }
-            runCatching { if (imagesChanged) imageStorage.rollbackRestoreStage() }
-            runCatching { settingsProvider.restoreSettings(previousSettings) }
-            restoreJournal.clear()
+            val imagesRestored = runCatching { if (imagesChanged) imageStorage.rollbackRestoreStage() }
+                .onFailure(error::addSuppressed)
+            val settingsRestored = runCatching { settingsProvider.restoreSettings(previousSettings) }
+                .onFailure(error::addSuppressed)
+            if (imagesRestored.isSuccess && settingsRestored.isSuccess) restoreJournal.clear()
             throw error
         }
     }
@@ -554,15 +557,10 @@ class BackupArchiveService @Inject constructor(
         require(header.imageCount in 0..MAX_ENTRIES)
     }
 
-    @Suppress("DEPRECATION")
     private fun appVersion(): Pair<String, Long> {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val name = info.versionName ?: "unknown"
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.longVersionCode
-        } else {
-            info.versionCode.toLong()
-        }
+        val code = PackageInfoCompat.getLongVersionCode(info)
         return name to code
     }
 
@@ -634,7 +632,7 @@ class BackupArchiveService @Inject constructor(
     }
 
     private fun requireRestoreSpace(additionalBytes: Long) {
-        require(context.filesDir.usableSpace >= additionalBytes + STORAGE_RESERVE_BYTES) {
+        require(availableBackupBytes(context.filesDir) >= additionalBytes + STORAGE_RESERVE_BYTES) {
             context.getString(R.string.backup_storage_insufficient)
         }
     }

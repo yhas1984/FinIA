@@ -1,0 +1,15 @@
+<es-ES>
+• FinAI comprueba si tu suscripción de IA se ha renovado al volver a la app cuando termina el periodo anterior.
+• El escáner reconoce mejor las facturas duplicadas aunque el país aparezca escrito de formas distintas.
+• Mejoras en la sincronización con Google Sheets y la recuperación de copias de seguridad.
+</es-ES>
+<es-419>
+• FinAI comprueba si tu suscripción de IA se ha renovado al volver a la app cuando termina el periodo anterior.
+• El escáner reconoce mejor las facturas duplicadas aunque el país aparezca escrito de formas distintas.
+• Mejoras en la sincronización con Google Sheets y la recuperación de copias de seguridad.
+</es-419>
+<en-US>
+• When you return to FinAI after a billing period ends, the app checks whether your AI subscription has renewed.
+• The scanner detects duplicate invoices more reliably when the country appears in different formats.
+• Improved Google Sheets sync and backup recovery.
+</en-US>

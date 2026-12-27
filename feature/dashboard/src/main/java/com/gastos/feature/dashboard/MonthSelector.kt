@@ -100,7 +100,7 @@ fun MonthPickerSheet(
     onSelect: (year: Int, month: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var year by remember { mutableStateOf(selectedYear) }
+    var year by remember { mutableIntStateOf(selectedYear) }
     val now = remember { CalendarProvider.today() }
     val months = listOf(
         stringResource(R.string.month_january),

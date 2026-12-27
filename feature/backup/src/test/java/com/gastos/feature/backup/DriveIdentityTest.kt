@@ -7,7 +7,6 @@ import android.content.SharedPreferences
 import android.net.Uri
 import com.gastos.domain.model.*
 import com.gastos.repository.*
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.model.File as DriveFile
 import com.google.api.services.drive.model.FileList
@@ -57,7 +56,7 @@ class DriveIdentityTest {
             every { contentResolver } returns resolver
             every { getSharedPreferences(any(), any()) } returns prefs
         }
-        val account = mockk<GoogleSignInAccount> {
+        val account = mockk<DriveAccount> {
             every { id } returns "account-A"
             every { account } returns mockk<Account>()
         }
@@ -133,6 +132,18 @@ class DriveIdentityTest {
         assertEquals("WRONG_ACCOUNT", service.upload(invoice).message)
         assertEquals(0, creates)
     }
+    @Test fun `a stale image that rejects an error update cancels the upload`() = runTest {
+        invoice = invoice.copy(driveAccountId = "account-B")
+        coEvery { invoices.updateImageSync(any(), any(), any(), any()) } returns false
+
+        val result = service.upload(invoice)
+
+        assertEquals("CANCELLED", result.message)
+        assertTrue(result.permanent)
+        assertFalse(result.uploaded)
+        assertEquals(0, creates)
+    }
+
     @Test fun `restored pending reservation is confirmed without the original photograph`() = runTest {
         loseResponse = true
         assertFalse(service.upload(invoice).uploaded)

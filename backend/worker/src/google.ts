@@ -158,6 +158,7 @@ function encoded(value: string): string {
 }
 
 export interface PlaySubscriptionV2 {
+  testPurchase?: Record<string, never>;
   subscriptionState?: string;
   acknowledgementState?: string;
   linkedPurchaseToken?: string;

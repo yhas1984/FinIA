@@ -55,7 +55,7 @@ fun ExportAdvisorSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
@@ -119,7 +119,7 @@ fun ExportAdvisorSheet(
                 )
                 ExportDocOptionCard(
                     title = "Libro de facturas recibidas",
-                    subtitle = "Solo gastos; CSV con Pro",
+                    subtitle = "Solo gastos de actividad · CSV con Pro",
                     badge = "Los excluidos se listan aparte y no suman",
                     selected = selectedDoc == AdvisorExportDocument.EXPENSE_LEDGER,
                     onClick = { selectedDoc = AdvisorExportDocument.EXPENSE_LEDGER }

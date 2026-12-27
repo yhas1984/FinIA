@@ -108,6 +108,7 @@ class FinancialReportWriter @Inject constructor(
             val data: BackupDataset = repository.financialSnapshot()
             val invoices: List<Invoice> = data.invoices.filter { it.tipo == InvoiceType.GASTO && filter.includes(it.fecha, DocumentKind.EXPENSE, it.categoria, it.subcategoria) }
             val incomes: List<Income> = mergeIncomes(data.invoices, data.incomes).filter { filter.includes(it.fecha, DocumentKind.INCOME, it.categoria, it.subcategoria) }
+            check(invoices.isNotEmpty() || incomes.isNotEmpty()) { context.getString(R.string.report_no_movements) }
             val target: String = currencyPreference.defaultCurrency.value
             val rates: Map<String, Double> = exchangeRateProvider.rates.value.toMap()
             val updatedAt: Long? = exchangeRateProvider.lastUpdated.value
@@ -156,58 +157,9 @@ class FinancialReportWriter @Inject constructor(
             val excluded = mutableListOf<Long>()
             invoices.forEachIndexed { index, invoice ->
                 currentCoroutineContext().ensureActive()
-                val charges = invoice.taxes.filter { it.effect == TaxEffect.CHARGE }
-                if (charges.isNotEmpty() && charges.all { it.rate != null && it.base != null && it.amount != null }) {
-                    charges.forEach { tax ->
-                        val taxBase = requireNotNull(tax.base)
-                        val taxAmount = requireNotNull(tax.amount)
-                        rows += LedgerRow(
-                            invoice = invoice,
-                            base = taxBase,
-                            rate = tax.rate,
-                            quota = taxAmount,
-                            amount = taxBase + taxAmount,
-                            source = SOURCE_DOCUMENT
-                        )
-                    }
-                } else {
-                    val base = invoice.baseImponible
-                    val quota = invoice.cuotaIva
-                    val rate = invoice.ivaPercent
-                    val total = invoice.total
-                    val explicitWithholding = invoice.taxes
-                        .filter {
-                            it.effect == TaxEffect.WITHHOLDING &&
-                                it.treatment != TaxTreatment.EXEMPT &&
-                                it.treatment != TaxTreatment.OUT_OF_SCOPE
-                        }
-                        .mapNotNull { it.amount }
-                        .takeIf { it.isNotEmpty() }
-                        ?.sum()
-                        ?: invoice.evidence?.document?.withholdingAmount
-                    when {
-                        base != null && quota != null -> {
-                            val withholding = explicitWithholding
-                                ?: if (invoice.irpfPercent > 0.0) base * invoice.irpfPercent / 100.0 else 0.0
-                            val matchesGross = kotlin.math.abs(base + quota - total) <= LEDGER_TOLERANCE
-                            val matchesNet = withholding > 0.0 &&
-                                kotlin.math.abs(base + quota - withholding - total) <= LEDGER_TOLERANCE
-                            if ((matchesGross || matchesNet) && rate != null) {
-                                rows += LedgerRow(
-                                    invoice,
-                                    base,
-                                    rate,
-                                    quota,
-                                    if (matchesNet) total else base + quota,
-                                    SOURCE_DOCUMENT
-                                )
-                            } else {
-                                excluded += invoice.id
-                            }
-                        }
-                        else -> excluded += invoice.id
-                    }
-                }
+                val documentRows = if (invoice.activityScope == com.gastos.domain.model.FiscalActivity.BUSINESS)
+                    ledgerRows(invoice) else emptyList()
+                if (documentRows.isEmpty()) excluded += invoice.id else rows += documentRows
                 progress(0.05f + 0.85f * (index + 1) / invoices.size.coerceAtLeast(1))
             }
             file.bufferedWriter(Charsets.UTF_8).use { writer ->
@@ -234,6 +186,43 @@ class FinancialReportWriter @Inject constructor(
         }
     }
 
+    private fun ledgerRows(invoice: Invoice): List<LedgerRow> {
+        val charges = invoice.fiscalCharges()
+        val primary = charges.primary
+        val details = if (primary.isNotEmpty() && primary.all { it.rate != null && it.base != null && it.amount != null }) {
+            primary
+        } else {
+            // An aggregate cannot describe several incomplete rates.
+            if (primary.size > 1) return emptyList()
+            listOf(DocumentTax(
+                rate = invoice.ivaPercent ?: return emptyList(),
+                base = invoice.baseImponible ?: return emptyList(),
+                amount = invoice.cuotaIva ?: return emptyList()
+            ))
+        }
+        val base = details.sumOf { requireNotNull(it.base) }
+        val quota = details.sumOf { requireNotNull(it.amount) }
+        if (!charges.reconciles(base, quota)) return emptyList()
+
+        // Monto is additive. Allocate document-level adjustments in proportion to base,
+        // rounding cumulative values so that the last cent belongs to the document.
+        val total = BigDecimal.valueOf(invoice.total).setScale(2, RoundingMode.HALF_UP)
+        val adjustment = total - BigDecimal.valueOf(base) - BigDecimal.valueOf(quota)
+        var cumulative = BigDecimal.ZERO
+        var assigned = BigDecimal.ZERO
+        return details.mapIndexed { index, tax ->
+            val lineBase = BigDecimal.valueOf(requireNotNull(tax.base))
+            val lineQuota = BigDecimal.valueOf(requireNotNull(tax.amount))
+            val share = if (base == 0.0) BigDecimal.ZERO else
+                adjustment.multiply(lineBase).divide(BigDecimal.valueOf(base), 12, RoundingMode.HALF_UP)
+            cumulative += lineBase + lineQuota + share
+            val rounded = if (index == details.lastIndex) total else cumulative.setScale(2, RoundingMode.HALF_UP)
+            val amount = rounded - assigned
+            assigned = rounded
+            LedgerRow(invoice, tax.base, tax.rate, tax.amount, amount.toDouble(), SOURCE_DOCUMENT)
+        }
+    }
+
     private fun writeLedgerCsv(output: Appendable, rows: List<LedgerRow>) = with(output) {
         val dialect = CsvDialect(separator = ';', decimalSeparator = ',')
         appendCsvRow(
@@ -257,10 +246,18 @@ class FinancialReportWriter @Inject constructor(
             "parent_document_uuid",
             "origin",
             "manual_amount_adjusted",
+            "NIF emisor",
+            "Justificante",
+            "IVA deducible documento (€, primera fila)",
+            "Gasto IRPF documento (€, primera fila)",
             "dato_fiscal"
         )
         val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
+        // A multi-rate invoice contributes its deductible amounts once, on its first line.
+        var lastDocument: Invoice? = null
         rows.forEach { row ->
+            val first = lastDocument !== row.invoice && row.invoice.moneda.equals("EUR", true)
+            lastDocument = row.invoice
             appendCsvRow(
                 dialect,
                 context.getString(R.string.csv_type_expense),
@@ -282,6 +279,10 @@ class FinancialReportWriter @Inject constructor(
                 "",
                 row.invoice.origin,
                 row.invoice.manualAmountAdjusted,
+                row.invoice.nifEmisor?.takeIf { it.isNotBlank() } ?: row.invoice.evidence?.document?.issuerTaxId.orEmpty(),
+                row.invoice.documentKind.name,
+                if (first) SpanishFiscalEngine.deductibleVat(row.invoice).toDouble() else "",
+                if (first) SpanishFiscalEngine.expenseOf(row.invoice)?.toDouble() ?: "" else "",
                 row.source
             )
         }
@@ -546,7 +547,7 @@ class FinancialReportWriter @Inject constructor(
                     if (income.id < 0) productLines(products.filter { it.invoiceId == -income.id }, income.moneda)
                     else if (document?.payroll == null && !document?.lines.isNullOrEmpty()) {
                         line(context.getString(R.string.report_products), true)
-                        document?.lines?.forEach { row -> line(listOfNotNull(row.description,
+                        document.lines.forEach { row -> line(listOfNotNull(row.description,
                             row.subtotal?.let { formatMoney(it, income.moneda) }).joinToString(" · ")) }
                     }
                 }
@@ -563,7 +564,6 @@ class FinancialReportWriter @Inject constructor(
     }
     companion object {
         private const val RETENTION_MILLIS: Long = 7L * 24 * 60 * 60 * 1000
-        private const val LEDGER_TOLERANCE = 0.02
         private const val SOURCE_DOCUMENT = "documento"
         private const val SOURCE_CALCULATED = "calculado"
     }

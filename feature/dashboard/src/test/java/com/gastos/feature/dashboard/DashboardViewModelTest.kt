@@ -262,11 +262,11 @@ class DashboardViewModelTest {
 
             val detailState = awaitStable { it.categoryDetail != null }
             assertEquals("Alimentación", detailState.categoryDetail!!.category)
-            assertEquals(200.0, detailState.categoryDetail!!.total, 0.001)
-            assertEquals(3, detailState.categoryDetail!!.subcategories.size)
-            assertEquals("Supermercado", detailState.categoryDetail!!.subcategories[0].label)
+            assertEquals(200.0, detailState.categoryDetail.total, 0.001)
+            assertEquals(3, detailState.categoryDetail.subcategories.size)
+            assertEquals("Supermercado", detailState.categoryDetail.subcategories[0].label)
             // La subcategoría nula se agrupa como "Sin subcategoría".
-            assertTrue(detailState.categoryDetail!!.subcategories.any { it.subcategory == null })
+            assertTrue(detailState.categoryDetail.subcategories.any { it.subcategory == null })
 
             vm.selectSubcategory("Supermercado")
 

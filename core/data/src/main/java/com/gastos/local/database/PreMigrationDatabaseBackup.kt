@@ -1,5 +1,6 @@
 package com.gastos.local.database
 
+import com.gastos.extension.availableBackupBytes
 import android.content.Context
 import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -91,8 +92,8 @@ object PreMigrationDatabaseBackup {
             if (!backupRoot.exists() && !backupRoot.mkdirs()) {
                 return BackupResult.Failed("Cannot create backup root directory")
             }
-            val availableBytes = backupRoot.usableSpace
-            if (availableBytes > 0L && availableBytes < requiredBytes + SAFETY_MARGIN_BYTES) {
+            val availableBytes = availableBackupBytes(backupRoot)
+            if (availableBytes < requiredBytes + SAFETY_MARGIN_BYTES) {
                 return BackupResult.SkippedInsufficientSpace(requiredBytes, availableBytes)
             }
 
@@ -190,7 +191,8 @@ object PreMigrationDatabaseBackup {
         if (!backupRoot.exists() && !backupRoot.mkdirs()) return false
         val marker = recoveryMarkerFile(backupRoot, targetVersion)
         if (marker.exists()) return false
-        runCatching { marker.writeText(System.currentTimeMillis().toString()) }
+        // Without the marker another open could repeatedly restore the same backup.
+        if (runCatching { marker.writeText(System.currentTimeMillis().toString()) }.isFailure) return false
         return restoreLatestBackup(
             dbFile = dbFile,
             backupRoot = backupRoot,

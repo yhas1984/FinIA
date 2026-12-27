@@ -1,0 +1,444 @@
+diff --git a/core/data/src/test/java/com/gastos/data/account/AuditRefreshTest.kt b/core/data/src/test/java/com/gastos/data/account/AuditRefreshTest.kt
+new file mode 100644
+--- /dev/null
++++ b/core/data/src/test/java/com/gastos/data/account/AuditRefreshTest.kt
+@@ -0,0 +1,82 @@
++package com.gastos.data.account
++
++import android.content.Context
++import com.gastos.domain.account.AccountSessionState
++import com.gastos.domain.account.QuotaSnapshot
++import com.gastos.domain.account.SubscriptionPurchase
++import com.gastos.repository.AccountAuthRepository
++import com.gastos.repository.AccountPurchaseProvider
++import com.gastos.repository.AccountSessionStore
++import com.gastos.repository.ApiResult
++import com.gastos.repository.FinAiApiClient
++import com.gastos.repository.SubscriptionStatus
++import com.gastos.repository.VerifiedSubscription
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.just
++import io.mockk.mockk
++import io.mockk.Runs
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.runBlocking
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class AuditRefreshTest {
++
++    @Test
++    fun successfulRetryReturnsTheNewStatus() = runBlocking {
++        val store = mockk<AccountSessionStore>(relaxed = true)
++        every { store.state } returns MutableStateFlow(AccountSessionState(sessionToken = "old"))
++        coEvery { store.setSubscription(any()) } just Runs
++        coEvery { store.setManagedEnabled(any()) } just Runs
++        coEvery { store.setNeedsRelink(any()) } just Runs
++        coEvery { store.updateQuota(any()) } just Runs
++        coEvery { store.setWarning(any()) } just Runs
++
++        val auth = mockk<AccountAuthRepository>(relaxed = true)
++        coEvery { auth.currentIdToken(any()) } returns "id"
++        val purchases = mockk<AccountPurchaseProvider>(relaxed = true)
++        every { purchases.aiSubscriptionPurchase } returns MutableStateFlow(
++            SubscriptionPurchase("purchase", "finai_ai", "mensual")
++        )
++        val api = mockk<FinAiApiClient>(relaxed = true)
++        coEvery { api.checkDeviceSlot(any()) } returns ApiResult.Success(Unit)
++        coEvery { api.subscriptionStatus("old", false, any()) } returns ApiResult.Failure(
++            httpStatus = 401,
++            code = "TOKEN_INVALIDO",
++            message = "Sesión caducada"
++        )
++        coEvery { api.verifySubscription(any(), any()) } returns ApiResult.Success(
++            VerifiedSubscription(
++                sessionToken = "new",
++                expiresAt = null,
++                subscription = null,
++                quota = QuotaSnapshot(),
++                aviso80 = false
++            )
++        )
++        coEvery { api.subscriptionStatus("new", false, any()) } returns ApiResult.Success(
++            SubscriptionStatus(
++                estado = "ACTIVA",
++                subscription = null,
++                quota = QuotaSnapshot(),
++                aviso80 = false,
++                manualFallback = true,
++                byokFallback = false
++            )
++        )
++
++        val result = AccountSubscriptionManager(
++            context = mockk<Context>(relaxed = true),
++            auth = auth,
++            api = api,
++            store = store,
++            purchases = purchases
++        ).refreshStatus()
++        coVerify(exactly = 1) { store.setManagedEnabled(true) }
++        assertTrue("Expected successful retry but received $result",result is ApiResult.Success)
++    }
++}
+diff --git a/feature/backup/src/test/java/com/gastos/feature/backup/AuditExportTest.kt b/feature/backup/src/test/java/com/gastos/feature/backup/AuditExportTest.kt
+new file mode 100644
+--- /dev/null
++++ b/feature/backup/src/test/java/com/gastos/feature/backup/AuditExportTest.kt
+@@ -0,0 +1,153 @@
++package com.gastos.feature.backup
++
++import android.content.Context
++import android.net.Uri
++import com.gastos.domain.model.Income
++import com.gastos.domain.model.Invoice
++import com.gastos.domain.model.InvoiceType
++import com.gastos.repository.BackupDataRepository
++import com.gastos.repository.CountryFiscalConfigRepository
++import com.gastos.repository.CurrencyPreference
++import com.gastos.repository.ManualEntryDefaults
++import com.gastos.repository.ManualEntryDefaultsProvider
++import com.gastos.repository.PremiumStatusProvider
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.advanceUntilIdle
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Before
++import org.junit.Test
++import java.io.File
++import java.math.BigDecimal
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class AuditExportTest {
++
++    private val dispatcher = StandardTestDispatcher()
++
++    /**
++     * El export escribe el fichero en `Dispatchers.IO` (hilo real, fuera del scheduler de test),
++     * así que `advanceUntilIdle()` puede devolver antes de que termine. Drenamos scheduler e hilo
++     * real hasta que el export acaba, para que ninguna corrutina de `viewModelScope` se reanude en
++     * `Dispatchers.Main` después de `Dispatchers.resetMain()` (causa del fallo intermitente de CI).
++     */
++    private fun TestScope.awaitExportSettled(vm: BackupViewModel, timeoutMs: Long = 5_000) {
++        val deadline = System.currentTimeMillis() + timeoutMs
++        while (vm.uiState.value.isExporting && System.currentTimeMillis() < deadline) {
++            advanceUntilIdle()
++            Thread.sleep(5)
++        }
++        advanceUntilIdle()
++    }
++
++    @Before
++    fun setup() {}
++
++    @After
++    fun tearDown() {}
++
++    private fun createVm(
++        context: Context,
++        reportWriter: FinancialReportWriter = mockk(relaxed = true),
++        fiscalWriter: FiscalSummaryWriter = mockk(relaxed = true),
++        isPro: Boolean = false
++    ): BackupViewModel {
++        val snapshots = mockk<BackupDataRepository>(relaxed = true)
++        coEvery { snapshots.financialSnapshot() } returns mockk(relaxed = true)
++        val premiumStatus = mockk<PremiumStatusProvider>()
++        every { premiumStatus.isPremium } returns MutableStateFlow(isPro)
++        every { premiumStatus.hasStoredLifetimePro } returns MutableStateFlow(false)
++        every { premiumStatus.isPurchaseStateKnown } returns MutableStateFlow(true)
++        every { premiumStatus.restorePremiumPurchase() } returns Unit
++        val currencyPref = mockk<CurrencyPreference>()
++        every { currencyPref.defaultCurrency } returns MutableStateFlow("EUR")
++        val fiscalRepo = mockk<CountryFiscalConfigRepository>(relaxed = true)
++        coEvery { fiscalRepo.getConfigByCountry(any()) } returns null
++        val defaults = mockk<ManualEntryDefaultsProvider>()
++        coEvery { defaults.manualEntryDefaults() } returns ManualEntryDefaults("EUR", "ES")
++
++        val sheetsExport = mockk<SheetsExportService>(relaxed = true) {
++            every { getLastSignedInAccount() } returns null
++            every { isSignedIn() } returns false
++            every { appearance } returns MutableStateFlow(SheetsAppearanceState())
++        }
++        val sheetsSync = mockk<SheetsSyncManager>(relaxed = true) {
++            every { operations } returns MutableStateFlow(emptyList())
++        }
++
++        val cloudPrefs = mockk<CloudBackupPreferences>(relaxed = true) {
++            every { status() } returns CloudBackupStatus(false, null, null)
++            every { statusFlow } returns MutableStateFlow(CloudBackupStatus(false, null, null))
++        }
++
++        return BackupViewModel(
++            context = context,
++            backupArchiveService = mockk(relaxed = true),
++            cloudBackupService = mockk(relaxed = true),
++            cloudBackupScheduler = mockk(relaxed = true),
++            cloudBackupPreferences = cloudPrefs,
++            restoreCoordinator = BackupRestoreCoordinator(),
++            sheetsExportService = sheetsExport,
++            sheetsSyncManager = sheetsSync,
++            invoiceDriveService = mockk(relaxed = true),
++            invoiceRepository = mockk(relaxed = true),
++            incomeRepository = mockk(relaxed = true),
++            productRepository = mockk(relaxed = true),
++            premiumStatus = premiumStatus,
++            exchangeRateProvider = mockk(relaxed = true),
++            currencyPreference = currencyPref,
++            reportWriter = reportWriter,
++            fiscalSummaryWriter = fiscalWriter,
++            fiscalConfigRepository = fiscalRepo,
++            manualEntryDefaults = defaults,
++            snapshots = snapshots
++        )
++    }
++    @Test fun csvForIncomeActuallyContainsIncome() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        val store = androidx.lifecycle.ViewModelStore()
++        try {
++            val root = java.nio.file.Files.createTempDirectory("audit-csv").toFile()
++            val output = java.io.ByteArrayOutputStream()
++            val destination = mockk<Uri>()
++            val context = mockk<Context>(relaxed = true) {
++                every { cacheDir } returns root
++                every { filesDir } returns root
++                every { getString(any()) } returns "header"
++                every { contentResolver.openOutputStream(destination,"wt") } returns output
++            }
++            val data = com.gastos.repository.BackupDataset(
++                invoices=emptyList(), products=emptyList(), fiscalConfigs=emptyList(), chatMessages=emptyList(),
++                incomes=listOf(Income(id=1,fecha=1,concepto="SyntheticSalary",monto=1000.0,moneda="EUR"))
++            )
++            val writer = FinancialReportWriter(context, mockk { coEvery { financialSnapshot() } returns data },
++                mockk { every { defaultCurrency } returns MutableStateFlow("EUR") },
++                mockk { every { rates } returns MutableStateFlow(mapOf("EUR" to 1.0)); every { lastUpdated } returns MutableStateFlow(1L) })
++            val vm = createVm(context,writer,isPro=true)
++            store.put("export",vm)
++            advanceUntilIdle()
++            vm.reportFilter = com.gastos.domain.model.ReportFilter(kind=com.gastos.domain.model.DocumentKind.INCOME)
++            vm.exportToCsv(context,destination)
++            awaitExportSettled(vm,30000)
++            assertEquals(true, vm.uiState.value.exportResult?.success)
++            val text = output.toString("UTF-8")
++            org.junit.Assert.assertTrue("Export reported success but omitted salary. CSV = $text",text.contains("SyntheticSalary"))
++        } finally {
++            store.clear()
++            advanceUntilIdle()
++            Dispatchers.resetMain()
++        }
++    }
++}
+diff --git a/feature/backup/src/test/java/com/gastos/feature/backup/AuditLedgerTest.kt b/feature/backup/src/test/java/com/gastos/feature/backup/AuditLedgerTest.kt
+new file mode 100644
+--- /dev/null
++++ b/feature/backup/src/test/java/com/gastos/feature/backup/AuditLedgerTest.kt
+@@ -0,0 +1,106 @@
++package com.gastos.feature.backup
++
++import android.content.Context
++import com.gastos.domain.model.*
++import com.gastos.repository.BackupDataRepository
++import com.gastos.repository.BackupDataset
++import com.gastos.repository.CurrencyPreference
++import com.gastos.repository.ExchangeRateProvider
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.runTest
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.io.File
++import java.nio.file.Files
++import java.time.LocalDate
++import java.time.ZoneId
++
++class AuditLedgerTest {
++
++    private val november = LocalDate.of(2026, 11, 2)
++        .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
++
++    private fun invoice(
++        id: Long,
++        total: Double,
++        base: Double? = null,
++        quota: Double? = null,
++        rate: Double? = 21.0,
++        taxes: List<DocumentTax> = emptyList(),
++        type: InvoiceType = InvoiceType.GASTO
++    ) = Invoice(
++        id = id,
++        fecha = november,
++        proveedor = "Proveedor $id",
++        tipo = type,
++        total = total,
++        numeroFactura = "F-$id",
++        baseImponible = base,
++        cuotaIva = quota,
++        ivaPercent = rate,
++        taxes = taxes
++    )
++
++    private fun tax(rate: Double, base: Double, amount: Double) = DocumentTax(
++        name = "IVA",
++        rate = rate,
++        base = base,
++        amount = amount,
++        treatment = TaxTreatment.TAXABLE,
++        effect = TaxEffect.CHARGE
++    )
++
++    private fun writer(root: File, invoices: List<Invoice>): FinancialReportWriter {
++        val context = mockk<Context>(relaxed = true) {
++            every { cacheDir } returns root
++            every { filesDir } returns root
++            every { getString(any()) } answers {
++                if (firstArg<Int>() == R.string.csv_header_supplier) "Proveedor" else "etiqueta"
++            }
++        }
++        return FinancialReportWriter(
++            context = context,
++            repository = mockk<BackupDataRepository> {
++                coEvery { financialSnapshot() } returns BackupDataset(
++                    invoices = invoices,
++                    products = emptyList(),
++                    incomes = emptyList(),
++                    fiscalConfigs = emptyList(),
++                    chatMessages = emptyList()
++                )
++            },
++            currencyPreference = mockk<CurrencyPreference> {
++                every { defaultCurrency } returns MutableStateFlow("EUR")
++            },
++            exchangeRateProvider = mockk<ExchangeRateProvider> {
++                every { rates } returns MutableStateFlow(mapOf("EUR" to 1.0))
++                every { lastUpdated } returns MutableStateFlow(1L)
++            }
++        )
++    }
++
++    @Test fun matchingNetInvoicesUseSameAmount() = runTest {
++        val root = Files.createTempDirectory("audit-net").toFile()
++        val net = invoice(1,106.0,100.0,21.0).copy(irpfPercent=15.0)
++        val itemized = net.copy(id=2, taxes=listOf(tax(21.0,100.0,21.0), DocumentTax("IRPF",15.0,100.0,15.0,TaxTreatment.TAXABLE,TaxEffect.WITHHOLDING)))
++        val rows = writer(root,listOf(net,itemized)).generateLedger {}.file.readLines().drop(1)
++        assertEquals(2, rows.size)
++        assertEquals(rows[0].split(';')[5], rows[1].split(';')[5])
++    }
++    @Test fun oneSharedBaseShouldNotBeCountedTwice() = runTest {
++        val root = Files.createTempDirectory("audit-base").toFile()
++        val invoice = invoice(1,126.2,100.0,21.0,taxes=listOf(tax(21.0,100.0,21.0),tax(5.2,100.0,5.2).copy(name="Recargo")))
++        val rows = writer(root,listOf(invoice)).generateLedger {}.file.readLines().drop(1)
++        val exported = rows.sumOf { it.split(';')[5].trim('"').replace(',','.').toDouble() }
++        assertTrue("Expected exclusion or a reconciled total. Actual sum = $exported", rows.isEmpty() || kotlin.math.abs(exported-invoice.total)<0.001)
++    }
++    @Test fun fiscalSummaryPreservesSingleDocumentBase() {
++        val expense = invoice(1,126.2,100.0,21.0,taxes=listOf(tax(21.0,100.0,21.0),tax(5.2,100.0,5.2).copy(name="Recargo")))
++        val summary = VatSummaryCalculator.summary(VatPeriodCalculator.quarter(2026,4),"EUR",listOf(expense),emptyList())
++        assertEquals(java.math.BigDecimal("100.00"),summary.input.base)
++    }
++}
+diff --git a/backend/worker/test/audit.test.ts b/backend/worker/test/audit.test.ts
+new file mode 100644
+--- /dev/null
++++ b/backend/worker/test/audit.test.ts
+@@ -0,0 +1,83 @@
++import { it, expect, beforeAll } from "vitest";
++import { runScheduled } from "../src/cron";
++import { handleRequest } from "../src/index";
++import { computePeriod } from "../src/quota";
++import { makeKeys, makeEnv, makeDeps, MemoryFirestore, MockFetch, NOW, request, signFirebaseToken, productPurchase, jsonBody, type TestKeys } from "./helpers";
++
++let keys: TestKeys;
++beforeAll(async () => { keys = await makeKeys(); });
++async function fixture() {
++  const env = makeEnv({ GOOGLE_SERVICE_ACCOUNT_JSON: keys.serviceAccountJson });
++  const db = new MemoryFirestore();
++  const mock = new MockFetch({ keys, env, now: () => NOW });
++  const deps = makeDeps(env, db, mock);
++  const remove = async () => {
++    const token = await signFirebaseToken(env, keys, { uid: "old" });
++    const result = await handleRequest(request("/v2/account", {method:"DELETE",token}),env,deps);
++    expect(result.status).toBe(200);
++  };
++  return { env, db, mock, deps, remove };
++}
++it("does not restore the personal fields of an erased account during expiry", async () => {
++  const { env, db, deps, remove } = await fixture();
++  const path = "entitlements/test";
++  db.docs.set(path, {tipo:"subscription", uid:"old", estado:"ACTIVA", fin_periodo_ms:NOW-1, dispositivos:[{id_hash:"a",visto_en_ms:NOW}]});
++  const save = db.batchSet.bind(db);
++  db.batchSet = async items => {
++    if (items.some(row=>row.path===path)) {
++      await remove();
++      expect(db.docs.get(path)?.uid).toBeUndefined();
++    }
++    await save(items);
++  };
++  await runScheduled(env,deps);
++  expect(db.docs.get(path)?.uid).toBeUndefined();
++});
++it("does not purge an active restored purchase on the old retention deadline", async () => {
++  const { env, db, deps, mock, remove } = await fixture();
++  mock.playProduct = productPurchase();
++  for (const uid of ["old","new"]) {
++    const token = await signFirebaseToken(env,keys,{uid});
++    const result = await handleRequest(request("/v2/subscriptions/verify",{
++      method:"POST", token, headers:{"x-device-instance-id":"device-0001"},
++      ...jsonBody({ product_type:"inapp",product_id:"finai_premium",purchase_token:"purchase_token_local_fixture_0001" })
++    }),env,deps);
++    expect(result.status).toBe(200);
++    if(uid==="old") await remove();
++  }
++  const path = [...db.docs.keys()].find(p=>p.startsWith("entitlements/"))!;
++  expect(db.docs.get(path)?.uid).toBe("new");
++  await runScheduled(env,{ ...deps, now:()=> NOW+5*365*86400000+1 });
++  expect(db.docs.get(path)?.uid).toBe("new");
++});
++it("keeps the active monthly quota in the third subscription year", () => {
++  const period = computePeriod(Date.UTC(2024,0,8),Date.UTC(2027,0,8),Date.UTC(2026,1,9),true);
++  expect(period.periodo).toBe("2026-02-08_2026-03-08");
++});
++it("removes account links even with over 500 recent AI operations", async () => {
++  const {db,remove}=await fixture();
++  for(let i=0;i<501;i++) db.docs.set("ai_idempotency/"+i,{uid:"old",expira_en_ms:NOW+1000});
++  await remove();
++  expect([...db.docs.values()].filter(x=>x.uid==="old")).toHaveLength(0);
++});
++it("does not reattach the uid if deletion finishes while Play is verifying a purchase", async () => {
++  const { env, db, deps, mock, remove } = await fixture();
++  mock.playProduct = productPurchase();
++  const token = await signFirebaseToken(env,keys,{uid:"old"});
++  const originalFetch = deps.fetch;
++  let erased = false;
++  deps.fetch = async (input,init) => {
++    if(String(input).includes("/purchases/products/")) {
++      await remove();
++      erased = true;
++    }
++    return originalFetch(input,init);
++  };
++  await handleRequest(request("/v2/subscriptions/verify",{
++    method:"POST", token, headers:{"x-device-instance-id":"device-0001"},
++    ...jsonBody({ product_type:"inapp",product_id:"finai_premium",purchase_token:"purchase_token_local_fixture_0002" })
++  }),env,deps);
++  expect(erased).toBe(true);
++  expect(db.docs.has("users/old")).toBe(false);
++  expect([...db.docs.values()].some(d=>d.uid==="old")).toBe(false);
++});

@@ -1,5 +1,6 @@
 package com.gastos.feature.dashboard
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,7 +31,7 @@ fun MonthlyLimitsWidget(month: String, model: MonthlyLimitsViewModel = hiltViewM
         progress.forEach { entry ->
             Text("${TransactionCategories.displayCategory(entry.category)} · ${entry.spent?.let { formatMoney(it, entry.limit.currency) } ?: stringResource(R.string.total_unavailable)} / ${formatMoney(entry.limit.amount, entry.limit.currency)}")
             entry.ratio?.let { LinearProgressIndicator(progress = { it.toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) }
-            if (entry.partial) Text(stringResource(R.string.limit_partial, entry.excluded), style = MaterialTheme.typography.bodySmall)
+            if (entry.partial) Text(pluralStringResource(R.plurals.limit_partial, entry.excluded, entry.excluded), style = MaterialTheme.typography.bodySmall)
             else entry.remaining?.let { Text(stringResource(if (it >= 0) R.string.limit_remaining else R.string.limit_exceeded, formatMoney(kotlin.math.abs(it), entry.limit.currency)), style = MaterialTheme.typography.bodySmall) }
         }
     }

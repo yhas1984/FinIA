@@ -16,6 +16,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/worker/package-lock.json
+      - name: Check Worker types and tests
+        working-directory: backend/worker
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run billing tests
+        run: ./gradlew -p backend/billing test --max-workers=2
+
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -32,14 +56,28 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Install Android SDK 37.1
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"'
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --max-workers=2 -Dorg.gradle.parallel=false
 
-      - name: Run lint
-        run: ./gradlew :app:lintDebug --max-workers=2 -Dorg.gradle.parallel=false
+      - name: Run lint for the app and all Android libraries
+        run: ./gradlew lintDebug --max-workers=2 -Dorg.gradle.parallel=false
+
+      - name: Reject opt-in Google HTTP TLS bypasses in Android sources
+        run: |
+          pattern='(doNotValidateCertificate|trustAllSSLContext|trustAllHostnameVerifier)'
+          status=0
+          git grep -nEw "$pattern" -- 'app/src/*.kt' 'app/src/*.java' \
+            'core/*/src/*.kt' 'core/*/src/*.java' 'feature/*/src/*.kt' 'feature/*/src/*.java' || status=$?
+          # Only exit code 1 means no matches.
+          test "$status" -eq 1
 
       - name: Assemble debug
         run: ./gradlew :app:assembleDebug --max-workers=2 -Dorg.gradle.parallel=false
+
+      - name: Verify R8 removes unused Google HTTP TLS helpers
+        run: ./gradlew :app:minifyReleaseWithR8 --max-workers=2 -Dorg.gradle.parallel=false
 
       - name: Preserve validation reports
         if: always()
@@ -48,7 +86,8 @@ jobs:
           name: validation-reports
           path: |
             **/build/reports/tests/
-            app/build/reports/lint-results-debug.html
+            **/build/reports/lint-results-debug.html
+            **/build/reports/lint-results-debug.xml
 
   recovery-regressions:
     runs-on: ubuntu-latest
@@ -60,6 +99,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK 37.1
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"'
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

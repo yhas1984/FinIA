@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="reports" path="report_exports/" />
+    <cache-path name="fiscal_reports" path="fiscal_exports/" />
+    <cache-path name="camera" path="camera/" />
+    <files-path name="exports" path="exports/" />
+    <files-path name="invoice_images" path="invoice_images/" />
+    <files-path name="document_drafts" path="document_drafts/" />
+    <files-path name="qa_invoice_images" path="qa_independent/invoice_images/" />
+    <files-path name="qa_document_drafts" path="qa_independent/document_drafts/" />
+</paths>

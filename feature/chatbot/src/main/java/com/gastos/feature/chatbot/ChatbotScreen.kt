@@ -380,46 +380,48 @@ fun ChatbotScreen(
         ) {
             LaunchedEffect(Unit) { viewModel.refreshApiKeyState() }
             if (uiState.needsApiKey) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = stringResource(R.string.chatbot_api_key_card_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.chatbot_api_key_card_body),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        if (isAiIncludedEnabled) {
-                            SubscriptionTag()
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Button(
-                                onClick = onNavigateToAiIncluded,
+                var showAiOptions by rememberSaveable { mutableStateOf(false) }
+                TextButton(
+                    onClick = { showAiOptions = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text(stringResource(R.string.chatbot_local_mode)) }
+                if (showAiOptions) {
+                    ModalBottomSheet(onDismissRequest = { showAiOptions = false }) {
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                            Text(
+                                text = stringResource(R.string.chatbot_api_key_card_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.chatbot_api_key_card_body),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            if (isAiIncludedEnabled) {
+                                SubscriptionTag()
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Button(
+                                    onClick = onNavigateToAiIncluded,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            R.string.chatbot_api_key_card_action_price,
+                                            aiMonthlyPrice ?: stringResource(R.string.chatbot_api_key_card_see_plans)
+                                        )
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                            OutlinedButton(
+                                onClick = onNavigateToGeminiSettings,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                             ) {
-                                Text(
-                                    stringResource(
-                                        R.string.chatbot_api_key_card_action_price,
-                                        aiMonthlyPrice ?: stringResource(R.string.chatbot_api_key_card_see_plans)
-                                    )
-                                )
+                                Text(stringResource(R.string.chatbot_api_key_card_own_action))
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
-                        OutlinedButton(
-                            onClick = onNavigateToGeminiSettings,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) {
-                            Text(stringResource(R.string.chatbot_api_key_card_own_action))
                         }
                     }
                 }
@@ -448,19 +450,23 @@ fun ChatbotScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = stringResource(R.string.chatbot_welcome_body),
+                        text = stringResource(if (uiState.needsApiKey) R.string.chatbot_local_intro else R.string.chatbot_welcome_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     
                     // Quick suggestions
-                    listOf(
+                    val suggestions = if (uiState.needsApiKey) listOf(
+                        stringResource(R.string.chatbot_suggestion_expenses_month),
+                        stringResource(R.string.chatbot_suggestion_item)
+                    ) else listOf(
                         stringResource(R.string.chatbot_suggestion_expenses_month),
                         stringResource(R.string.chatbot_suggestion_salary),
                         stringResource(R.string.chatbot_suggestion_supermarket),
                         stringResource(R.string.chatbot_suggestion_balance)
-                    ).forEach { suggestion ->
+                    )
+                    suggestions.forEach { suggestion ->
                         SuggestionChip(
                             onClick = { if (!uiState.isProcessing) viewModel.sendMessage(suggestion) },
                             enabled = !uiState.isProcessing,

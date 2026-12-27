@@ -11,7 +11,7 @@
     <string name="settings_ai_managed_reconnect">View subscription</string>
     <string name="settings_ai_managed_pending">Waiting to be linked</string>
     <string name="settings_ai_managed_inactive">Not active</string>
-    <string name="settings_ai_managed_quota">%1$d scans · %2$d queries left</string>
+    <string name="settings_ai_managed_quota">Scans left (%1$d) · Queries left (%2$d)</string>
     <string name="settings_ai_managed_pro_included">Includes every Pro benefit: backup and photos in your Google Drive, Google Sheets, tax-ID invoice ledger in Sheets, VAT summary CSV and 6 turns in AI Included (10 with your key and Pro).</string>
     <string name="settings_ai_managed_cta">Activate or manage AI Included</string>
     <string name="settings_ai_owned_title">Your own Google AI account (Gemini key)</string>
@@ -41,7 +41,6 @@
     <string name="settings_currency_suggestion_apply">Use %1$s</string>
     <string name="exchange_rates">Exchange rates</string>
     <string name="updating">Updating…</string>
-    <string name="exchange_rates_status">%1$d currencies · updated %2$s</string>
     <string name="no_exchange_rates">No rates yet. Tap to download.</string>
     <string name="update">Update</string>
     <string name="premium">Premium</string>
@@ -100,7 +99,10 @@
     <string name="settings_exchange_rates_help">Currency used to show totals (dashboard) and the default currency for your records.</string>
     <string name="settings_exchange_rates_title">Exchange rates</string>
     <string name="settings_exchange_rates_loading">Updating…</string>
-    <string name="settings_exchange_rates_status">%1$d currencies · updated %2$s</string>
+    <plurals name="settings_exchange_rates_status">
+        <item quantity="one">%1$d currency · updated %2$s</item>
+        <item quantity="other">%1$d currencies · updated %2$s</item>
+    </plurals>
     <string name="settings_exchange_rates_empty">No rates yet. Tap to download.</string>
     <string name="settings_premium_title">FinAI Pro</string>
     <string name="settings_premium_chip">Pro</string>
@@ -121,7 +123,7 @@
     <string name="settings_gemini_note">💡 In the European Economic Area, Switzerland and the United Kingdom, Google’s terms require a key with active billing. With a free key, Google may use the content to improve its services and human reviewers may read it: do not send invoices, payslips or tax data.</string>
     <string name="settings_api_key_label">API Key</string>
     <string name="settings_api_key_valid">API key valid</string>
-    <string name="settings_api_key_validating_short">Validating...</string>
+    <string name="settings_api_key_validating_short">Validating…</string>
     <string name="settings_delete_api_key_title">Delete API key</string>
     <string name="settings_delete_api_key_message">The Gemini API key saved on this device will be deleted. You will need to enter it again to keep using AI.</string>
     <string name="settings_delete_api_key_confirm">Delete</string>
@@ -130,7 +132,7 @@
     <string name="settings_purchase_pending">Purchase pending in Google Play</string>
     <string name="settings_loading">Loading…</string>
     <string name="settings_unlock_premium">Unlock Premium · %1$s</string>
-    <string name="settings_connecting_google_play">Connecting to Google Play...</string>
+    <string name="settings_connecting_google_play">Connecting to Google Play…</string>
     <string name="premium_verification_unavailable">Premium could not be verified. Previously verified access remains available until its expiry, up to 7 days.</string>
     <string name="gemini_consent_body">You will send to Google, with your key, only the text or document you choose. FinAI does not receive your invoices.\n\nIn the European Economic Area, Switzerland and the United Kingdom, Google’s terms require a key with active billing. With free quota, Google may use the content to improve its services and human reviewers may read it.</string>
     <string name="gemini_consent_activate">Enable AI with my key</string>

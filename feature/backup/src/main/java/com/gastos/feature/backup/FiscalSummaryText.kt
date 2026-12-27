@@ -216,38 +216,47 @@ object FiscalSummaryText {
         rows += listOf(labels.irpfPaid, summary.irpfPaid.toPlainString())
         summary.quarter?.let { quarter ->
             rows.add(emptyList())
-            rows += listOf("303 estimado", quarter.period.label())
-            quarter.v303.lines.forEach { line ->
-                rows += listOf("303 ${line.baseBox}/${line.quotaBox}", line.rate.toPlainString(),
-                    line.base.toPlainString(), line.quota.toPlainString())
+            if (quarter.supports303 || quarter.supports130) rows += listOf("Moneda de los modelos", "EUR")
+            if (quarter.supports303) {
+                rows += listOf("303 estimado", quarter.period.label())
+                quarter.v303.lines.forEach { line ->
+                    rows += listOf("303 ${line.baseBox}/${line.quotaBox}", line.rate.toPlainString(),
+                        line.base.toPlainString(), line.quota.toPlainString())
+                }
+                rows += listOf("303 exenta art. 20", "", quarter.v303.exemptBase.toPlainString(), "")
+                rows += listOf("303 no sujeta", "", quarter.v303.outOfScopeBase.toPlainString(), "")
+                rows += listOf("303 casilla 27", "", quarter.v303.outputQuota.toPlainString(), "")
+                rows += listOf("303 casilla 45", "", quarter.v303.inputTotal.toPlainString(), "")
+                rows += listOf("303 casilla 46", "", quarter.v303.result46.toPlainString(), "")
+                rows += listOf("303 casilla 64", "", (quarter.v303.boxes["64"] ?: java.math.BigDecimal.ZERO).toPlainString(), "")
+                rows += listOf("303 casilla 66", "", (quarter.v303.boxes["66"] ?: java.math.BigDecimal.ZERO).toPlainString(), "")
+                rows += listOf("303 casilla 110", "", quarter.v303.compensation110.toPlainString(), "")
+                rows += listOf("303 casilla 78", "", quarter.v303.applied78.toPlainString(), "")
+                rows += listOf("303 casilla 87", "", quarter.v303.pending87.toPlainString(), "")
+                rows += listOf("303 casilla 69", "", quarter.v303.result69.toPlainString(), "")
+                rows += listOf("303 casilla 71", "", quarter.v303.result71.toPlainString(), "")
             }
-            rows += listOf("303 exenta art. 20", "", quarter.v303.exemptBase.toPlainString(), "")
-            rows += listOf("303 no sujeta", "", quarter.v303.outOfScopeBase.toPlainString(), "")
-            rows += listOf("303 casilla 27", "", quarter.v303.outputQuota.toPlainString(), "")
-            rows += listOf("303 casilla 45", "", quarter.v303.inputTotal.toPlainString(), "")
-            rows += listOf("303 casilla 46", "", quarter.v303.result46.toPlainString(), "")
-            rows += listOf("303 casilla 64", "", (quarter.v303.boxes["64"] ?: java.math.BigDecimal.ZERO).toPlainString(), "")
-            rows += listOf("303 casilla 66", "", (quarter.v303.boxes["66"] ?: java.math.BigDecimal.ZERO).toPlainString(), "")
-            rows += listOf("303 casilla 110", "", quarter.v303.compensation110.toPlainString(), "")
-            rows += listOf("303 casilla 78", "", quarter.v303.applied78.toPlainString(), "")
-            rows += listOf("303 casilla 87", "", quarter.v303.pending87.toPlainString(), "")
-            rows += listOf("303 casilla 69", "", quarter.v303.result69.toPlainString(), "")
-            rows += listOf("303 casilla 71", "", quarter.v303.result71.toPlainString(), "")
-            rows += listOf("130 01 ingresos", "", quarter.v130.income01.toPlainString(), "")
-            rows += listOf("130 02 gastos", "", quarter.v130.expenses02.toPlainString(), "")
-            rows += listOf("130 03 rendimiento", "", quarter.v130.net03.toPlainString(), "")
-            rows += listOf("130 04 ${quarter.v130.ratePercent.toPlainString()}%", "", quarter.v130.rate04.toPlainString(), "")
-            rows += listOf("130 05 pagos previos", "", quarter.v130.previous05.toPlainString(), "")
-            rows += listOf("130 06 retenciones", "", quarter.v130.withholdings06.toPlainString(), "")
-            rows += listOf("130 07 resultado", "", quarter.v130.result07.toPlainString(), "")
-            rows += listOf("130 12", "", quarter.v130.box12.toPlainString(), "")
-            rows += listOf("130 13", "", quarter.v130.minoracion13.toPlainString(), "")
-            rows += listOf("130 14", "", quarter.v130.box14.toPlainString(), "")
-            rows += listOf("130 15", "", quarter.v130.previousNegatives15.toPlainString(), "")
-            rows += listOf("130 16", "", quarter.v130.box16.toPlainString(), "")
-            rows += listOf("130 17", "", quarter.v130.box17.toPlainString(), "")
-            rows += listOf("130 18", "", quarter.v130.box18.toPlainString(), "")
-            rows += listOf("130 19 resultado", "", quarter.v130.result19.toPlainString(), "")
+            if (quarter.supports130) {
+                rows += listOf("130 estimado", quarter.period.label())
+                rows += listOf("130 01 ingresos", "", quarter.v130.income01.toPlainString(), "")
+                rows += listOf("130 02 gastos", "", quarter.v130.expenses02.toPlainString(), "")
+                rows += listOf("130 03 rendimiento", "", quarter.v130.net03.toPlainString(), "")
+                rows += listOf("130 04 ${quarter.v130.ratePercent.toPlainString()}%", "", quarter.v130.rate04.toPlainString(), "")
+                rows += listOf("130 05 pagos previos", "", quarter.v130.previous05.toPlainString(), "")
+                rows += listOf("130 06 retenciones", "", quarter.v130.withholdings06.toPlainString(), "")
+                rows += listOf("130 07 resultado", "", quarter.v130.result07.toPlainString(), "")
+                rows += listOf("130 12", "", quarter.v130.box12.toPlainString(), "")
+                rows += listOf("130 13", "", quarter.v130.minoracion13.toPlainString(), "")
+                rows += listOf("130 14", "", quarter.v130.box14.toPlainString(), "")
+                rows += listOf("130 15", "", quarter.v130.previousNegatives15.toPlainString(), "")
+                rows += listOf("130 16", "", quarter.v130.box16.toPlainString(), "")
+                rows += listOf("130 17", "", quarter.v130.box17.toPlainString(), "")
+                rows += listOf("130 18", "", quarter.v130.box18.toPlainString(), "")
+                rows += listOf("130 19 resultado", "", quarter.v130.result19.toPlainString(), "")
+            }
+            (listOfNotNull(quarter.setupWarning) + quarter.warnings).distinct().forEach {
+                rows += listOf("Aviso", it)
+            }
         }
         summary.excluded[VatExclusion.FOREIGN_CURRENCY]?.let { rows += listOf(labels.excludedForeignCurrency, it.toString()) }
         summary.excluded[VatExclusion.MISSING_TAX_DATA]?.let { rows += listOf(labels.excludedMissingTaxData, it.toString()) }

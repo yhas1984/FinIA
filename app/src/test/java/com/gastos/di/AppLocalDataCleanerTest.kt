@@ -65,7 +65,7 @@ class AppLocalDataCleanerTest {
 
             runBlocking { cleaner.clearLocalData() }
 
-            assertFalse(sheets.parentFile.exists())
+            assertFalse(requireNotNull(sheets.parentFile).exists())
             assertFalse(invoices.exists())
             assertFalse(drafts.exists())
             assertFalse(cloud.exists())

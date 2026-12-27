@@ -18,6 +18,9 @@ class ProductRepositoryImpl @Inject constructor(
     override fun getAllProducts(): Flow<List<Product>> =
         productDao.getAllProducts().map { list -> list.map { it.toDomain() } }
 
+    override suspend fun getExpenseProductsByDateRange(startDate: Long, endDate: Long): List<Product> =
+        productDao.getExpenseProductsByDateRange(startDate, endDate).map { it.toDomain() }
+
     override fun getProductsByInvoiceId(invoiceId: Long): Flow<List<Product>> =
         productDao.getProductsByInvoiceId(invoiceId).map { list -> list.map { it.toDomain() } }
 

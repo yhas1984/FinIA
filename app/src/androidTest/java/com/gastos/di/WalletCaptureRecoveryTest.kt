@@ -26,6 +26,33 @@ class WalletCaptureRecoveryTest {
     }
     private fun payment(id: String = "synthetic-event"): WalletPayment = WalletPayment(id, "Synthetic merchant", 20.0, "EUR", 1_791_158_400_000)
 
+    @Test fun onlyNoticesSinceOptInSurviveReconnectAndReactivation() {
+        val testContext = isolated(UUID.randomUUID().toString())
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val store = WalletPaymentStore(testContext, db)
+            val before = System.currentTimeMillis() - 1_000L
+            store.setEnabled(true)
+            val after = System.currentTimeMillis()
+            val session = store.captureSession()
+            assertTrue(session.isNotBlank())
+            assertNull(store.sessionForNotice(before, after, 120_000L))
+            assertNull(store.sessionForNotice(after, before, 120_000L))
+            val reconnected = WalletPaymentStore(testContext, db)
+            assertEquals(session, reconnected.sessionForNotice(after, after, 120_000L))
+            reconnected.setEnabled(false)
+            assertNull(reconnected.sessionForNotice(after, after, 120_000L))
+            // Wait for a later wall-clock tick so the same millisecond is not ambiguous.
+            android.os.SystemClock.sleep(10L)
+            reconnected.setEnabled(true)
+            assertNotEquals(session, reconnected.captureSession())
+            assertNull(reconnected.sessionForNotice(after, after, 120_000L))
+        } finally {
+            testContext.getSharedPreferences(WalletPaymentStore.PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit()
+            db.close()
+        }
+    }
+
     @Test fun failedExpenseRetainsNormalizedEventAndRetriesOnceAfterDatabaseReopen(): Unit = runBlocking {
         val name = "qa-wallet-${UUID.randomUUID()}"
         val testContext = isolated(name)

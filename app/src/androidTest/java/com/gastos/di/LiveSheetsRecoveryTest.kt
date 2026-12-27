@@ -1,6 +1,7 @@
 @file:Suppress("DEPRECATION")
 package com.gastos.di
 
+import com.gastos.feature.backup.SheetsAuditSession
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,7 +13,6 @@ import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.*
-import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,20 +24,32 @@ import java.io.File
 import com.google.api.services.drive.model.File as DriveFile
 
 @RunWith(AndroidJUnit4::class)
-class LiveSheetsRecoveryTest {
+class LiveSheetsRecoveryTest : OptionalDeviceTest() {
     @Test fun migrationLocalesPersonalColumnsAndOwnership(): Unit = runBlocking(Dispatchers.IO) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveSheets") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".dev"))
-        val app = EntryPointAccessors.fromApplication(context,LiveAccountTestEntryPoint::class.java)
+        val app = testApp(context)
         val account = requireNotNull(app.sheets().getLastSignedInAccount())
         val oldLink = app.sync().getStoredId(account)
         val credential = GoogleAccountCredential.usingOAuth2(context,listOf(DriveScopes.DRIVE_FILE)).setSelectedAccount(account.account)
         val sheets = Sheets.Builder(NetHttpTransport(),GsonFactory.getDefaultInstance(),credential).setApplicationName("FinAI QA").build()
         val drive = Drive.Builder(NetHttpTransport(),GsonFactory.getDefaultInstance(),credential).setApplicationName("FinAI QA").build()
-        check(drive.files().get(oldLink).setFields("name").execute().name.contains("PRUEBAS SINTETICAS"))
-        val book = drive.files().copy(oldLink,DriveFile().setName("FinAI - PRUEBAS SINTETICAS - migracion y regiones")).setFields("id").execute().id
-        val root = File(context.getExternalFilesDir(null),"live-account").apply { mkdirs() }
+        val source = drive.files().get(oldLink).setFields("name,appProperties").execute()
+        check(source.name == (isolated?.name ?: source.name.takeIf { it.contains("PRUEBAS SINTETICAS") }))
+        val token = java.util.UUID.randomUUID().toString()
+        val copyName = "FinAI QA migration $token"
+        val copyProperties = source.appProperties.orEmpty() + mapOf(
+            "finaiAudit" to token, "finaiBackupOf" to "qa-$token", "finaiMigrationTest" to token)
+        val root = File((isolated?.context ?: context).filesDir, "migration").apply { mkdirs() }
+        val book = drive.files().copy(oldLink, DriveFile().setName(copyName).setAppProperties(copyProperties))
+            .setFields("id").execute().id
+        check(book != oldLink)
+        fun verifyCopy() {
+            val file = drive.files().get(book).setFields("name,appProperties,shared,ownedByMe").execute()
+            check(file.name == copyName && file.appProperties["finaiMigrationTest"] == token &&
+                file.shared == false && file.ownedByMe == true)
+        }
         val cases = JSONArray()
         val errors = mutableListOf<String>()
         fun save() = File(root,"sheets-recovery.json").writeText(JSONObject().put("workbookUrl","https://docs.google.com/spreadsheets/d/$book/edit").put("cases",cases).toString(2))
@@ -57,8 +69,9 @@ class LiveSheetsRecoveryTest {
             val data = app.snapshots().snapshot()
             app.sheets().exportToSheets(account,data.invoices,data.incomes,data.products,book)
         }
-        app.sync().setSpreadsheetId(account,book)
         try {
+            verifyCopy()
+            app.sync().setSpreadsheetId(account,book)
             rebuild()
             step("legacy_schema8_numeric_ids_migrate_with_verified_copy") {
                 val data = app.snapshots().snapshot()
@@ -78,10 +91,10 @@ class LiveSheetsRecoveryTest {
                 }
                 setProps(props()+mapOf("finaiSchemaVersion" to "8"))
                 rebuild()
-                assertEquals("9",props()["finaiSchemaVersion"])
+                assertEquals(SheetsAuditSession.SCHEMA_VERSION.toString(), props()["finaiSchemaVersion"])
                 assertEquals(expense.documentUuid,rows("'Facturas Recibidas'!O$expenseRow")[0][0])
                 assertEquals(products.size,rows("'Productos'!H2:H").count { it.firstOrNull()?.toString() == expense.documentUuid })
-                assertTrue(File(context.noBackupFilesDir,"sheets-recovery").listFiles().orEmpty().any { it.extension == "gz" })
+                assertTrue(File((isolated?.context ?: context).noBackupFilesDir,"sheets-recovery").listFiles().orEmpty().any { it.extension == "gz" })
             }
             step("inserted_personal_column_and_formula_survive_reconstruction") {
                 val sheetId = sheets.spreadsheets().get(book).execute().sheets.first { it.properties.title == "Facturas Recibidas" }.properties.sheetId
@@ -109,7 +122,7 @@ class LiveSheetsRecoveryTest {
                 put("'Resumen'!B9:B10",listOf(listOf(0),listOf(0)))
             }
             step("newer_schema_is_not_overwritten") {
-                val original = props()
+                val original = props().toMap()
                 try {
                     setProps(original+mapOf("finaiSchemaVersion" to "99"))
                     val before = rows("'Facturas Recibidas'!A1:AZ","FORMULA")
@@ -118,7 +131,7 @@ class LiveSheetsRecoveryTest {
                 } finally { setProps(original) }
             }
             step("other_writer_blocks_changes_until_explicit_transfer") {
-                val original = props()
+                val original = props().toMap()
                 try {
                     setProps(original+mapOf("finaiWriterId" to "qa-other-phone"))
                     assertTrue(runCatching { rebuild() }.exceptionOrNull()?.message.orEmpty().contains("SHEETS_OTHER_DEVICE"))
@@ -134,15 +147,19 @@ class LiveSheetsRecoveryTest {
                 try {
                     assertEquals(before,rows("'Resumen'!B4")[0][0].toString().toDouble(),0.0)
                     app.sync().upsertExpense(synthetic.copy(id=id))
+                    if (isolated != null) assertEquals(0, app.sync().syncChanges())
                     withTimeout(120_000) { while(rows("'Resumen'!B4")[0][0].toString().toDouble()!=before+7) delay(1000) }
-                } finally { app.sync().deleteLocal(synthetic.copy(id=id)) }
+                } finally {
+                    app.sync().deleteLocal(synthetic.copy(id=id))
+                    if (isolated != null) assertEquals(0, app.sync().syncChanges())
+                }
                 withTimeout(120_000) { while(rows("'Resumen'!B4")[0][0].toString().toDouble()!=before) delay(1000) }
             }
         } finally {
             app.sync().setSpreadsheetId(account,oldLink)
-            // Refresh the original test book too, so the app opens a corrected summary.
-            val data = app.snapshots().snapshot()
-            app.sheets().exportToSheets(account,data.invoices,data.incomes,data.products,oldLink)
+            verifyCopy()
+            drive.files().delete(book).execute()
+            isolated?.verifyDestination()
             save()
         }
         assertTrue(errors.joinToString(),errors.isEmpty())

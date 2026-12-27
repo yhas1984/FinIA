@@ -1,5 +1,6 @@
 package com.gastos.feature.settings
 
+import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -348,9 +350,9 @@ fun PremiumScreen(
                     onClick = {
                         val intent = android.content.Intent(
                             android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://play.google.com/store/account/orderhistory")
+                            "https://play.google.com/store/account/orderhistory".toUri()
                         )
-                        runCatching { context.startActivity(intent) }
+                        runBestEffort("Open external activity") { context.startActivity(intent) }
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
@@ -438,11 +440,9 @@ fun PremiumScreen(
                         onClick = {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse(
-                                    "https://play.google.com/store/account/subscriptions?package=com.gastos.ingresos"
-                                )
+                                "https://play.google.com/store/account/subscriptions?package=com.gastos.ingresos".toUri()
                             )
-                            runCatching { context.startActivity(intent) }
+                            runBestEffort("Open external activity") { context.startActivity(intent) }
                         },
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

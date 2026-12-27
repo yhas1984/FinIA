@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,7 +31,6 @@ import com.gastos.domain.model.Category
 import com.gastos.domain.model.DocumentKind
 import com.gastos.R
 import com.gastos.domain.model.UserProfileMode
-import com.gastos.feature.dashboard.R as DashboardR
 import com.gastos.feature.settings.R as SettingsR
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
@@ -49,20 +48,22 @@ class AutomationUiTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val localizedContext: android.content.Context by lazy {
         val config = Configuration(context.resources.configuration).apply {
-            setLocale(Locale("es"))
-            setLocales(android.os.LocaleList(Locale("es")))
+            setLocale(Locale.forLanguageTag("es"))
+            setLocales(android.os.LocaleList(Locale.forLanguageTag("es")))
         }
         context.createConfigurationContext(config)
     }
+    private fun settingsTab() = navigationTab(text(com.gastos.R.string.settings_title))
     private fun text(id: Int, vararg args: Any) = localizedContext.getString(id, *args)
     private fun waitForSettings() {
         compose.waitUntil(20_000) {
-            compose.onAllNodesWithContentDescription(text(DashboardR.string.settings)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(settingsTab()).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Before
     fun seedProfile() {
+        org.junit.Assume.assumeTrue("Use -PisolatedUiTests=true", context.packageName == "com.gastos.ingresos.uitest.dev")
         runBlocking {
             EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
                 .settingsRepository()
@@ -78,10 +79,12 @@ class AutomationUiTest {
     @Test fun darkThemeAndLargeEnglishTextRemainUsable() = check("en", dark = true, fontScale = 1.5f)
 
     @Test fun categoryFiltersAreIndependentFromRulesAndSurviveReturningAndRecreation() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(
+            android.content.Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_FORCE_REFORM, true)
+        ).use { scenario ->
             waitForSettings()
-            compose.onNodeWithContentDescription(text(DashboardR.string.settings)).performClick()
-            compose.onNodeWithText(text(SettingsR.string.automation_settings)).performClick()
+            compose.onNode(settingsTab()).performClick()
+            compose.onNodeWithText(text(com.gastos.common.R.string.essential_organization)).performClick()
             compose.onNodeWithTag("section-CATEGORIES").performClick()
             compose.onNodeWithText(text(R.string.income_title)).performClick().assertIsSelected()
             compose.onNodeWithTag("section-RULES").performScrollTo().performClick()
@@ -134,10 +137,12 @@ class AutomationUiTest {
     }
 
     @Test fun dirtyEditorKeepsFieldsAfterErrorsDismissalAndActivityRecreation() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(
+            android.content.Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_FORCE_REFORM, true)
+        ).use { scenario ->
             waitForSettings()
-            compose.onNodeWithContentDescription(text(DashboardR.string.settings)).performClick()
-            compose.onNodeWithText(text(SettingsR.string.automation_settings)).performClick()
+            compose.onNode(settingsTab()).performClick()
+            compose.onNodeWithText(text(com.gastos.common.R.string.essential_organization)).performClick()
             compose.onNodeWithTag("section-CATEGORIES").performClick()
             compose.onNodeWithText(text(R.string.new_category)).performClick()
             compose.onNodeWithTag("editor-name").performTextInput(" ")
@@ -157,9 +162,11 @@ class AutomationUiTest {
     }
 
     @Test fun settingsOpensWalletDirectlyAndRetainsItAfterRecreation() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch<MainActivity>(
+            android.content.Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_FORCE_REFORM, true)
+        ).use { scenario ->
             waitForSettings()
-            compose.onNodeWithContentDescription(text(DashboardR.string.settings)).performClick()
+            compose.onNode(settingsTab()).performClick()
             compose.onNodeWithText(text(SettingsR.string.wallet_settings)).assertIsDisplayed().performClick()
             compose.onNodeWithText(text(R.string.wallet_enable)).assertIsDisplayed().assertHasClickAction()
             scenario.recreate()
@@ -223,7 +230,7 @@ class AutomationUiTest {
                 // Scope the language to this composition; do not mutate resources
                 // shared with later activities or notification services.
                 localized = ContextThemeWrapper(activity, activity.theme).apply {
-                    applyOverrideConfiguration(Configuration().apply { setLocale(Locale(language)) })
+                    applyOverrideConfiguration(Configuration().apply { setLocale(Locale.forLanguageTag(language)) })
                 }
                 activity.setContent {
                     CompositionLocalProvider(

@@ -108,6 +108,25 @@ class AccountDeletionCoordinatorTest {
     }
 
     @Test
+    fun `failed sign out reports partial cleanup and remaining cleaners still run`() = runBlocking {
+        val auth = FakeAuth()
+        val cleaner = FakeCleaner()
+        val state = FakeLocalStateCleaner()
+        val google = object : GoogleSessionSignOut {
+            override fun signOut() = error("Google session unavailable")
+        }
+        val coordinator = AccountDeletionCoordinator(
+            auth, FakeApi(ApiResult.Success(Unit)), FakeSubscriptions(), cleaner, google, state
+        )
+
+        assertEquals(DeleteAccountResult.Deleted(localCleanupFailed = true), coordinator.delete(true))
+        assertEquals(1, auth.signedOut)
+        assertEquals(1, cleaner.cleared)
+        assertEquals(1, state.walletCleared)
+        assertEquals(2, state.billingCleared)
+    }
+
+    @Test
     fun `reauth required keeps account and local data untouched`() = runBlocking {
         val auth = FakeAuth()
         val cleaner = FakeCleaner()

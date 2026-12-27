@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.gastos.domain.model.documentIdentity
 import com.gastos.data.local.entity.toDomain
 import com.gastos.data.local.entity.toEntity
+import com.gastos.extension.runBestEffort
 import com.gastos.local.dao.InvoiceDao
 import com.gastos.local.dao.ProductDao
 import com.gastos.local.database.AppDatabase
@@ -64,7 +65,7 @@ class InvoiceRepositoryImpl @Inject constructor(
             }
             id
         }
-        runCatching { reviewTracker?.recordEntryCreated(LocalDate.now().toEpochDay()) }
+        runBestEffort("Record invoice for review") { reviewTracker?.recordEntryCreated(LocalDate.now().toEpochDay()) }
         return invoiceId
     }
 

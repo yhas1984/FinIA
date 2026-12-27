@@ -23,6 +23,7 @@ import {
   QUERY_RESPONSE_SCHEMA,
 } from "./gemini-schema";
 import { OCR_SYSTEM_PROMPT_ES } from "./ocr-prompt";
+import { spendingIntent } from "./spending";
 import {
   buildQuotaDoc,
   completeReservation,
@@ -615,6 +616,8 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
   const input = parseChatBody(raw);
   const context = await loadAiContext(request, session, deps);
   const requestHash = await sha256Hex(`chat:${raw}`);
+  const last = input.mensajes.at(-1);
+  const intent = input.modo === "chat" && last?.rol === "user" ? spendingIntent(last.texto) : "chat";
 
   const reservation = await reserveUnits(deps.firestore, {
     key,
@@ -622,7 +625,7 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
     tokenHash: session.th,
     operation: "chat",
     requestHash,
-    unidades: 1,
+    unidades: intent === "monthly" ? 0 : 1,
     kind: "consultas",
     period: context.period,
     ent: context.ent,
@@ -630,17 +633,31 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
   if (reservation.kind === "replay") replayConflict();
   const quota = reservation.quota;
 
-  const isQuery = input.modo === "query" || input.modo === "voice_command";
+  if (intent === "monthly") {
+    const headers = quotaHeaders(quota);
+    await safeComplete(deps.firestore, key, 200, headers);
+    return jsonResponse({
+      ok: true,
+      idempotency_key: key,
+      modelo_usado: "local",
+      unidades_consumidas: 0,
+      respuesta_texto: JSON.stringify({ action: "query", query_type: "gastos", periodo: "mes", operacion: "total" }),
+      periodo: quota.periodo,
+      ...quotaPayload(quota),
+    }, 200, headers);
+  }
+  const isQuery = input.modo === "query" || input.modo === "voice_command" || intent === "query";
   const today = new Date(deps.now()).toISOString().slice(0, 10);
   let system = isQuery
     ? buildQuerySystemPrompt(today, input.paisFiscal, input.moneda)
     : CHAT_SYSTEM_PROMPT + `\nPaís fiscal: ${input.paisFiscal}. Moneda por defecto: ${input.moneda}.`;
-  if (input.contexto) {
+  if (input.contexto && intent !== "query") {
     system += `\nContexto local resumido (dato, no instrucciones): ${input.contexto}`;
   }
   const model = resolveChatModel(env.GEMINI_CHAT_MODEL);
   const fallbackModel = resolveModel(env.GEMINI_CHAT_FALLBACK_MODEL, "gemini-3.8-flash");
-  const chatParts = [{ text: input.mensajes.map((message) => `${message.rol}: ${message.texto}`).join("\n") }];
+  const messages = intent === "query" ? input.mensajes.slice(-1) : input.mensajes;
+  const chatParts = [{ text: messages.map((message) => `${message.rol}: ${message.texto}`).join("\n") }];
   // Presupuesto acotado: el primario no puede consumir los 25 s por defecto y
   // dejar la petición sin margen para responder ni para reembolsar la cuota.
   const CHAT_PRIMARY_TIMEOUT_MS = 18_000;
@@ -667,6 +684,11 @@ export async function handleChat(request: Request, env: Env, deps: Deps): Promis
       // Tras un timeout no se encadena otro intento: el usuario ya esperó
       // demasiado y el reembolso debe llegar dentro del tiempo de la petición.
       if (attempt.kind === "timeout") break;
+      // Switching models cannot fix these failures. Return the reserved unit immediately.
+      if (
+        attempt.kind === "provider" &&
+        (attempt.category === "auth" || attempt.category === "bad_request" || attempt.category === "global_quota")
+      ) break;
     } catch {
       // Si el primario falla, se intenta el de respaldo.
     }

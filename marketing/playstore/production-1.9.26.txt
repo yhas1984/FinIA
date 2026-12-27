@@ -1,0 +1,18 @@
+<es-ES>
+• Pregunta desde Inicio cuánto has gastado este mes o en un producto. FinAI suma tus registros en el móvil sin clave de Gemini ni suscripción.
+• El desglose de los tiques distingue kilos, litros y unidades.
+• Mejoran la detección de facturas duplicadas, la sincronización con Google Sheets y la recuperación de copias.
+• Al volver a la app, FinAI comprueba si se ha renovado tu suscripción de IA cuando termina el periodo anterior.
+</es-ES>
+<es-419>
+• Pregunta desde Inicio cuánto gastaste este mes o en un producto. FinAI suma tus registros en el celular sin clave de Gemini ni suscripción.
+• El detalle de los recibos distingue kilos, litros y unidades.
+• Mejoran la detección de facturas duplicadas, la sincronización con Google Sheets y la recuperación de copias de seguridad.
+• Al volver a la app, FinAI verifica si se renovó tu suscripción de IA cuando termina el periodo anterior.
+</es-419>
+<en-US>
+• From Home, ask how much you spent this month or on a specific product. FinAI adds up your records on your phone without a Gemini key or subscription.
+• Receipt breakdowns distinguish weight, volume and individual items.
+• Improved duplicate invoice detection, Google Sheets sync and backup recovery.
+• Once a billing period ends, FinAI checks for your AI subscription renewal when you return to the app.
+</en-US>

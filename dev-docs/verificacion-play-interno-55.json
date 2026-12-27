@@ -1,0 +1,153 @@
+{
+  "publishedMadrid": "2026-12-27 14:41",
+  "playConsole": "https://play.google.com/console/",
+  "bundle": {
+    "package": "com.gastos.ingresos",
+    "versionCode": 55,
+    "versionName": "1.9.23",
+    "targetSdk": 37,
+    "minSdk": 26,
+    "sha256": "d099d484f293c1d5c76709f93b29ad1b6095cbe5436d1d5b9403fa456f74894b",
+    "bytes": 12790090,
+    "uploadCertificateMatches54": true,
+    "releaseLint": 0,
+    "jvm": {
+      "tests": 1460,
+      "failures": 0,
+      "skipped": 0,
+      "errors": 0
+    },
+    "additionalPermissions": [],
+    "removedPermissions": []
+  },
+  "verifiedPublisherSHA256": true,
+  "releaseNotesLocales": [
+    "es-ES",
+    "es-419",
+    "en-US"
+  ],
+  "tracks": {
+    "production": {
+      "before": 54,
+      "after": 54,
+      "status": "completed"
+    },
+    "beta": {
+      "before": 42,
+      "after": 42,
+      "status": "completed"
+    },
+    "alpha": {
+      "before": 53,
+      "after": 53,
+      "status": "completed"
+    },
+    "internal": {
+      "before": 53,
+      "after": 55,
+      "status": "completed"
+    }
+  },
+  "playAdvisory": "Missing native debug symbols",
+  "arm64Dependencies": [
+    "libandroidx.graphics.path.so",
+    "libdatastore_shared_counter.so"
+  ],
+  "device": {
+    "model": "NE2213",
+    "api": 36,
+    "devVersionCode": 55,
+    "playGeneratedApks": {
+      "base": {
+        "sha256": "35ebfe6379608be33d83b3ad17948e6a798224be099b961d7849ecb68a6add94",
+        "bytes": 9750241,
+        "signatureMatch": true,
+        "stamp": true
+      },
+      "xxhdpi": {
+        "sha256": "6f14d8ea318068cfccf5c5eb2d145dbda6f9e114beac8d84eecfa4ac402b8677",
+        "bytes": 44236,
+        "signatureMatch": true,
+        "stamp": true
+      },
+      "arm64": {
+        "sha256": "4d92e6e73104f6eaf253a49efc2c3d43d36278ccc5ab7236bb2a55c728926dab",
+        "bytes": 24904,
+        "signatureMatch": true,
+        "stamp": true
+      }
+    },
+    "installer": "com.android.vending",
+    "installedMadrid": "2026-12-27 15:03:40",
+    "installedHashesMatch": true
+  },
+  "independentBook": {
+    "before": [
+      "reuseExistingGrant",
+      "workbook",
+      "driveRoundTrip"
+    ],
+    "after": [
+      "reuseExistingGrant",
+      "workbook",
+      "driveRoundTrip"
+    ]
+  },
+  "previousPeriod": {
+    "atUTC": "2026-12-27T13:43:58.698118Z",
+    "status": "NO_ACTIVE_PERIOD"
+  },
+  "subscription": {
+    "testPurchasesThisRun": 1,
+    "additionalPurchase": false,
+    "product": "finai_ai_150",
+    "purchasedUTC": "2026-12-27T14:05:39Z",
+    "serverExpirationsUTC": [
+      "2026-12-27T14:10:37.243000+00:00",
+      "2026-12-27T14:15:37.243000+00:00",
+      "2026-12-27T14:20:37.243000+00:00"
+    ],
+    "playStore": [
+      {
+        "atMadrid": "2026-12-27 15:14:36",
+        "nextPaymentMadrid": "27 dic 2026, 3:15 p. m. CET",
+        "test": true
+      },
+      {
+        "atMadrid": "2026-12-27 15:15:53",
+        "nextPaymentMadrid": "27 dic 2026, 3:20 p. m. CET",
+        "test": true
+      },
+      {
+        "atMadrid": "2026-12-27 15:20:58",
+        "nextPaymentMadrid": "27 dic 2026, 3:25 p. m. CET",
+        "test": true
+      }
+    ],
+    "accountMatchesCurrentTestOwner": false,
+    "autoRenewalObservedInPlay": true,
+    "sameProcessOnResume": true,
+    "devObservations": [
+      {
+        "atUTC": "2026-12-27T14:06:02.515781Z",
+        "status": "NO_ACTIVE_PERIOD"
+      },
+      {
+        "atUTC": "2026-12-27T14:16:03.186222Z",
+        "status": "NO_ACTIVE_PERIOD"
+      },
+      {
+        "atUTC": "2026-12-27T14:16:23.564879Z",
+        "status": "NO_ACTIVE_PERIOD"
+      }
+    ],
+    "managedTest": {
+      "passed": false,
+      "stage": "session",
+      "httpStatus": 403,
+      "code": "SIN_SUSCRIPCION",
+      "usedManagedAI": false,
+      "quotaResetVerified": false
+    }
+  }
+}

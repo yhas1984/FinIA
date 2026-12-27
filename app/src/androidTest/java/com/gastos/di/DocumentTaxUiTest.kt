@@ -9,7 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,6 +34,7 @@ class DocumentTaxUiTest {
     @Before
     fun seedProfile() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeTrue("Use -PisolatedUiTests=true", context.packageName == "com.gastos.ingresos.uitest.dev")
         runBlocking {
             EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java)
                 .settingsRepository()
@@ -65,7 +66,7 @@ class DocumentTaxUiTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     localized = ContextThemeWrapper(activity, activity.theme).apply {
-                        applyOverrideConfiguration(Configuration().apply { setLocale(Locale(language)) })
+                        applyOverrideConfiguration(Configuration().apply { setLocale(Locale.forLanguageTag(language)) })
                     }
                     activity.setContent {
                         CompositionLocalProvider(

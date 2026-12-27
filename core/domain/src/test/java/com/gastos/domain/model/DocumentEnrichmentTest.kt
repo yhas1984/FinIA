@@ -38,7 +38,7 @@ class DocumentEnrichmentTest {
         assertEquals("Printed", result.value.proveedor)
         assertEquals("Keep note", result.value.notas)
         assertEquals(DocumentFieldOrigin.EXTRACTED, result.value.evidence!!.fieldOrigins["issuer"])
-        assertFalse("issuer" in result.value.evidence!!.correctedFields)
+        assertFalse("issuer" in result.value.evidence.correctedFields)
     }
 
     @Test fun newPrintedMerchantReplacesWalletLabelWithExtractedProvenanceWithoutManualConflict() {
@@ -82,10 +82,10 @@ class DocumentEnrichmentTest {
         assertEquals("Keep income note", result.value.notas)
         assertEquals(0.0, result.value.totalDevengado, 0.0)
         assertNull(result.value.evidence!!.document.gross)
-        assertNull(result.value.evidence!!.document.socialSecurity)
-        assertNull(result.value.evidence!!.document.contributionBase)
+        assertNull(result.value.evidence.document.socialSecurity)
+        assertNull(result.value.evidence.document.contributionBase)
         assertEquals(450.62, result.value.totalNeto, 0.0)
-        assertEquals(DocumentFieldOrigin.EXTRACTED, result.value.evidence!!.fieldOrigins["issuer"])
+        assertEquals(DocumentFieldOrigin.EXTRACTED, result.value.evidence.fieldOrigins["issuer"])
     }
 
     @Test fun payrollFieldsMissingFromNewScanKeepKnownDetailsWithoutTurningUnknownsIntoZero() {
@@ -97,8 +97,8 @@ class DocumentEnrichmentTest {
         val result = DocumentEnrichment.income(previous, scanned)
         assertEquals(1000.0, result.value.totalDevengado, 0.0)
         assertEquals(980.0, result.value.evidence!!.document.contributionBase!!, 0.0)
-        assertEquals(64.0, result.value.evidence!!.document.socialSecurity!!, 0.0)
-        assertEquals(previous.evidence!!.document.payroll, result.value.evidence!!.document.payroll)
+        assertEquals(64.0, result.value.evidence.document.socialSecurity!!, 0.0)
+        assertEquals(previous.evidence!!.document.payroll, result.value.evidence.document.payroll)
         assertTrue(result.conflicts.isEmpty())
     }
 
@@ -112,9 +112,9 @@ class DocumentEnrichmentTest {
         assertEquals(bankDate, result.value.fecha)
         assertEquals("EUR", result.value.moneda)
         assertEquals("2026-10-01", result.value.evidence!!.document.date)
-        assertEquals("EUR", result.value.evidence!!.document.currency)
-        assertEquals(DocumentFieldOrigin.BANK, result.value.evidence!!.fieldOrigins["date"])
-        assertEquals(DocumentFieldOrigin.BANK, result.value.evidence!!.fieldOrigins["currency"])
+        assertEquals("EUR", result.value.evidence.document.currency)
+        assertEquals(DocumentFieldOrigin.BANK, result.value.evidence.fieldOrigins["date"])
+        assertEquals(DocumentFieldOrigin.BANK, result.value.evidence.fieldOrigins["currency"])
     }
 
     private val incomeMetadataFields = setOf("country", "issuerTaxId", "recipientTaxId", "workerId", "payPeriod",
@@ -136,8 +136,8 @@ class DocumentEnrichmentTest {
         assertTrue(result.conflicts.isEmpty())
         assertEquals(document, result.value.evidence!!.document)
         incomeMetadataFields.forEach { field ->
-            assertEquals(field, DocumentFieldOrigin.MANUAL, result.value.evidence!!.fieldOrigins[field])
-            assertTrue(field, field in result.value.evidence!!.correctedFields)
+            assertEquals(field, DocumentFieldOrigin.MANUAL, result.value.evidence.fieldOrigins[field])
+            assertTrue(field, field in result.value.evidence.correctedFields)
         }
     }
 
@@ -156,8 +156,8 @@ class DocumentEnrichmentTest {
         assertEquals(changed, replaced.value.evidence!!.document)
         assertEquals(previous.documentUuid, replaced.value.documentUuid)
         incomeMetadataFields.forEach { field ->
-            assertEquals(field, DocumentFieldOrigin.EXTRACTED, replaced.value.evidence!!.fieldOrigins[field])
-            assertFalse(field, field in replaced.value.evidence!!.correctedFields)
+            assertEquals(field, DocumentFieldOrigin.EXTRACTED, replaced.value.evidence.fieldOrigins[field])
+            assertFalse(field, field in replaced.value.evidence.correctedFields)
         }
     }
 
@@ -171,10 +171,10 @@ class DocumentEnrichmentTest {
         val actual = result.value.evidence!!.document
         assertTrue(result.conflicts.isEmpty())
         assertEquals(previous.evidence!!.document.withholdingAmount, actual.withholdingAmount)
-        assertEquals(previous.evidence!!.document.discount, actual.discount)
-        assertEquals(previous.evidence!!.document.priceBasis, actual.priceBasis)
-        assertEquals(previous.evidence!!.document.linesComplete, actual.linesComplete)
-        assertEquals(previous.evidence!!.document.taxesComplete, actual.taxesComplete)
-        fields.forEach { assertEquals(it, DocumentFieldOrigin.MANUAL, result.value.evidence!!.fieldOrigins[it]) }
+        assertEquals(previous.evidence.document.discount, actual.discount)
+        assertEquals(previous.evidence.document.priceBasis, actual.priceBasis)
+        assertEquals(previous.evidence.document.linesComplete, actual.linesComplete)
+        assertEquals(previous.evidence.document.taxesComplete, actual.taxesComplete)
+        fields.forEach { assertEquals(it, DocumentFieldOrigin.MANUAL, result.value.evidence.fieldOrigins[it]) }
     }
 }

@@ -1,4 +1,3 @@
-@file:Suppress("DEPRECATION")
 package com.gastos.di
 
 import android.graphics.Bitmap
@@ -6,7 +5,7 @@ import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,7 +21,6 @@ import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.DriveScopes
 import com.google.api.services.sheets.v4.Sheets
-import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -34,27 +32,27 @@ import java.io.File
 
 /** Opt-in: exercises only the existing linked test workbook. Never creates or deletes a cloud file. */
 @RunWith(AndroidJUnit4::class)
-class LiveSheetsSingleWorkbookTest {
+class LiveSheetsSingleWorkbookTest : OptionalDeviceTest() {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test fun inspectLinkedWorkbook(): Unit = runBlocking(Dispatchers.IO) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("inspectSheetsLink") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".dev"))
-        val app = EntryPointAccessors.fromApplication(context,LiveAccountTestEntryPoint::class.java)
+        val app = testApp(context)
         val account = requireNotNull(app.sheets().getLastSignedInAccount())
         val credential = GoogleAccountCredential.usingOAuth2(context,listOf(DriveScopes.DRIVE_FILE)).setSelectedAccount(account.account)
         val drive = Drive.Builder(NetHttpTransport(),GsonFactory.getDefaultInstance(),credential).setApplicationName("FinAI QA").build()
         val book = app.sync().getStoredId(account)
         var linked = drive.files().get(book).setFields("name,mimeType,trashed").execute()
-        if (InstrumentationRegistry.getArguments().getString("restoreLinkedSheet") == "true") {
+        if (isolated == null && InstrumentationRegistry.getArguments().getString("restoreLinkedSheet") == "true") {
             check(linked.name == InstrumentationRegistry.getArguments().getString("expectedWorkbookName"))
             check(linked.mimeType == "application/vnd.google-apps.spreadsheet")
             drive.files().update(book,com.google.api.services.drive.model.File().setTrashed(false)).execute()
             linked = drive.files().get(book).setFields("name,mimeType,trashed").execute()
             assertFalse(linked.trashed)
         }
-        File(context.filesDir,"sheets-link-diagnostic.json").writeText(JSONObject().put("name",linked.name)
+        File((isolated?.context ?: context).filesDir,"sheets-link-diagnostic.json").writeText(JSONObject().put("name",linked.name)
             .put("mimeType",linked.mimeType).put("trashed",linked.trashed).toString(2))
     }
 
@@ -63,7 +61,7 @@ class LiveSheetsSingleWorkbookTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".dev"))
-        val app = EntryPointAccessors.fromApplication(context, LiveAccountTestEntryPoint::class.java)
+        val app = testApp(context)
         val account = requireNotNull(app.sheets().getLastSignedInAccount())
         val book = app.sync().getStoredId(account)
         check(book.isNotBlank())
@@ -71,7 +69,7 @@ class LiveSheetsSingleWorkbookTest {
         val sheets = Sheets.Builder(NetHttpTransport(),GsonFactory.getDefaultInstance(),credential).setApplicationName("FinAI QA").build()
         val drive = Drive.Builder(NetHttpTransport(),GsonFactory.getDefaultInstance(),credential).setApplicationName("FinAI QA").build()
         val linkedMetadata = drive.files().get(book).setFields("name,mimeType,trashed").execute()
-        val expectedName = requireNotNull(InstrumentationRegistry.getArguments().getString("expectedWorkbookName"))
+        val expectedName = isolated?.name ?: requireNotNull(InstrumentationRegistry.getArguments().getString("expectedWorkbookName"))
         check(linkedMetadata.name == expectedName && linkedMetadata.trashed != true &&
             linkedMetadata.mimeType == "application/vnd.google-apps.spreadsheet") { "Unexpected linked test workbook" }
         fun books(): Set<String> {
@@ -96,18 +94,20 @@ class LiveSheetsSingleWorkbookTest {
         }
         val beforeBooks = books()
         val report = JSONObject().put("workbooksBefore",beforeBooks.size)
-        val reportFile = File(context.filesDir,"sheets-single-workbook.json")
+        val reportFile = File((isolated?.context ?: context).filesDir,"sheets-single-workbook.json")
         val timestamp = System.currentTimeMillis()
         val tax = DocumentTax("IVA",21.0,10.0,2.1,TaxTreatment.TAXABLE)
         var expense = Invoice(fecha=timestamp,proveedor="TEST QA SINGLE SHEETS",tipo=InvoiceType.GASTO,total=12.1,
             ivaPercent=null,taxes=listOf(tax),numeroFactura="QA-SHEETS-$timestamp")
         var income = Income(fecha=timestamp,concepto="TEST QA SINGLE SHEETS",monto=3.21,ivaPercent=null)
         var historical = Invoice(fecha=timestamp,proveedor="TEST QA HISTORICAL INCOME",tipo=InvoiceType.INGRESO,total=4.56,ivaPercent=null)
+        isolated?.export()
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 lateinit var model: BackupViewModel
                 scenario.onActivity { activity ->
-                    model = ViewModelProvider(activity)[BackupViewModel::class.java]
+                    model = isolated?.models(activity)?.get("qa-backup", BackupViewModel::class.java)
+                        ?: ViewModelProvider(activity)[BackupViewModel::class.java]
                     activity.setContent { MaterialTheme { BackupScreen(onNavigateBack={},page=DataPage.SHEETS,viewModel=model) } }
                 }
                 withTimeout(20_000) { while(!model.uiState.value.isPremium) delay(100) }
@@ -154,7 +154,7 @@ class LiveSheetsSingleWorkbookTest {
                 // Advanced reconstruction must preserve the same book and use a private recovery file.
                 val data = app.snapshots().financialSnapshot()
                 app.sheets().exportToSheets(account,data.invoices,data.incomes,data.products,book)
-                assertTrue(File(context.noBackupFilesDir,"sheets-recovery").listFiles().orEmpty().any { it.extension=="gz" })
+                assertTrue(File((isolated?.context ?: context).noBackupFilesDir,"sheets-recovery").listFiles().orEmpty().any { it.extension=="gz" })
                 assertEquals(personalBefore,rows("'Análisis personal'",true))
                 report.put("privateRecoveryAndPersonalSheetPreserved",true)
                 app.sync().deleteLocal(expense)
@@ -175,8 +175,8 @@ class LiveSheetsSingleWorkbookTest {
                     .none { it.effectiveValue?.errorValue != null })
                 report.put("deletionsSynced",true).put("sameWorkbook",true).put("noAdditionalWorkbooks",true)
                 compose.onNodeWithText("Todos los cambios están sincronizados.").performScrollTo().assertIsDisplayed()
-                instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
-                    File(context.filesDir,"sheets-single-workbook.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+                if (isolated == null) instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
+                    File((isolated?.context ?: context).filesDir,"sheets-single-workbook.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
                 }
                 report.put("passed",true)
             }
@@ -185,6 +185,7 @@ class LiveSheetsSingleWorkbookTest {
             if (income.id>0 && app.incomes().getIncomeById(income.id)!=null) app.sync().deleteLocal(income)
             if (historical.id>0 && app.invoices().getInvoiceById(historical.id)!=null) app.sync().deleteLocal(historical.asLegacyIncome())
             runCatching { app.sync().syncChanges() }.onFailure { report.put("cleanupPending",true) }
+            isolated?.let { it.verifyDestination(); it.export() }
             reportFile.writeText(report.toString(2))
         }
     }

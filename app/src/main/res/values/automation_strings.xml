@@ -79,6 +79,5 @@
 <string name="wallet_privacy">Privacidad</string>
 <string name="wallet_detected">Pagos detectados</string>
 <string name="wallet_no_payments">Los pagos compatibles aparecerán aquí.</string>
-<string name="organization_back">Volver</string>
 <string name="category_unavailable">Selecciona una categoría principal disponible.</string>
 </resources>

@@ -1,0 +1,137 @@
+{
+  "publishedMadrid": "2026-12-27 15:29",
+  "playConsole": "https://play.google.com/console/",
+  "bundle": {
+    "package": "com.gastos.ingresos",
+    "versionCode": 56,
+    "versionName": "1.9.24",
+    "targetSdk": 37,
+    "minSdk": 26,
+    "sha256": "1fb7fe14539885951d20bca44722cc6f18fac3624941b7f9b781788e3039e644",
+    "bytes": 12804476,
+    "uploadCertificateMatches54": true,
+    "releaseLint": 0,
+    "jvm": {
+      "tests": 1469,
+      "failures": 0,
+      "skipped": 0,
+      "errors": 0
+    },
+    "additionalPermissions": [],
+    "removedPermissions": []
+  },
+  "tests": {
+    "model": "NE2213",
+    "api": 36,
+    "devVersionCode": 56,
+    "managedOrGeminiRequired": false,
+    "syntheticEUR": {
+      "monthlyTotal": 9.4,
+      "banana": 3.35,
+      "bananas": 3.35,
+      "bananaPreviousMonth": 40.0
+    },
+    "mobileChat": [
+      "monthlyAndItemAmountsComeFromReceipts"
+    ],
+    "afterRestore": [
+      "reuseExistingGrant",
+      "workbook",
+      "driveRoundTrip"
+    ],
+    "jvmModules": 11,
+    "chatUnitTests": 105
+  },
+  "playAdvisory": "Missing native debug symbols",
+  "tracks": {
+    "production": {
+      "before": 54,
+      "after": 54,
+      "status": "completed"
+    },
+    "beta": {
+      "before": 42,
+      "after": 42,
+      "status": "completed"
+    },
+    "alpha": {
+      "before": 53,
+      "after": 53,
+      "status": "completed"
+    },
+    "internal": {
+      "before": 55,
+      "after": 56,
+      "status": "completed"
+    }
+  },
+  "verifiedPublisherSHA256": true,
+  "releaseNotesLocales": [
+    "es-ES",
+    "es-419",
+    "en-US"
+  ],
+  "beforeAccountMatch": {
+    "status": 403,
+    "code": "SIN_SUSCRIPCION"
+  },
+  "managed": [
+    {
+      "privateWorkbook": true,
+      "deviceLinked": true,
+      "playTestVerified": true,
+      "monthlyActive": true,
+      "renewalAt": "2026-12-27T14:35:37Z",
+      "resetAt": "2026-12-27T14:35:37Z",
+      "initialScans": 150,
+      "initialChats": 150,
+      "remainingChats": 149,
+      "remainingScans": 149,
+      "replayBlocked": true,
+      "printedAmountPreserved": true,
+      "passed": true
+    }
+  ],
+  "afterExpiry": {
+    "httpStatus": 403,
+    "code": "SIN_SUSCRIPCION",
+    "confirmedNextBalanceOnDevice": false
+  },
+  "observedTestCounters": [
+    {
+      "escaneos_usados": 0,
+      "consultas_usadas": 0,
+      "consultas_limite": 150,
+      "escaneos_limite": 150,
+      "reinicia_en_ms": 1798380637243
+    },
+    {
+      "escaneos_limite": 150,
+      "escaneos_usados": 0,
+      "consultas_usadas": 1,
+      "reinicia_en_ms": 1798380937243,
+      "consultas_limite": 150
+    },
+    {
+      "consultas_usadas": 0,
+      "escaneos_usados": 0,
+      "consultas_limite": 150,
+      "escaneos_limite": 150,
+      "reinicia_en_ms": 1798381237243
+    },
+    {
+      "reinicia_en_ms": 1798381837243,
+      "consultas_usadas": 2,
+      "escaneos_limite": 150,
+      "escaneos_usados": 0,
+      "consultas_limite": 150
+    },
+    {
+      "consultas_usadas": 1,
+      "escaneos_limite": 150,
+      "escaneos_usados": 1,
+      "reinicia_en_ms": 1798382137243,
+      "consultas_limite": 150
+    }
+  ]
+}

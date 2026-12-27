@@ -2,6 +2,8 @@ package com.gastos.feature.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -15,14 +17,13 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gastos.common.design.brandFilterChipColors
 import com.gastos.domain.account.SubscriptionInfo
+import com.gastos.extension.runBestEffort
 
 /**
  * Cuenta real Fase B: Google (Credential Manager), correo/contraseña y borrado in-app.
@@ -38,7 +39,7 @@ fun AccountSettingsSection(
     val context = LocalContext.current
     var signupTab by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val password = remember { TextFieldState() }
     var name by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
@@ -136,8 +137,8 @@ fun AccountSettingsSection(
                 TermsAcceptance(
                     accepted = legalAccepted,
                     onAcceptedChange = { legalAccepted = it },
-                    onTerms = { runCatching { uriHandler.openUri("https://finai.finkit.eu/terms.html") } },
-                    onPrivacy = { runCatching { uriHandler.openUri("https://finai.finkit.eu/privacy.html") } }
+                    onTerms = { runBestEffort("Open terms") { uriHandler.openUri("https://finai.finkit.eu/terms.html") } },
+                    onPrivacy = { runBestEffort("Open privacy policy") { uriHandler.openUri("https://finai.finkit.eu/privacy.html") } }
                 )
                 if (state.googleConfigured) {
                     Button(
@@ -184,12 +185,10 @@ fun AccountSettingsSection(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = password,
                     label = { Text("Contraseña") },
-                    singleLine = true,
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -203,10 +202,10 @@ fun AccountSettingsSection(
                 )
                 Button(
                     onClick = {
-                        if (signupTab) viewModel.signUpWithEmail(email, password, name)
-                        else viewModel.signInWithEmail(email, password)
+                        if (signupTab) viewModel.signUpWithEmail(email, password.text.toString(), name)
+                        else viewModel.signInWithEmail(email, password.text.toString())
                     },
-                    enabled = !state.isBusy && email.contains("@") && password.length >= 8 &&
+                    enabled = !state.isBusy && email.contains("@") && password.text.length >= 8 &&
                         (!signupTab || legalAccepted),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 ) { Text(if (signupTab) "Crear cuenta" else "Entrar") }
@@ -496,7 +495,7 @@ private fun ReauthDialog(
     onPassword: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var password by remember { mutableStateOf("") }
+    val password = remember { TextFieldState() }
     val showGoogle = providers.isEmpty() || providers.any { it == "google.com" }
     val showPassword = providers.isEmpty() || providers.any { it == "password" }
     AlertDialog(
@@ -517,17 +516,15 @@ private fun ReauthDialog(
                     ) { Text("Reautenticar con Google") }
                 }
                 if (showPassword) {
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
+                    OutlinedSecureTextField(
+                        state = password,
                         label = { Text("Contraseña actual") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        textObfuscationMode = TextObfuscationMode.Hidden,
                         modifier = Modifier.fillMaxWidth()
                     )
                     TextButton(
-                        onClick = { onPassword(password) },
-                        enabled = !isBusy && password.isNotBlank(),
+                        onClick = { onPassword(password.text.toString()) },
+                        enabled = !isBusy && password.text.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) { Text("Reautenticar con contraseña") }
                 }

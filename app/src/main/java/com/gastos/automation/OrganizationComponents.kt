@@ -44,14 +44,15 @@ internal fun OrganizationHeader(section: AutomationSection, expanded: Boolean, o
     }
     val state: String = stringResource(if (expanded) R.string.section_expanded else R.string.section_collapsed)
     ListItem(
-        headlineContent = { Text(stringResource(title), style = MaterialTheme.typography.titleMedium) },
         supportingContent = { Text(stringResource(subtitle), style = MaterialTheme.typography.bodySmall) },
         leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp)) },
         trailingContent = { Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).testTag("section-${section.name}")
             .semantics { stateDescription = state }.clickable(role = Role.Button, onClick = onClick)
-    )
+    ) {
+        Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable

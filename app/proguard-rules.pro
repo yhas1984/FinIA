@@ -29,3 +29,8 @@
 -keep class dagger.hilt.**
 -keep class javax.inject.**
 -keep class * extends dagger.hilt.android.internal.managers.ViewComponentManager$FragmentContextWrapper
+
+# Google HTTP Client exposes opt-in TLS bypasses. Fail the release if either helper survives.
+# Prevent inlining so the check verifies removal of the implementation, too.
+-keep,allowshrinking class com.google.api.client.util.SslUtils$* { *; }
+-checkdiscard class com.google.api.client.util.SslUtils$*

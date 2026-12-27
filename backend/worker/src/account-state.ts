@@ -43,7 +43,7 @@ export async function ensureUserProfile(
   });
 }
 
-export async function assertActiveUser(firestore: Firestore, uid: string): Promise<void> {
+export async function assertActiveUser(firestore: Pick<Firestore, "get">, uid: string): Promise<void> {
   const [tombstone, user] = await Promise.all([
     firestore.get(await deletedAccountPath(uid)),
     firestore.get(`users/${uid}`),

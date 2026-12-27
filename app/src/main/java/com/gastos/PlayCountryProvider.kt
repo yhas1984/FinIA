@@ -7,6 +7,7 @@ import com.android.billingclient.api.BillingConfigResponseListener
 import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.GetBillingConfigParams
 import com.android.billingclient.api.PendingPurchasesParams
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -40,11 +41,11 @@ object PlayCountryProvider {
                 fun finish(code: String?) {
                     if (finished) return
                     finished = true
-                    runCatching { client.endConnection() }
+                    runBestEffort("Close Billing client") { client.endConnection() }
                     if (continuation.isActive) continuation.resume(code)
                 }
 
-                continuation.invokeOnCancellation { runCatching { client.endConnection() } }
+                continuation.invokeOnCancellation { runBestEffort("Close Billing client") { client.endConnection() } }
 
                 client.startConnection(object : BillingClientStateListener {
                     override fun onBillingSetupFinished(result: BillingResult) {

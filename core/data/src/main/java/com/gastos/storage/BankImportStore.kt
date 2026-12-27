@@ -237,7 +237,7 @@ class BankImportStore @Inject constructor(@ApplicationContext private val contex
             val old = existing[rowId]
             val changed = old == null || !BankMatching.sameEntry(old, replacement) || old.bankId != replacement.bankId
             if (!changed || (old != null && rowId !in replaceable)) {
-                old?.takeIf { it.bankId.isNotBlank() && it.resolution != BankResolution.DUPLICATE }?.let { known[it.accountId to it.bankId] = it }
+                old.takeIf { it.bankId.isNotBlank() && it.resolution != BankResolution.DUPLICATE }?.let { known[it.accountId to it.bankId] = it }
                 continue
             }
             val duplicate = replacement.bankId.takeIf(String::isNotBlank)?.let { known[replacement.accountId to it] }

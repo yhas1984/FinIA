@@ -85,12 +85,12 @@ fun MovementRow(
             if (maxWidth < 260.dp || LocalDensity.current.fontScale >= 1.3f) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     MovementLabels(title, subtitle)
-                    MovementAmount(amount, currency, isIncome, converted, displayCurrency)
+                    MovementAmount(amount, currency, isIncome, converted = converted, displayCurrency = displayCurrency)
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MovementLabels(title, subtitle, Modifier.weight(1f))
-                    MovementAmount(amount, currency, isIncome, converted, displayCurrency, Modifier.widthIn(max = 160.dp))
+                    MovementAmount(amount, currency, isIncome, Modifier.widthIn(max = 160.dp), converted, displayCurrency)
                 }
             }
         }
@@ -113,7 +113,7 @@ private fun MovementLabels(title: String, subtitle: String, modifier: Modifier =
 
 @Composable
 private fun MovementAmount(amount: Double, currency: String, isIncome: Boolean,
-    converted: Double? = null, displayCurrency: String = "", modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier, converted: Double? = null, displayCurrency: String = "") {
     val locale = LocalLocale.current.platformLocale
     val sign = if (isIncome) "+" else "−"
     val color = if (isIncome) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface

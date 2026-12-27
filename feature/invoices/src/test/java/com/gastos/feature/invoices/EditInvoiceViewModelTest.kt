@@ -1,5 +1,6 @@
 package com.gastos.feature.invoices
 
+import androidx.lifecycle.SavedStateHandle
 import android.content.Context
 import com.gastos.feature.invoices.R
 import com.gastos.domain.model.FiscalActivity
@@ -82,7 +83,7 @@ class EditInvoiceViewModelTest {
             every { repo.getAllInvoices() } returns flowOf(listOf(original))
             every { productRepo.getProductsByInvoiceId(5L) } returns kotlinx.coroutines.flow.flowOf(emptyList())
 
-            val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+            val vm = EditInvoiceViewModel(context, repo, productRepo, sync, savedStateHandle = SavedStateHandle())
             vm.loadInvoice(5L)
             advanceUntilIdle()
             vm.updateProveedor("Acme Editado")
@@ -122,7 +123,7 @@ class EditInvoiceViewModelTest {
         coEvery { repo.updateInvoice(any()) } returns Unit
         every { repo.getAllInvoices() } returns flowOf(listOf(original))
         every { productRepo.getProductsByInvoiceId(8L) } returns kotlinx.coroutines.flow.flowOf(emptyList())
-        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync, savedStateHandle = SavedStateHandle())
         vm.loadInvoice(8L)
         advanceUntilIdle()
         vm.saveInvoice()
@@ -146,7 +147,7 @@ class EditInvoiceViewModelTest {
         every { repo.getAllInvoices() } returns flowOf(emptyList())
         coEvery { repo.insertInvoice(any()) } returns 10L
 
-        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync, savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Acme")
         vm.updateTotal("121")
         vm.selectCategory("Alimentación", isCustomCategory = false)
@@ -171,7 +172,7 @@ class EditInvoiceViewModelTest {
         val context = mockContext()
         every { repo.getAllInvoices() } returns flowOf(emptyList())
 
-        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync, savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Acme")
         vm.updateTotal("121")
         vm.updateBaseImponible("90")
@@ -203,7 +204,7 @@ class EditInvoiceViewModelTest {
         coEvery { repo.getInvoiceById(7L) } returns original
         every { repo.getAllInvoices() } returns flowOf(listOf(original))
 
-        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync, savedStateHandle = SavedStateHandle())
         vm.loadInvoice(7L)
         advanceUntilIdle()
 
@@ -219,7 +220,7 @@ class EditInvoiceViewModelTest {
         every { repo.getAllInvoices() } returns flowOf(listOf(Invoice(id = 1L, fecha = 1L, proveedor = "A", tipo = InvoiceType.GASTO, total = 1.0, ivaPercent = 0.0, irpfPercent = 0.0, subcategoria = "Supermercado")))
 
         val context = mockk<Context>()
-        val vm = EditInvoiceViewModel(context, repo, productRepo, sync)
+        val vm = EditInvoiceViewModel(context, repo, productRepo, sync, savedStateHandle = SavedStateHandle())
         vm.selectCategory("Alimentación", isCustomCategory = false)
         advanceUntilIdle()
 
@@ -231,7 +232,7 @@ class EditInvoiceViewModelTest {
     @Test fun `invalid VAT preserves fields and never succeeds`() = runTest(dispatcher) {
         val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())
-        val vm = EditInvoiceViewModel(mockContext(), repo, mockk(relaxed = true), mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, mockk(relaxed = true), mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Acme")
         vm.updateTotal("12,50")
         vm.updateIvaPercent("150")
@@ -250,7 +251,7 @@ class EditInvoiceViewModelTest {
         every { products.getProductsByInvoiceId(8L) } returns flowOf(emptyList())
         val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>()
         coEvery { sync.syncExpense(any(), any()) } throws java.io.IOException("offline")
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, sync)
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, sync, savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Acme")
         vm.updateTotal("12,50")
         vm.updateIvaPercent("")
@@ -267,7 +268,7 @@ class EditInvoiceViewModelTest {
         val repo = mockk<com.gastos.repository.InvoiceRepository>()
         every { repo.getAllInvoices() } returns flowOf(listOf(original))
         coEvery { repo.getInvoiceById(9) } returns original
-        val vm = EditInvoiceViewModel(mockContext(), repo, mockk(relaxed = true), mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, mockk(relaxed = true), mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.loadInvoice(9)
         assertTrue(vm.form.value.recalcFiscal()!!.ivaPercent == 10.0)
         vm.updateIvaPercent("4")
@@ -333,11 +334,11 @@ class EditInvoiceViewModelTest {
         every { repo.getAllInvoices() } returns flowOf(emptyList())
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed=true)
         val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed=true)
-        val model = EditInvoiceViewModel(context, repo, products, sync)
+        val model = EditInvoiceViewModel(context, repo, products, sync, savedStateHandle = SavedStateHandle())
         assertTrue(model.uiState.value.fieldErrors.isEmpty())
         model.updateTotal("12,50")
         model.updateIvaPercent("150")
-        model.saveInvoice(java.util.Locale("es","ES")); advanceUntilIdle()
+        model.saveInvoice(java.util.Locale.forLanguageTag("es-ES")); advanceUntilIdle()
         assertEquals(setOf(com.gastos.common.ManualField.CONCEPT,com.gastos.common.ManualField.VAT),model.uiState.value.fieldErrors.keys)
         assertEquals("12,50",model.form.value.total)
         assertEquals("150",model.form.value.ivaPercent)
@@ -352,7 +353,7 @@ class EditInvoiceViewModelTest {
         val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed=true)
         val commit = kotlinx.coroutines.CompletableDeferred<Long>()
         coEvery { repo.insertInvoice(any()) } coAnswers { commit.await() }
-        val model = EditInvoiceViewModel(context,repo,products,sync)
+        val model = EditInvoiceViewModel(context,repo,products,sync, savedStateHandle = SavedStateHandle())
         model.updateProveedor("Never committed")
         model.updateTotal("12.50")
         model.saveInvoice(java.util.Locale.US)
@@ -375,7 +376,7 @@ class EditInvoiceViewModelTest {
             coEvery { insertInvoice(any()) } coAnswers { stored.await() }
         }
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Initial"); vm.updateTotal("20")
         vm.saveInvoice(java.util.Locale.US)
         assertTrue(vm.uiState.value.isSaving)
@@ -398,7 +399,7 @@ class EditInvoiceViewModelTest {
         every { products.getProductsByInvoiceId(11L) } returns flowOf(emptyList())
         val sync = mockk<com.gastos.feature.backup.SheetsSyncManager>(relaxed = true)
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, sync)
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, sync, savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Acme")
         vm.updateTotal("106")
         vm.updateIvaPercent("21")
@@ -421,7 +422,7 @@ class EditInvoiceViewModelTest {
         val repo2 = mockk<com.gastos.repository.InvoiceRepository>()
         every { repo2.getAllInvoices() } returns flowOf(listOf(stored))
         coEvery { repo2.getInvoiceById(11L) } returns stored
-        val reopened = EditInvoiceViewModel(mockContext(), repo2, mockk(relaxed = true), mockk(relaxed = true))
+        val reopened = EditInvoiceViewModel(mockContext(), repo2, mockk(relaxed = true), mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         reopened.loadInvoice(11L, locale)
         advanceUntilIdle()
         val fiscal = reopened.form.value.recalcFiscal(locale)
@@ -439,7 +440,7 @@ class EditInvoiceViewModelTest {
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
         every { products.getProductsByInvoiceId(12L) } returns flowOf(emptyList())
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Acme")
         vm.updateTotal("106")
         vm.updateIvaPercent("21")
@@ -475,7 +476,7 @@ class EditInvoiceViewModelTest {
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
         every { products.getProductsByInvoiceId(55L) } returns flowOf(emptyList())
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         val esLocale = java.util.Locale.forLanguageTag("es-ES")
         vm.loadInvoice(55L, esLocale)
         advanceUntilIdle()
@@ -499,7 +500,7 @@ class EditInvoiceViewModelTest {
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
         every { products.getProductsByInvoiceId(77L) } returns flowOf(emptyList())
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Proveedor IRPF Neto")
         vm.updateTotal("106")
         vm.updateIvaPercent("21")
@@ -525,7 +526,7 @@ class EditInvoiceViewModelTest {
         every { repo.getAllInvoices() } returns flowOf(emptyList())
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Proveedor Invalido")
         vm.updateTotal("999")
         vm.updateIvaPercent("21")
@@ -543,7 +544,7 @@ class EditInvoiceViewModelTest {
         val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateActivityScope(FiscalActivity.PERSONAL)
         assertEquals(VatDeductible.NO.name, vm.form.value.vatDeductible)
         vm.updateVatDeductible(VatDeductible.YES)
@@ -555,7 +556,7 @@ class EditInvoiceViewModelTest {
         val repo = mockk<com.gastos.repository.InvoiceRepository>(relaxed = true)
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         val es = java.util.Locale.forLanguageTag("es-ES")
         vm.updateActivityScope(FiscalActivity.BUSINESS)
         vm.selectVatTreatment(TaxTreatment.TAXABLE, es)
@@ -576,7 +577,7 @@ class EditInvoiceViewModelTest {
         val products = mockk<com.gastos.repository.ProductRepository>(relaxed = true)
         every { repo.getAllInvoices() } returns flowOf(emptyList())
         coEvery { repo.insertInvoice(any()) } returns 12L
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Proveedor")
         vm.updateTotal("100")
         vm.updateBaseImponible("100")
@@ -610,7 +611,7 @@ class EditInvoiceViewModelTest {
         coEvery { repo.updateInvoice(capture(captured)) } returns Unit
         every { products.getProductsByInvoiceId(61L) } returns flowOf(emptyList())
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.loadInvoice(61L, locale)
         advanceUntilIdle()
         assertEquals("100", vm.form.value.baseImponible)
@@ -632,7 +633,7 @@ class EditInvoiceViewModelTest {
         val saved = mutableListOf<Invoice>()
         coEvery { repo.insertInvoice(capture(saved)) } returns 21L
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.updateProveedor("Estación")
         vm.selectEntryKind(ExpenseEntryKind.FACTURA_SIMPLIFICADA, locale)
         vm.updateActivityScope(FiscalActivity.BUSINESS)
@@ -644,7 +645,7 @@ class EditInvoiceViewModelTest {
         assertEquals(com.gastos.domain.model.InvoiceDocumentKind.SIMPLIFICADA_CON_NIF, saved.last().documentKind)
         assertEquals(VatDeductible.NO, saved.last().vatDeductible)
 
-        val vmUnknown = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vmUnknown = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vmUnknown.updateProveedor("Antiguo")
         vmUnknown.selectEntryKind(ExpenseEntryKind.DESCONOCIDA, locale)
         vmUnknown.updateActivityScope(FiscalActivity.BUSINESS)
@@ -670,7 +671,7 @@ class EditInvoiceViewModelTest {
         coEvery { repo.getInvoiceById(33L) } returns original
         every { repo.getAllInvoices() } returns flowOf(listOf(original))
         coEvery { repo.updateInvoice(any()) } returns Unit
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.loadInvoice(33L, locale)
         advanceUntilIdle()
         assertEquals(ExpenseEntryKind.DESCONOCIDA, vm.form.value.entryKind)
@@ -688,7 +689,7 @@ class EditInvoiceViewModelTest {
         val saved = mutableListOf<Invoice>()
         coEvery { repo.insertInvoice(capture(saved)) } returns 44L
 
-        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vm = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vm.selectCategory("Transporte", isCustomCategory = false)
         vm.selectSubcategory("Combustible", isCustom = false)
         assertEquals("50", vm.form.value.vatDeductiblePct)
@@ -709,7 +710,7 @@ class EditInvoiceViewModelTest {
         assertEquals(50, saved.last().vatDeductiblePct)
         assertEquals(0, saved.last().irpfDeductiblePct)
 
-        val vmManual = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true))
+        val vmManual = EditInvoiceViewModel(mockContext(), repo, products, mockk(relaxed = true), savedStateHandle = SavedStateHandle())
         vmManual.updateDeductiblePercentages(100, 100)
         vmManual.selectCategory("Transporte", isCustomCategory = false)
         vmManual.selectSubcategory("Combustible", isCustom = false)

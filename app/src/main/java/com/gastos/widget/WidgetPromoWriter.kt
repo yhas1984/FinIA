@@ -1,6 +1,7 @@
 package com.gastos.widget
 
 import com.gastos.domain.widget.WidgetPromoStore
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,10 +25,10 @@ class WidgetPromoWriter internal constructor(
     )
 
     fun recordCaptureSaved() {
-        scope.launch { runCatching { store.recordCaptureSaved() } }
+        scope.launch { runBestEffort("Record capture") { store.recordCaptureSaved() } }
     }
 
     fun markShown() {
-        scope.launch { runCatching { store.markShown() } }
+        scope.launch { runBestEffort("Record widget prompt") { store.markShown() } }
     }
 }

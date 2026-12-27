@@ -1,0 +1,12 @@
+<es-ES>
+• Pregunta «¿Cuánto he gastado este mes?» para ver el total de tus gastos registrados.
+• Pregunta «¿Cuánto gasté en banana este mes?» para sumar las líneas de ese producto en tus tiques. Estas consultas se calculan en tu móvil sin gastar cuota de IA.
+</es-ES>
+<es-419>
+• Pregunta «¿Cuánto he gastado este mes?» para ver el total de tus gastos registrados.
+• Pregunta «¿Cuánto gasté en banana este mes?» para sumar las líneas de ese producto en tus recibos. Estas consultas se calculan en tu celular sin consumir cuota de IA.
+</es-419>
+<en-US>
+• Ask “How much did I spend this month?” to see the total of your recorded expenses.
+• Ask “How much did I spend on bananas this month?” to add up matching receipt items. These questions are answered on your phone without using your AI quota.
+</en-US>

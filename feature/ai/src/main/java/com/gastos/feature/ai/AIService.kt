@@ -2,7 +2,7 @@ package com.gastos.feature.ai
 
 import android.content.Context
 import android.graphics.Matrix
-import android.media.ExifInterface
+import androidx.exifinterface.media.ExifInterface
 import com.gastos.domain.account.AiSessionAccess
 import com.gastos.domain.model.*
 import android.graphics.Canvas
@@ -86,6 +86,7 @@ class AIService @Inject constructor(
     private var managedAiPreferred: Boolean = false
     private var systemInstructions: String = ""
     private val chatMutex = Mutex()
+    private val scans: InFlightScans = InFlightScans()
     @Volatile
     private var currentFiscalCountry: String = "ES"
     @Volatile
@@ -342,47 +343,14 @@ class AIService @Inject constructor(
             val prompt = buildOcrUserPrompt(fiscalConfig, defaultCurrency) + if (isPdf)
                 "\nRead all pages as one document. Return document_count=1 for a single invoice/payroll, even with multiple pages. If independent invoices/payrolls occur, document_count must be their count; do not combine totals." else ""
             val networkStartedAt = SystemClock.elapsedRealtime()
-            val raw = geminiRestClient.generateContent(
-                GeminiGenerateRequest(
-                    apiKey = currentApiKey,
-                    systemInstruction = buildOcrSystemPrompt(systemInstructions),
-                    contents = listOf(
-                        GeminiContent(
-                            role = ROLE_USER,
-                            textParts = listOf(GeminiTextPart(prompt)),
-                            inlineDataParts = listOf(inlineImage)
-                        )
-                    ),
-                    generationConfig = GeminiGenerationConfig(
-                        thinkingLevel = profile.thinkingLevel,
-                        responseMimeType = OCR_RESPONSE_MIME_TYPE,
-                        responseSchema = buildOcrResponseSchema().apply { if (isPdf) getJSONArray("required").put("document_count") },
-                        mediaResolution = OCR_MEDIA_RESOLUTION
-                    )
-                )
-            ) { response ->
-                try {
-                    if (isPdf) require(PdfDocumentResponse.count(response) >= 1)
-                    if (!isPdf || PdfDocumentResponse.count(response) == 1) DocumentReader.parse(response, defaultCurrency)
-                    true
-                } catch (_: com.gastos.domain.model.UnreadableDocumentAmountException) {
-                    false
-                } catch (_: IllegalArgumentException) { false
-                } catch (error: org.json.JSONException) {
-                    val location: StackTraceElement? = error.stackTrace.firstOrNull { it.className.startsWith("com.gastos.") }
-                    SafeLog.d(TAG, "Document parser failed: type=${error.javaClass.simpleName} location=${location?.className}.${location?.methodName}:${location?.lineNumber}")
-                    false
-                }
-            }
+            val input = ScanInput(currentApiKey, buildOcrSystemPrompt(systemInstructions), prompt,
+                inlineImage, profile, defaultCurrency)
+            val result: DocumentReadResult = scans.read(input) { extractDocument(input) }
             val networkTimeMs = SystemClock.elapsedRealtime() - networkStartedAt
-            val parsingStartedAt = SystemClock.elapsedRealtime()
-            if (isPdf && PdfDocumentResponse.count(raw) != 1) return DocumentReadResult.Failure(context.getString(R.string.pdf_multiple_documents))
-            val result = DocumentReader.parse(raw, defaultCurrency)
-            val parsingTimeMs = SystemClock.elapsedRealtime() - parsingStartedAt
             SafeLog.d(
                 TAG,
-                "OCR profile=${profile.name} timings: prepare=${preparationTimeMs}ms network=${networkTimeMs}ms " +
-                    "parse=${parsingTimeMs}ms payload=${inlineImage.byteCount / 1024}KB"
+                "OCR profile=${profile.name} timings: prepare=${preparationTimeMs}ms readAndParse=${networkTimeMs}ms " +
+                    "payload=${inlineImage.byteCount / 1024}KB"
             )
             result
         } catch (error: CancellationException) {
@@ -392,6 +360,45 @@ class AIService @Inject constructor(
             SafeLog.w(TAG, "Document read failed: profile=${profile.name} category=${failure?.category ?: error::class.java.simpleName} status=${failure?.statusCode ?: 0}")
             DocumentReadResult.Failure(friendlyError(error))
         }
+    }
+
+    private suspend fun extractDocument(input: ScanInput): DocumentReadResult {
+        val isPdf: Boolean = input.attachment.mimeType == "application/pdf"
+        var parsed: DocumentReadResult? = null
+        geminiRestClient.generateContent(
+            GeminiGenerateRequest(
+                apiKey = input.key,
+                systemInstruction = input.instruction,
+                contents = listOf(
+                    GeminiContent(
+                        role = ROLE_USER,
+                        textParts = listOf(GeminiTextPart(input.prompt)),
+                        inlineDataParts = listOf(input.attachment)
+                    )
+                ),
+                generationConfig = GeminiGenerationConfig(
+                    thinkingLevel = input.profile.thinkingLevel,
+                    responseMimeType = OCR_RESPONSE_MIME_TYPE,
+                    responseSchema = buildOcrResponseSchema().apply { if (isPdf) getJSONArray("required").put("document_count") },
+                    mediaResolution = OCR_MEDIA_RESOLUTION
+                )
+            )
+        ) { response ->
+            try {
+                parsed = if (isPdf && PdfDocumentResponse.count(response) != 1) {
+                    DocumentReadResult.Failure(context.getString(R.string.pdf_multiple_documents))
+                } else DocumentReader.parse(response, input.currency)
+                true
+            } catch (_: com.gastos.domain.model.UnreadableDocumentAmountException) {
+                false
+            } catch (_: IllegalArgumentException) { false
+            } catch (error: org.json.JSONException) {
+                val location: StackTraceElement? = error.stackTrace.firstOrNull { it.className.startsWith("com.gastos.") }
+                SafeLog.d(TAG, "Document parser failed: type=${error.javaClass.simpleName} location=${location?.className}.${location?.methodName}:${location?.lineNumber}")
+                false
+            }
+        }
+        return checkNotNull(parsed)
     }
 
     suspend fun queryData(query: String): AIResult {

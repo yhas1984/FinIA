@@ -10,6 +10,14 @@ interface ProductDao {
     @Query("SELECT * FROM products ORDER BY createdAt DESC")
     fun getAllProducts(): Flow<List<ProductEntity>>
 
+    @Query("""
+        SELECT p.* FROM products p
+        JOIN invoices i ON i.id = p.invoiceId
+        WHERE i.tipo = 'GASTO' AND i.fecha BETWEEN :startDate AND :endDate
+        ORDER BY i.fecha DESC, p.id
+    """)
+    suspend fun getExpenseProductsByDateRange(startDate: Long, endDate: Long): List<ProductEntity>
+
     @Query("SELECT * FROM products WHERE invoiceId = :invoiceId ORDER BY createdAt DESC")
     fun getProductsByInvoiceId(invoiceId: Long): Flow<List<ProductEntity>>
 

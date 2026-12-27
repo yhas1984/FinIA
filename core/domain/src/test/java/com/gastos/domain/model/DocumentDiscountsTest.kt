@@ -18,12 +18,12 @@ class DocumentDiscountsTest {
         assertEquals(537.18, saved.baseImponible!!, 0.0)
         assertEquals(112.81, saved.cuotaIva!!, 0.0)
         assertEquals(454.55, saved.evidence!!.document.discount!!, 0.0)
-        assertEquals("tax_excluded", saved.evidence!!.document.priceBasis)
+        assertEquals("tax_excluded", saved.evidence.document.priceBasis)
         assertEquals(1, products.size)
         assertEquals(991.73, products.single().precioUnitario, 0.0)
-        assertEquals(original, saved.evidence!!.originalExtraction)
-        assertTrue(saved.evidence!!.derivedFields.containsAll(listOf("discount", "lines")))
-        assertTrue(DocumentValidator.validate(saved.evidence!!).issues.isEmpty())
+        assertEquals(original, saved.evidence.originalExtraction)
+        assertTrue(saved.evidence.derivedFields.containsAll(listOf("discount", "lines")))
+        assertTrue(DocumentValidator.validate(saved.evidence).issues.isEmpty())
     }
 
     @Test fun `repeated discount summary is applied only once`() {

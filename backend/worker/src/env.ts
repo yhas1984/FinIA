@@ -70,6 +70,7 @@ export interface EntitlementDoc {
   periodo: string | null;
   fecha_reinicio_ms: number | null;
   ai_incluida: boolean;
+  compra_prueba?: boolean;
   vinculado_uid?: string | null;
   linked_from_token_hash?: string | null;
   reemplazada_por_token_hash?: string | null;

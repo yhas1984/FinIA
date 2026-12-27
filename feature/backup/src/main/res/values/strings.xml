@@ -53,8 +53,6 @@
     <string name="delete">Eliminar</string>
     <string name="invalid_link">El enlace generado no es válido o ya no es seguro abrirlo.</string>
     <string name="could_not_open_link">No se pudo abrir el enlace solicitado.</string>
-    <string name="cloud_backup_summary">%1$d facturas · %2$d ingresos · %3$d KB</string>
-    <string name="restore_summary">%1$d facturas · %2$d productos · %3$d ingresos · %4$d imágenes</string>
     <string name="backup_screen_title">Backup</string>
     <string name="backup_encrypted_title">Backup cifrado</string>
     <string name="backup_encrypted_description">Exporta datos, historial, ajustes y referencias de Drive en un archivo .finai protegido con tu contraseña. Puedes elegir una copia completa con fotografías.</string>
@@ -106,7 +104,7 @@
     <string name="could_not_open_link_message">No se pudo abrir el enlace solicitado.</string>
     <string name="backup_password_too_short">La contraseña debe tener al menos 8 caracteres.</string>
     <string name="backup_password_mismatch">Las contraseñas no coinciden.</string>
-    <string name="restore_summary_localized">%1$d facturas · %2$d productos · %3$d ingresos · %4$d imágenes</string>
+    <string name="restore_summary_localized">Facturas (%1$d) · Productos (%2$d) · Ingresos (%3$d) · Imágenes (%4$d)</string>
     <string name="exporting">Exportando…</string>
     <string name="export_to_google_sheets">Exportar a Google Sheets</string>
     <string name="last_backup_prefix">Último respaldo de datos correcto: %1$s</string>
@@ -118,22 +116,25 @@
     <string name="sheets_sync_error">Error al sincronizar: %1$s</string>
     <string name="backup_password_configured">Contraseña de recuperación configurada.</string>
     <string name="backup_password_configure_failed">No se pudo configurar la contraseña.</string>
-    <string name="encrypted_backup_created">Backup cifrado creado: %1$d facturas, %2$d productos y %3$d ingresos.</string>
+    <string name="encrypted_backup_created">Copia cifrada creada. Facturas (%1$d) · Productos (%2$d) · Ingresos (%3$d)</string>
     <string name="backup_create_failed">Error al crear backup</string>
     <string name="backup_open_selected_failed">No se pudo abrir el backup seleccionado.</string>
     <string name="backup_invalid">Backup no válido.</string>
     <string name="backup_file_label">archivo .finai</string>
-    <string name="restore_stage_opening">Abriendo backup...</string>
-    <string name="restore_stage_downloading">Descargando backup de Drive...</string>
-    <string name="restore_stage_restoring">Verificando y restaurando datos...</string>
-    <string name="restore_completed">Restauración completada: %1$d facturas, %2$d productos, %3$d ingresos y %4$d imágenes.</string>
+    <string name="restore_stage_opening">Abriendo backup…</string>
+    <string name="restore_stage_downloading">Descargando backup de Drive…</string>
+    <string name="restore_stage_restoring">Verificando y restaurando datos…</string>
+    <string name="restore_completed">Restauración completada. Facturas (%1$d) · Productos (%2$d) · Ingresos (%3$d) · Imágenes (%4$d)</string>
     <string name="restore_cancelled">Restauración cancelada.</string>
     <string name="restore_failed">No se pudo restaurar el backup.</string>
     <string name="restore_in_progress">Ya hay una restauración en curso.</string>
     <string name="drive_backup_saved">Backup guardado en Drive: %1$s</string>
     <string name="drive_backup_create_failed">No se pudo crear el backup en Drive.</string>
     <string name="drive_backup_load_failed">No se pudieron cargar los backups.</string>
-    <string name="drive_backups_deleted">%1$d copias eliminadas de Google Drive.</string>
+    <plurals name="drive_backups_deleted">
+        <item quantity="one">%1$d copia eliminada de Google Drive.</item>
+        <item quantity="other">%1$d copias eliminadas de Google Drive.</item>
+    </plurals>
     <string name="drive_backups_delete_failed">No se pudieron eliminar las copias.</string>
     <string name="drive_upload_requires_premium">La copia en Google Drive requiere Premium.</string>
     <string name="drive_upload_invalid_invoice_image">La factura no tiene una imagen válida para subir.</string>
@@ -153,11 +154,9 @@
     <string name="configure_recovery_password_before_auto_backup">Configura una contraseña de recuperación antes de activar el backup automático.</string>
     <string name="connect_google_first">Conecta tu cuenta Google primero.</string>
     <string name="reconnect_google_permission_backup">Vuelve a conectar Google para conceder el permiso de backup.</string>
-    <string name="selected_google_account_unavailable">La cuenta Google seleccionada no está disponible.</string>
     <string name="auto_backup_requires_premium">El backup automático en Google Drive requiere Premium.</string>
     <string name="could_not_remove_old_backup">No se pudo retirar un backup antiguo</string>
     <string name="finai_backup_app_name">FinAI Backup</string>
-    <string name="csv_exported">CSV exportado: %1$d facturas, %2$d productos, %3$d ingresos</string>
     <string name="csv_export_error">Error al exportar CSV: %1$s</string>
     <string name="destination_open_error">No se pudo abrir el archivo de destino</string>
     <string name="csv_header_type">Tipo</string>
@@ -198,7 +197,6 @@
     <string name="pdf_export_error">Error al exportar PDF: %1$s</string>
     <string name="share_subject">FinAI Backup - %1$s</string>
     <string name="share_chooser">Compartir backup FinAI</string>
-    <string name="share_ready">Backup listo para compartir: %1$d facturas, %2$d productos, %3$d ingresos</string>
     <string name="share_error">Error al crear backup: %1$s</string>
     <string name="delete_remote_image_option">Eliminar también la fotografía de Drive</string>
     <string name="view_document_image">Ver fotografía</string>
@@ -265,7 +263,7 @@
     <string name="fiscal_country_unverified">Las reglas de declaración de este país aún no están verificadas en su fuente oficial. El periodo y el plazo son los que tú indicas: confírmalos con tu gestor antes de presentar.</string>
     <string name="fiscal_period_monthly">Mensual</string>
     <string name="fiscal_period_quarterly">Trimestral</string>
-    <string name="fiscal_period_annual">Anual</string>
+    <string name="fiscal_period_annual">Año completo</string>
     <string name="fiscal_declaration_period">Cada cuánto declaras</string>
     <string name="fiscal_empty">Sin documentos en este periodo</string>
     <string name="fiscal_deadline">Plazo de presentación</string>
@@ -277,4 +275,5 @@
     <string name="premium_feature_locked">Con Pro</string>
     <string name="cloud_backup_premium_inactive">El backup automático está en pausa porque FinAI Pro no consta activo. Reactívalo para reanudar la copia diaria.</string>
     <string name="cloud_backup_premium_unverified">No se pudo verificar FinAI Pro con Google Play. El backup automático se reintentará.</string>
+    <string name="report_no_movements">No hay movimientos para los filtros seleccionados.</string>
 </resources>

@@ -6,7 +6,7 @@ import com.google.api.services.sheets.v4.Sheets
 import com.google.api.services.sheets.v4.model.*
 import kotlinx.coroutines.runInterruptible
 
-/** A document and its dependent rows are committed in the same atomic Sheets request. */
+/** Keep each physical row together and mark the last batch of a workbook write. */
 internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: String,
     private val conversion: SheetsSchema.ConversionSnapshot,
     private val profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC,
@@ -14,6 +14,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     /** Entradas manuales por (año, trimestre): el libro no reutiliza las del último documento. */
     private val manualInputsFor: (Int, Int) -> FiscalManualInputs = { year, quarter -> FiscalManualInputs(year, quarter) },
     private val setup: SpanishFiscalSetup? = null,
+    private val now: () -> Long = System::currentTimeMillis,
     private val beforeCommit: suspend () -> Unit = {}) {
     private val descriptor: SheetsSchema.Descriptor = SheetsSchema.descriptor(conversion.locale)
     private val spanish: Boolean = conversion.locale == SheetsSchema.LocaleCode.ES
@@ -27,6 +28,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         initializeFilters: Boolean = false, deletions: Set<SheetsDocumentKey> = emptySet(), initializeWorkbook: Boolean = false,
         summaryInvoices: List<Invoice> = invoices, summaryIncomes: List<Income> = incomes) {
         val metadata: Spreadsheet = runInterruptible { sheets.spreadsheets().get(id).setIncludeGridData(false).execute() }
+        val profileChanged = previousProfile != null && previousProfile != profile
         val requests: MutableList<Request> = SheetsProfileTransition.requests(metadata, previousProfile, profile).toMutableList()
         val defaultSheetTitle = Regex("^(Hoja|Sheet)\\s*\\d+$", RegexOption.IGNORE_CASE)
         val untouchedDefaults: List<Sheet> = if (initializeWorkbook) {
@@ -87,7 +89,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         val existingDefinitions: List<ManagedSheet> = definitions.filter { definition ->
             val properties = resolved.getValue(definition.key)
             metadata.sheets.any { it.properties.sheetId == properties.sheetId } &&
-                requests.none { it.updateSheetProperties?.properties?.sheetId == properties.sheetId }
+                properties.sheetId != reusableDefault?.properties?.sheetId
         }
         val valuesById: Map<Int, List<List<Any>>> = if (existingDefinitions.isEmpty()) emptyMap() else runInterruptible {
             val ranges = existingDefinitions.map { definition ->
@@ -118,6 +120,10 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             deletions.filter { it.target == RemoteSyncTarget.INCOME_SHEETS }.map { it.uuid }
         val deletedExpenses: Set<String> = deletions.filter { it.target == RemoteSyncTarget.EXPENSE_SHEETS }.map { it.uuid }.toSet()
         val deletedIncomes: Set<String> = deletions.filter { it.target == RemoteSyncTarget.INCOME_SHEETS }.map { it.uuid }.toSet()
+        fun presentParents(plan: SheetsWorkbookPlan): Set<String> = plan.snapshot.rows.drop(1)
+            .mapNotNull { it.getOrNull(plan.columns[plan.definition.keyIndex])?.toString()?.takeIf(String::isNotBlank) }.toSet()
+        val remoteExpenses = presentParents(expensePlan)
+        val remoteIncomes = presentParents(incomePlan)
         fun parentColumn(plan: SheetsWorkbookPlan): Int = when (plan) {
             productPlan -> 7
             taxPlan -> 1
@@ -139,21 +145,18 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
                             SheetsSchema.taxKindMatches(row.getOrNull(2).toString(), "INCOME", conversion.locale) -> key in deletedIncomes
                             else -> false
                         }
-                        productPlan -> (key in deletedExpenses && key !in changedIncomes) ||
-                            (key in deletedIncomes && key !in changedExpenses)
+                        productPlan -> (key in deletedExpenses && key !in changedIncomes && key !in remoteIncomes) ||
+                            (key in deletedIncomes && key !in changedExpenses && key !in remoteExpenses)
                         else -> false
                     }
                 }
             }
         }
-        fun presentParents(plan: SheetsWorkbookPlan): Set<String> = plan.snapshot.rows.drop(1)
-            .mapNotNull { it.getOrNull(plan.columns[plan.definition.keyIndex])?.toString()?.takeIf(String::isNotBlank) }.toSet()
-        val remoteExpenses = presentParents(expensePlan)
-        val remoteIncomes = presentParents(incomePlan)
         val originalInvoices: Map<Long, Invoice> = invoices.associateBy { it.id }
         invoices.filter { it.tipo == InvoiceType.GASTO }.forEach { invoice ->
-            expensePlan.upsert(ManagedRecord(SheetsSchema.expenseRow(invoice, conversion, profile), invoice.id,
-                mapOf(0 to SheetsSchema.expenseRow(invoice, conversion, profile)[0], 1 to LegacySheetDate(invoice.fecha), 4 to invoice.proveedor, 16 to invoice.total, 17 to invoice.moneda)))
+            val values = SheetsSchema.expenseRow(invoice, conversion, profile)
+            expensePlan.upsert(ManagedRecord(values, invoice.id,
+                mapOf(0 to values[0], 1 to LegacySheetDate(invoice.fecha), 4 to invoice.proveedor, 16 to invoice.total, 17 to invoice.moneda)))
             taxes(taxPlan, invoice.documentUuid, "EXPENSE", "DOCUMENT", invoice.taxes, invoice.moneda, invoice.fecha)
         }
         allIncomes.forEach { income ->
@@ -198,12 +201,18 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
 
             requests += plan.finish()
             // Keep the user's active filter criteria and sort order across background syncs.
-            if (metadata.sheets.none { it.properties.sheetId == plan.snapshot.id } || initializeFilters) {
-                val filter: BasicFilter = metadata.sheets.firstOrNull { it.properties.sheetId == plan.snapshot.id }
-                    ?.basicFilter?.clone() ?: BasicFilter()
+            val previousSheet = metadata.sheets.firstOrNull { it.properties.sheetId == plan.snapshot.id }
+            val endColumn = plan.columns.maxOrNull()!! + 1
+            val previousFilter = previousSheet?.basicFilter
+            val extend = previousFilter?.range?.let {
+                (it.startColumnIndex ?: 0) == 0 && (it.startRowIndex ?: 0) == 0 &&
+                    (it.endColumnIndex ?: Int.MAX_VALUE) < endColumn
+            } == true
+            if (previousSheet == null || initializeFilters || profileChanged || extend) {
+                val filter = previousFilter?.clone() ?: BasicFilter()
                 requests += Request().setSetBasicFilter(SetBasicFilterRequest().setFilter(filter.setRange(GridRange()
                     .setSheetId(plan.snapshot.id).setStartRowIndex(0).setStartColumnIndex(0)
-                    .setEndColumnIndex(plan.columns.maxOrNull()!! + 1))))
+                    .setEndRowIndex(previousFilter?.range?.endRowIndex).setEndColumnIndex(endColumn))))
             }
         }
         val summaryId: Int = resolved.getValue(SheetMetadata.SUMMARY).sheetId
@@ -211,8 +220,18 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
         // genuinely new summary tab receives the default 0/0 selection.
         requests += summary(summaryId, expensePlan, incomePlan,
             metadata.sheets.none { it.properties.sheetId == summaryId }, metadata.properties?.locale)
-        trimestresPlan?.let { requests += writeTrimestres(it, summaryInvoices, summaryIncomes) }
-        notasPlan?.let { requests += writeNotas(it, summaryInvoices, summaryIncomes) }
+        if (trimestresPlan != null && notasPlan != null) {
+            val cutoff = now()
+            val current = fiscalBookSummary(summaryInvoices, summaryIncomes, null, setup, cutoff, manualInputsFor)
+            val years = (listOf(current.period.year) + setup?.history.orEmpty().keys)
+                .distinct().sortedDescending()
+            val annualRows = years.flatMap { year ->
+                val summaries = fiscalYearSummaries(year, summaryInvoices, summaryIncomes, setup, cutoff, manualInputsFor)
+                TrimestresSheet.yearRows(summaries.filter { it.period.startInclusive <= cutoff })
+            }
+            requests += trimestresPlan.replaceReport(TrimestresSheet.rows(current) + annualRows)
+            requests += notasPlan.replaceReport(NotasSheet.rows(current))
+        }
         val commitToken = java.util.UUID.randomUUID().toString()
         val commitKey = "finaiFinancialCommit"
         val commitRequest: Request = if (metadata.developerMetadata.orEmpty().any { it.metadataKey == commitKey }) {
@@ -260,7 +279,7 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
             .setRanges(listOf("'$title'")).execute()
         val detailSheet = detailed?.sheets.orEmpty().firstOrNull {
             it.properties.sheetId == sheet.properties.sheetId
-        } ?: return false
+        } ?: return true // Without the grid we cannot rule out notes or formulas.
         if (hasStructuredContent(detailSheet)) return true
         return detailSheet.data.orEmpty().any { grid ->
             grid.getRowData().orEmpty().any { row ->
@@ -351,32 +370,6 @@ internal class SheetsWorkbookEngine(private val sheets: Sheets, private val id: 
     private companion object {
         const val MAX_BATCH_BYTES = 8 * 1024 * 1024
         const val MAX_BATCH_REQUESTS = 800
-    }
-
-    private fun writeTrimestres(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
-        val summary = fiscalBookSummary(invoices, incomes, null, setup, manualInputsFor = manualInputsFor)
-        val year = summary.period.year
-        val yearSummaries = fiscalYearSummaries(year, invoices, incomes, setup, manualInputsFor)
-        val rows = TrimestresSheet.rows(summary) + TrimestresSheet.yearRows(yearSummaries)
-        val maxRows = maxOf(rows.size + 1, 40)
-        plan.ensureRows(maxRows + 1)
-        for (row in 1..maxRows) {
-            val values = rows.getOrNull(row - 1)
-            for (column in 0 until 4) plan.put(row, column, values?.getOrNull(column))
-        }
-        return plan.finish()
-    }
-
-    private fun writeNotas(plan: SheetsWorkbookPlan, invoices: List<Invoice>, incomes: List<Income>): List<Request> {
-        val summary = fiscalBookSummary(invoices, incomes, null, setup, manualInputsFor = manualInputsFor)
-        val rows = NotasSheet.rows(summary)
-        val maxRows = maxOf(rows.size + 1, 20)
-        plan.ensureRows(maxRows + 1)
-        for (row in 1..maxRows) {
-            val values = rows.getOrNull(row - 1)
-            for (column in 0 until 2) plan.put(row, column, values?.getOrNull(column))
-        }
-        return plan.finish()
     }
 
     private fun summary(sheetId: Int, expenses: SheetsWorkbookPlan, incomes: SheetsWorkbookPlan, isNew: Boolean, workbookLocale: String?): List<Request> {

@@ -164,14 +164,14 @@ class BillingDeletionDurabilityTest {
         every { purchaseState } returns Purchase.PurchaseState.PURCHASED
         every { purchaseToken } returns token
         every { isAcknowledged } returns true
-        every { products } returns listOf(BillingManager.PREMIUM_SKU)
+        every { productsList } returns listOf(Purchase.Product(BillingManager.PREMIUM_SKU, 1))
     }
 
     private fun aiPurchase(token: String) = mockk<Purchase> {
         every { purchaseState } returns Purchase.PurchaseState.PURCHASED
         every { purchaseToken } returns token
         every { isAcknowledged } returns true
-        every { products } returns listOf(BillingManager.AI_SUBSCRIPTION_SKU)
+        every { productsList } returns listOf(Purchase.Product(BillingManager.AI_SUBSCRIPTION_SKU, 1))
     }
 
     @Test

@@ -1,11 +1,9 @@
-@file:Suppress("DEPRECATION")
-
 package com.gastos.feature.settings
 
+import com.gastos.extension.commitChanges
+import com.gastos.storage.openEncryptedPreferences
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -43,21 +41,9 @@ class SecureStorage @Inject constructor(
         private const val TAG = "SecureStorage"
     }
 
-    private val masterKey: MasterKey by lazy {
-        MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-    }
-
     private val prefs: SharedPreferences by lazy {
         try {
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            openEncryptedPreferences(context, PREFS_NAME)
         } catch (e: Exception) {
             // Si el almacenamiento cifrado se corrompe (p.ej. migración de
             // AndroidX Security 1.0 → 1.1), se borra y se recrea. Esto
@@ -67,18 +53,12 @@ class SecureStorage @Inject constructor(
             try {
                 context.deleteSharedPreferences(PREFS_NAME)
             } catch (_: Exception) {}
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            openEncryptedPreferences(context, PREFS_NAME)
         }
     }
 
     suspend fun putString(key: String, value: String) = withContext(Dispatchers.IO) {
-        check(prefs.edit().putString(key, value).commit()) {
+        check(prefs.commitChanges { putString(key, value) }) {
             "No se pudo guardar el valor cifrado"
         }
     }
@@ -107,13 +87,13 @@ class SecureStorage @Inject constructor(
     }
 
     suspend fun remove(key: String) = withContext(Dispatchers.IO) {
-        check(prefs.edit().remove(key).commit()) {
+        check(prefs.commitChanges { remove(key) }) {
             "No se pudo eliminar el valor cifrado"
         }
     }
 
     suspend fun clear() = withContext(Dispatchers.IO) {
-        check(prefs.edit().clear().commit()) {
+        check(prefs.commitChanges { clear() }) {
             "No se pudo limpiar el almacenamiento cifrado"
         }
     }

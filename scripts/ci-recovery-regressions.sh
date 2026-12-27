@@ -19,7 +19,12 @@
 #  3) El dispositivo se deja despierto, desbloqueado y sin salvapantallas antes de cada fase.
 set -u
 
-UI_CLASSES="com.gastos.di.DocumentViewerUiTest,com.gastos.di.EssentialUiTest,com.gastos.di.ManualCompactUiTest"
+# Solo pruebas autónomas. Las pruebas Live* requieren consentimiento y una cuenta específica.
+UI_CLASSES="com.gastos.di.ChatJsonRegressionTest"
+for archivo in app/src/androidTest/java/com/gastos/di/*UiTest.kt; do
+  clase=$(basename "$archivo" .kt)
+  UI_CLASSES+=",com.gastos.di.$clase"
+done
 DATOS_CLASSES="com.gastos.di.BankImportStorageTest,com.gastos.di.WalletCaptureRecoveryTest,com.gastos.di.MovementListProjectionTest,com.gastos.di.OrganizationStorageTest,com.gastos.di.CommandOperationDatabaseTest,com.gastos.di.RemoteSyncOutboxMigrationTest,com.gastos.di.TaxMigrationTest,com.gastos.di.BankPerformanceTest,com.gastos.di.DocumentCaptureDatabaseTest,com.gastos.di.AutomationIntegrationTest,com.gastos.di.FinancialReportTest,com.gastos.di.DeviceLargeBackupTest,com.gastos.ReformGateOverrideInstrumentedTest"
 
 # 0 = el fallo de los tests de interfaz NO tumba el job (entorno de GitHub sin render).
@@ -27,7 +32,11 @@ DATOS_CLASSES="com.gastos.di.BankImportStorageTest,com.gastos.di.WalletCaptureRe
 EXIGIR_UI="${EXIGIR_UI:-0}"
 
 run_suite() {
-  ./gradlew :app:connectedDebugAndroidTest --max-workers=2 -Dorg.gradle.parallel=false \
+  local aislada=false
+  if [ "$1" = "$UI_CLASSES" ]; then
+    aislada=true
+  fi
+  ./gradlew :app:connectedDebugAndroidTest --max-workers=2 -Dorg.gradle.parallel=false -PisolatedUiTests="$aislada" \
     -Pandroid.testInstrumentationRunnerArguments.largeBackup=true \
     -Pandroid.testInstrumentationRunnerArguments.class="$1"
 }
@@ -108,11 +117,8 @@ fi
 
 if [ "$UI_FALLO" = "1" ]; then
   echo ""
-  echo "⚠️  TESTS DE INTERFAZ EN ROJO EN ESTE ENTORNO (no bloquean el job: EXIGIR_UI=$EXIGIR_UI)"
-  echo "    El emulador de GitHub no puede renderizar (framebuffer roto: «bad color buffer handle»)."
-  echo "    Evidencia de que la app está bien: el mismo test pasa en emulador local (3,9 s) y en un"
-  echo "    móvil real (6,1 s). Los informes están en el artefacto androidTests de este run."
-  echo "    Para volver a exigirlos: EXIGIR_UI=1 (o un runner con GPU)."
+  echo "⚠️  Fallos de interfaz (EXIGIR_UI=$EXIGIR_UI)"
+  echo "    Revisa la causa en los informes del artefacto androidTests de esta ejecución."
   echo ""
   if [ "$EXIGIR_UI" = "1" ]; then
     echo "== EXIGIR_UI=1 → el job termina en ROJO por los tests de interfaz"

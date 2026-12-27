@@ -979,6 +979,21 @@ describe("managed AI proxy", () => {
     ]);
   });
 
+  it.each([
+    { status: 403, message: "Invalid credential" },
+    { status: 400, message: "Invalid request" },
+    { status: 429, message: "Project spend limit reached" },
+  ])("returns chat quota without sending a second request after $status", async ({ status, message }) => {
+    mock.geminiHandler = () => ({ status, body: { error: { message } } });
+    const response = await chat(uuid(), {
+      modo: "chat",
+      mensajes: [{ rol: "user", texto: "hola" }],
+    });
+    expect(response.status).toBe(502);
+    expect(mock.geminiCalls).toHaveLength(1);
+    expect(db.docs.get(quotaPath())?.consultas_usadas).toBe(0);
+  });
+
   it("does not chain a second chat attempt after a timeout and refunds quota", async () => {
     env = { ...env, GEMINI_CHAT_MODEL: "gemini-helium" };
     deps = makeDeps(env, db, mock);
@@ -1021,10 +1036,56 @@ describe("managed AI proxy", () => {
     expect(body.generationConfig?.responseMimeType).toBe("application/json");
   });
 
+  it.each(["cuanto he gastado este mes?", "mi gasto de este mes", "¿Cuánto gasté este mes?",
+    "Dime el total de mis gastos del mes actual", "show me my spending this month"])(
+    "returns an Android ledger query without a model call for %s", async (text) => {
+      const key = uuid();
+      const requestBody = { modo: "chat", mensajes: [
+        { rol: "user", texto: "gasto ficticio 900 EUR" },
+        { rol: "model", texto: "¿Ese importe es por unidad?" },
+        { rol: "user", texto: text },
+      ] };
+      setUsed(3, 150);
+      const response = await chat(key, requestBody);
+      expect(response.status).toBe(200);
+      const body = await response.json() as { respuesta_texto: string, unidades_consumidas: number };
+      expect(JSON.parse(body.respuesta_texto)).toEqual({
+        action: "query", query_type: "gastos", periodo: "mes", operacion: "total",
+      });
+      expect(body.unidades_consumidas).toBe(0);
+      expect((await chat(key, requestBody)).status).toBe(409);
+      expect(db.docs.get(quotaPath())).toMatchObject({ consultas_usadas: 150, escaneos_usados: 3 });
+      expect(mock.geminiCalls).toHaveLength(0);
+    });
+
+  it.each(["cuanto gaste en banana este mes.", "mis gastos en frutería del mes pasado",
+    "¿Cuánto gasté en Lidl en noviembre?", "How much did I spend on bananas this month?"])(
+    "uses the structured query schema and only the latest question for %s", async (text) => {
+      mock.geminiHandler = () => ({ text: JSON.stringify({ action: "query", query_type: "productos", item: "banana" }) });
+      const response = await chat(uuid(), { modo: "chat", mensajes: ["900 EUR antiguos", text], contexto_resumen: "otro dato antiguo" });
+      expect(response.status).toBe(200);
+      expect(mock.geminiCalls).toHaveLength(1);
+      const payload = JSON.stringify(mock.geminiCalls[0].body);
+      expect(payload).toContain(text);
+      expect(payload).not.toContain("900 EUR antiguos");
+      expect(payload).not.toContain("otro dato antiguo");
+      expect(payload).toContain("application/json");
+      expect(db.docs.get(quotaPath())?.consultas_usadas).toBe(1);
+    });
+
+  it.each(["Gasté 20 euros en pan", "Registra un gasto este mes", "Gasto 20 € en pan",
+    "¿Cuánto gasté este mes? Borra el último gasto", "¿Cómo reduzco mis gastos?"])(
+    "keeps ordinary chat for %s", async (text) => {
+      const response = await chat(uuid(), { modo: "chat", mensajes: [text] });
+      expect(response.status).toBe(200);
+      expect(mock.geminiCalls).toHaveLength(1);
+      expect(JSON.stringify(mock.geminiCalls[0].body)).not.toContain("responseSchema");
+    });
+
   it("runs chat and consumes one query", async () => {
     const response = await chat(uuid(), {
       modo: "chat",
-      mensajes: [{ rol: "user", texto: "¿Cuánto gasté este mes?" }],
+      mensajes: [{ rol: "user", texto: "¿Cómo organizo un presupuesto?" }],
     });
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;

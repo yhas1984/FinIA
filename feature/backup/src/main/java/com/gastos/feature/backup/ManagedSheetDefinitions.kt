@@ -20,26 +20,29 @@ internal fun managedSheetDefinitions(
         mapOf("Amount" to "Amount received")
     }
     val expenseFiscalMarkers = SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.ES_AUTONOMO)
-        .takeLast(4).map { it.toString() }.toSet()
+        .drop(30).take(4).map { it.toString() }.toSet()
     val incomeFiscalMarkers = SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.ES_AUTONOMO)
-        .takeLast(5).map { it.toString() }.toSet()
+        .drop(28).take(5).map { it.toString() }.toSet()
     val sheets = listOf(
         ManagedSheet(
             descriptor.recibidasTitle, SheetsSchema.recibidasHeaders(locale, profile), 14,
             dateColumns = setOf(1), rateColumns = setOf(18),
-            numberColumns = setOf(5,6,7,8,9,10,16) + if (fiscal) setOf(30,33) else emptySet(),
-            percentColumns = setOf(6,9), key = SheetMetadata.EXPENSES, datePattern = datePattern,
-            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList(),
+            numberColumns = setOf(5,6,7,8,9,10,16) + if (fiscal) setOf(30,37,38) else emptySet(),
+            percentColumns = setOf(6,9) + if (fiscal) setOf(35,36) else emptySet(),
+            integerColumns = if (fiscal) setOf(33) else emptySet(), key = SheetMetadata.EXPENSES, datePattern = datePattern,
+            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.recibidasHeaders(locale, SheetsFiscalProfile.GENERIC),
+                SheetsSchema.recibidasHeaders(locale, profile).take(34)) else emptyList(),
             strictAliasMatch = fiscal, fiscalCanonicalHeaders = expenseFiscalAliases,
             fiscalMarkers = expenseFiscalMarkers
         ),
         ManagedSheet(
             descriptor.ingresosTitle, SheetsSchema.ingresosHeaders(locale, profile), 10,
             dateColumns = setOf(1), rateColumns = setOf(15),
-            numberColumns = setOf(2,3,4,5,11,12,13) + if (fiscal) setOf(28,30,31) else emptySet(),
+            numberColumns = setOf(2,3,4,5,11,12,13) + if (fiscal) setOf(28,30,31,35) else emptySet(),
             percentColumns = setOf(5) + if (fiscal) setOf(29) else emptySet(),
             key = SheetMetadata.INCOMES, datePattern = datePattern,
-            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.GENERIC)) else emptyList(),
+            legacyHeaderSets = if (fiscal) listOf(SheetsSchema.ingresosHeaders(locale, SheetsFiscalProfile.GENERIC),
+                SheetsSchema.ingresosHeaders(locale, profile).take(33)) else emptyList(),
             strictAliasMatch = fiscal, fiscalCanonicalHeaders = incomeFiscalAliases,
             fiscalMarkers = incomeFiscalMarkers
         ),

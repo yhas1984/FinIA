@@ -1,9 +1,11 @@
 package com.gastos.storage
 
+import com.gastos.extension.commitChanges
 import android.content.Context
 import androidx.room.withTransaction
 import androidx.work.Operation
 import androidx.work.WorkManager
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.gastos.data.local.entity.*
@@ -27,13 +29,13 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
      * `session != storedSession`; la cancelación se espera en IO.
      */
     suspend fun clearForAccountDeletion(): Boolean = withContext(Dispatchers.IO) {
-        val prefsCleared = settings.edit().clear().commit()
+        val prefsCleared = settings.commitChanges { clear() }
         val workCancelled = runCatching {
             isWorkCancellationSuccessful(
                 WorkManager.getInstance(context).cancelAllWorkByTag(WORK_TAG).result.get()
             )
         }.getOrDefault(false)
-        runCatching { WorkManager.getInstance(context).pruneWork().result.get() }
+        runBestEffort("Prune completed work") { WorkManager.getInstance(context).pruneWork().result.get() }
         prefsCleared && workCancelled
     }
 
@@ -41,19 +43,35 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
     fun setEnabled(enabled: Boolean) {
         val wasEnabled = this.enabled
         val hadSession = settings.getString("session", null) != null
-        val editor = settings.edit().putBoolean("enabled", enabled)
-        // Opt-out conserva la sesión para no perder un worker ya aceptado; solo un opt-in
-        // nuevo (o la primera activación) genera sesión y evita importar el backlog antiguo.
-        if (shouldStartWalletSession(enabled, wasEnabled, hadSession)) {
-            editor.putString("session", java.util.UUID.randomUUID().toString())
-        }
-        check(editor.commit()) { "WALLET_SETTINGS_FAILED" }
+        check(settings.commitChanges {
+            putBoolean("enabled", enabled)
+            // Opt-out conserva la sesión para no perder un worker ya aceptado; solo un opt-in
+            // nuevo (o la primera activación) genera sesión y evita importar el backlog antiguo.
+            if (shouldStartWalletSession(enabled, wasEnabled, hadSession)) {
+                putString("session", java.util.UUID.randomUUID().toString())
+                putLong(SESSION_START, System.currentTimeMillis())
+            }
+        }) { "WALLET_SETTINGS_FAILED" }
     }
     @Synchronized
     fun captureSession(): String {
         if (!enabled) return ""
         if (settings.getString("session", null) == null) setEnabled(true)
+        // Older opt-ins have no trustworthy lower bound. Initialize it on first connection,
+        // before any new notification arrives, without invalidating accepted background work.
+        if (!settings.contains(SESSION_START) &&
+            !settings.commitChanges { putLong(SESSION_START, System.currentTimeMillis()) }
+        ) return ""
         return settings.getString("session", "").orEmpty()
+    }
+
+    /** Bind the event and the consent boundary to the same opt-in, including reconnects. */
+    @Synchronized
+    fun sessionForNotice(occurredAt: Long, postedAt: Long, maxAgeMs: Long): String? {
+        val session = captureSession().takeIf { it.isNotBlank() } ?: return null
+        val now = System.currentTimeMillis()
+        val start = settings.getLong(SESSION_START, now)
+        return session.takeIf { noticeInSession(occurredAt, postedAt, start, now, maxAgeMs) }
     }
 
     suspend fun receive(payment: WalletPayment, session: String): Boolean = database.withTransaction {
@@ -176,6 +194,11 @@ class WalletPaymentStore @Inject constructor(@ApplicationContext private val con
         AutomationRecordEntity(pendingId(record.payment.eventId), WalletPaymentPolicy.CAPTURE_TYPE, AutomationCodec.json.encodeToString(record)))
     private fun pendingId(eventId: String): String = "wallet:pending:$eventId"
     companion object {
+        private const val SESSION_START = "session_start_ms"
+
+        internal fun noticeInSession(occurredAt: Long, postedAt: Long, start: Long, now: Long, maxAgeMs: Long): Boolean =
+            occurredAt in maxOf(start, now - maxAgeMs)..now && postedAt in start..now
+
         const val PREFERENCES = "finai_wallet_capture"
         const val WORK_TAG = "finai-wallet-capture"
 

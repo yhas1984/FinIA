@@ -9,11 +9,11 @@
     <string name="report_earning">Devengo</string>
     <string name="report_deduction">Deducción</string>
     <string name="report_payroll_item">Concepto de nómina</string>
-    <string name="restore_sheets_scope">Al restaurar se retirarán %1$d filas de gastos y %2$d de ingresos del libro vinculado. Se conservan las columnas personales y todos los documentos de Drive. Los cambios quedarán en cola hasta disponer de esta cuenta y libro.</string>
+    <string name="restore_sheets_scope">Al restaurar se retirarán filas del libro vinculado. Gastos que se retirarán (%1$d) · Ingresos que se retirarán (%2$d). Se conservarán las columnas personales y todos los documentos de Drive. Los cambios quedarán en cola hasta que la cuenta y el libro estén disponibles.</string>
     <string name="restore_sheets_confirm">Restaurar y actualizar Sheets</string>
     <string name="sheets_recovery_title">Recuperar datos de Sheets</string>
     <string name="sheets_recovery_empty">Todavía no hay copias locales de recuperación para este libro.</string>
-    <string name="sheets_recovery_scope">Se recuperarán %1$d filas y se retirarán %2$d filas gestionadas por FinAI. Se conservarán hojas, columnas, notas, filtros y gráficos personales. Los datos de la app no cambiarán.</string>
+    <string name="sheets_recovery_scope">Filas de FinAI que se recuperarán (%1$d) · Filas de FinAI que se retirarán (%2$d). Se conservarán las hojas, columnas, notas, filtros y gráficos personales. Los datos de la app no cambiarán.</string>
     <string name="sheets_recovery_pause">La sincronización automática queda pausada para este libro. «Sincronizar cambios» volverá a enviar los datos actuales de la app.</string>
     <string name="sheets_recovery_done">Copia recuperada en el mismo libro. La sincronización automática queda pausada.</string>
     <string name="sheets_recovery_apply">Recuperar copia</string>

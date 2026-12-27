@@ -33,19 +33,19 @@ class WalletNotificationService : NotificationListenerService() {
 
     private fun recoverActiveNotifications() {
         try {
-            if (!payments.enabled) return
+            if (payments.captureSession().isBlank()) return
             val active = activeNotifications ?: return
             for (sbn in active) {
                 if (sbn.packageName != WalletPaymentParser.PACKAGE || sbn.isOngoing) continue
-                // Ventana amplia a propósito: el between pago y publicación puede ser grande y el aviso puede llevar
+                // La demora entre el pago y su publicación puede ser grande y el aviso puede llevar
                 // horas en la barra; la deduplicación por contenido del store decide si ya estaba registrado.
                 val occurredAt = sbn.notification.`when`
-                if (occurredAt <= 0 || System.currentTimeMillis() - occurredAt > RECOVERY_WINDOW_MS) continue
+                val session = payments.sessionForNotice(occurredAt, sbn.postTime, RECOVERY_WINDOW_MS) ?: continue
                 val extras = sbn.notification.extras
                 val payment = WalletPaymentParser.parse(sbn.packageName, sbn.key, occurredAt,
                     extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
                     (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()) ?: continue
-                WalletCaptureWorker.schedule(applicationContext, payment, payments.captureSession())
+                WalletCaptureWorker.schedule(applicationContext, payment, session)
             }
         } catch (_: Exception) {
             // Best-effort: un fallo aquí no debe tumbar el listener (el sistema podría desactivarlo por un crash).
@@ -63,11 +63,11 @@ class WalletNotificationService : NotificationListenerService() {
         if (!payments.enabled || sbn.packageName != WalletPaymentParser.PACKAGE || sbn.isOngoing) return
         val occurredAt = sbn.notification.`when`
         // Do not import historic notifications when access is enabled or after reconnecting.
-        if (occurredAt <= 0 || kotlin.math.abs(System.currentTimeMillis() - occurredAt) > 120_000) return
+        val session = payments.sessionForNotice(occurredAt, sbn.postTime, 120_000L) ?: return
         val extras = sbn.notification.extras
         val payment = WalletPaymentParser.parse(sbn.packageName, sbn.key, occurredAt,
             extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
             (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()) ?: return
-        WalletCaptureWorker.schedule(applicationContext, payment, payments.captureSession())
+        WalletCaptureWorker.schedule(applicationContext, payment, session)
     }
 }

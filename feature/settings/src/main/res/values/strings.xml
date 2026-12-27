@@ -11,7 +11,7 @@
     <string name="settings_ai_managed_reconnect">Ver suscripción</string>
     <string name="settings_ai_managed_pending">Pendiente de vincular</string>
     <string name="settings_ai_managed_inactive">No activa</string>
-    <string name="settings_ai_managed_quota">%1$d escaneos · %2$d consultas restantes</string>
+    <string name="settings_ai_managed_quota">Escaneos restantes (%1$d) · Consultas restantes (%2$d)</string>
     <string name="settings_ai_managed_pro_included">Incluye todas las ventajas Pro: copia y fotos en tu Google Drive, Google Sheets, libro de facturas con NIF en Sheets, CSV del resumen de IVA y 6 turnos en IA Incluida (10 con tu clave y Pro).</string>
     <string name="settings_ai_managed_cta">Activar o gestionar IA Incluida</string>
     <string name="settings_ai_owned_title">Tu propia cuenta de Google AI (clave Gemini)</string>
@@ -41,7 +41,6 @@
     <string name="settings_currency_suggestion_apply">Usar %1$s</string>
     <string name="exchange_rates">Tipos de cambio</string>
     <string name="updating">Actualizando…</string>
-    <string name="exchange_rates_status">%1$d monedas · actualizado %2$s</string>
     <string name="no_exchange_rates">Sin tasas todavía. Pulsa para descargar.</string>
     <string name="update">Actualizar</string>
     <string name="premium">Premium</string>
@@ -100,7 +99,10 @@
     <string name="settings_exchange_rates_help">Moneda con la que se muestran los totales (dashboard) y la moneda por defecto de tus registros.</string>
     <string name="settings_exchange_rates_title">Tipos de cambio</string>
     <string name="settings_exchange_rates_loading">Actualizando…</string>
-    <string name="settings_exchange_rates_status">%1$d monedas · actualizado %2$s</string>
+    <plurals name="settings_exchange_rates_status">
+        <item quantity="one">%1$d moneda · actualizado %2$s</item>
+        <item quantity="other">%1$d monedas · actualizado %2$s</item>
+    </plurals>
     <string name="settings_exchange_rates_empty">Sin tasas todavía. Pulsa para descargar.</string>
     <string name="settings_premium_title">FinAI Pro</string>
     <string name="settings_premium_chip">Pro</string>
@@ -121,7 +123,7 @@
     <string name="settings_gemini_note">💡 En el Espacio Económico Europeo, Suiza y Reino Unido las condiciones de Google exigen una clave con facturación activa. Con una clave gratuita, Google puede usar el contenido para mejorar sus servicios y revisores humanos pueden consultarlo: no envíes facturas, nóminas ni datos fiscales.</string>
     <string name="settings_api_key_label">API Key</string>
     <string name="settings_api_key_valid">API key válida</string>
-    <string name="settings_api_key_validating_short">Validando...</string>
+    <string name="settings_api_key_validating_short">Validando…</string>
     <string name="settings_delete_api_key_title">Eliminar API key</string>
     <string name="settings_delete_api_key_message">Se borrará la API key de Gemini guardada en este dispositivo. Tendrás que introducirla de nuevo para seguir usando la IA.</string>
     <string name="settings_delete_api_key_confirm">Eliminar</string>
@@ -130,7 +132,7 @@
     <string name="settings_purchase_pending">Compra pendiente en Google Play</string>
     <string name="settings_loading">Cargando…</string>
     <string name="settings_unlock_premium">Desbloquear Premium · %1$s</string>
-    <string name="settings_connecting_google_play">Conectando con Google Play...</string>
+    <string name="settings_connecting_google_play">Conectando con Google Play…</string>
     <string name="premium_verification_unavailable">No se pudo verificar Premium. Se conservará el acceso previamente verificado hasta su vencimiento, con un máximo de 7 días.</string>
     <string name="gemini_consent_body">Vas a enviar a Google, con tu clave, solo el texto o el documento que elijas. FinAI no recibe tus facturas.\n\nEn el Espacio Económico Europeo, Suiza y Reino Unido, las condiciones de Google exigen una clave con facturación activa. Con la cuota gratuita, Google puede usar el contenido para mejorar sus servicios y revisores humanos pueden consultarlo.</string>
     <string name="gemini_consent_activate">Activar IA con mi clave</string>

@@ -1,10 +1,12 @@
 package com.gastos.feature.settings
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.core.net.toUri
+import com.gastos.domain.model.ReferenceTurnover
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,10 +17,14 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -34,12 +40,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gastos.extension.runBestEffort
+import kotlinx.coroutines.flow.drop
 
 enum class SettingsPage { OVERVIEW, GEMINI, PREFERENCES, ACCOUNT, HELP }
 
@@ -96,7 +103,7 @@ fun SettingsScreen(
     var showApiKeyDialog by rememberSaveable { mutableStateOf(false) }
     var geminiBillingConsent by rememberSaveable { mutableStateOf(false) }
     var apiGuideStep by remember { mutableIntStateOf(0) }
-    var apiKeyInput by remember { mutableStateOf(uiState.settings.geminiApiKey) }
+    val apiKeyInput = remember { TextFieldState(uiState.settings.geminiApiKey) }
     var showDeleteApiKeyConfirmation by remember { mutableStateOf(false) }
     var apiKeyDialogError by remember { mutableStateOf<String?>(null) }
     var accountHasOpenDialog by remember { mutableStateOf(false) }
@@ -172,7 +179,7 @@ fun SettingsScreen(
                         Icons.Outlined.Cloud,
                         { onNavigateToSection(SettingsPage.ACCOUNT) }
                     )
-                    EssentialRow(stringResource(com.gastos.common.R.string.essential_help), stringResource(com.gastos.common.R.string.essential_help_hint), Icons.Outlined.HelpOutline, { onNavigateToSection(SettingsPage.HELP) })
+                    EssentialRow(stringResource(com.gastos.common.R.string.essential_help), stringResource(com.gastos.common.R.string.essential_help_hint), Icons.AutoMirrored.Outlined.HelpOutline, { onNavigateToSection(SettingsPage.HELP) })
                     EssentialRow(stringResource(R.string.settings_rate_on_play), null, Icons.Outlined.StarBorder, { PlayStoreListing.open(context) })
                 } }
             }
@@ -351,7 +358,7 @@ fun SettingsScreen(
                 }
                 OutlinedButton(
                     onClick = {
-                        apiKeyInput = uiState.settings.geminiApiKey
+                        apiKeyInput.setTextAndPlaceCursorAtEnd(uiState.settings.geminiApiKey)
                         viewModel.resetApiKeyValidation()
                         apiGuideStep = if (uiState.settings.geminiApiKey.isBlank()) 0 else 2
                         geminiBillingConsent = false
@@ -370,7 +377,7 @@ fun SettingsScreen(
                 if (uiState.settings.geminiApiKey.isNotEmpty() && !uiState.settings.geminiConsentV1) {
                     Button(
                         onClick = {
-                            apiKeyInput = uiState.settings.geminiApiKey
+                            apiKeyInput.setTextAndPlaceCursorAtEnd(uiState.settings.geminiApiKey)
                             apiGuideStep = 2
                             geminiBillingConsent = false
                             showApiKeyDialog = true
@@ -591,7 +598,7 @@ fun SettingsScreen(
                                         val d = java.text.SimpleDateFormat(
                                             "dd/MM/yyyy HH:mm", locale
                                         ).format(java.util.Date(uiState.ratesAsOf!!))
-                                        stringResource(R.string.settings_exchange_rates_status, uiState.ratesCount, d)
+                                        pluralStringResource(R.plurals.settings_exchange_rates_status, uiState.ratesCount, uiState.ratesCount, d)
                                     }
                                     else -> stringResource(R.string.settings_exchange_rates_empty)
                                 },
@@ -747,7 +754,7 @@ fun SettingsScreen(
                                     val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                                         putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
                                     }
-                                    runCatching { context.startActivity(intent) }
+                                    runBestEffort("Open external activity") { context.startActivity(intent) }
                                 } else {
                                     showNotificationPrePrompt = true
                                 }
@@ -805,7 +812,7 @@ fun SettingsScreen(
             }
 
             if (page == SettingsPage.HELP) {
-                SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.Outlined.HelpOutline) {
+                SettingsSection(stringResource(com.gastos.common.R.string.essential_help), Icons.AutoMirrored.Outlined.HelpOutline) {
                     Text(stringResource(R.string.essential_help_body), style = MaterialTheme.typography.bodyMedium)
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
@@ -859,6 +866,9 @@ fun SettingsScreen(
     // Diálogo API Key
     if (showApiKeyDialog) {
         DisposableEffect(viewModel) { onDispose { viewModel.resetApiKeyValidation() } }
+        LaunchedEffect(apiKeyInput, viewModel) {
+            snapshotFlow { apiKeyInput.text }.drop(1).collect { viewModel.resetApiKeyValidation() }
+        }
         AlertDialog(
             onDismissRequest = {
                 showApiKeyDialog = false
@@ -885,9 +895,12 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            OutlinedTextField(value = apiKeyInput, onValueChange = { apiKeyInput = it; viewModel.resetApiKeyValidation() },
-                                label = { Text(stringResource(R.string.settings_api_key_label)) }, singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                            OutlinedSecureTextField(
+                                state = apiKeyInput,
+                                label = { Text(stringResource(R.string.settings_api_key_label)) },
+                                textObfuscationMode = TextObfuscationMode.Hidden,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -954,12 +967,12 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     enabled = !uiState.isApiKeyValidating &&
-                        (apiGuideStep < 2 || canSaveGeminiKey(apiKeyInput, geminiBillingConsent)),
+                        (apiGuideStep < 2 || canSaveGeminiKey(apiKeyInput.text.toString(), geminiBillingConsent)),
                     onClick = {
                         when {
                             apiGuideStep < 2 -> apiGuideStep++
-                            canSaveGeminiKey(apiKeyInput, geminiBillingConsent) ->
-                                viewModel.activateGeminiKey(apiKeyInput)
+                            canSaveGeminiKey(apiKeyInput.text.toString(), geminiBillingConsent) ->
+                                viewModel.activateGeminiKey(apiKeyInput.text.toString())
                         }
                     }
                 ) {
@@ -1033,7 +1046,7 @@ private fun openTrustedUrl(
     rawUrl: String,
     allowedHosts: Set<String>
 ): String? {
-    val uri = Uri.parse(rawUrl)
+    val uri = rawUrl.toUri()
     val host = uri.host?.lowercase(java.util.Locale.ROOT)
     if (uri.scheme != "https" || host !in allowedHosts) {
         return context.getString(R.string.settings_untrusted_link_error)
@@ -1353,8 +1366,41 @@ private fun FiscalSetupCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(2026, 2027).forEach { year ->
                 FilterChip(selected = draft.year == year,
-                    onClick = { draft = draft.copy(year = year) },
+                    onClick = {
+                        if (year != draft.year) {
+                            draft = setup.forYear(year) ?: draft.draftForYear(year)
+                            previousNetText = draft.previousYearNetIncome?.let {
+                                java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString()
+                            }.orEmpty()
+                        }
+                    },
                     label = { Text(year.toString()) }, colors = brandFilterChipColors())
+            }
+        }
+
+        if (draft.year == 2027 && draft.irpfRegime != com.gastos.domain.model.IrpfRegime.MODULOS) {
+            Spacer(Modifier.height(12.dp))
+            Text("Cifra neta de negocios en 2025 de las actividades en estimación directa no agrícolas. " +
+                "Si empezaste en 2025, usa la cifra anualizada.", style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ReferenceTurnover.entries.forEach { band ->
+                    FilterChip(selected = draft.turnover2025 == band,
+                        onClick = { draft = draft.copy(turnover2025 = band, fullRefund2025 = null, specialPayment036 = null) },
+                        label = { Text(when (band) {
+                            ReferenceTurnover.NO_ACTIVITY -> "Sin actividad en 2025"
+                            ReferenceTurnover.BELOW_85000 -> "Menos de 85.000 €"
+                            ReferenceTurnover.FROM_85000_TO_249999 -> "Desde 85.000 hasta menos de 250.000 €"
+                            ReferenceTurnover.AT_LEAST_250000 -> "250.000 € o más"
+                        }) }, colors = brandFilterChipColors())
+                }
+            }
+            if (draft.requiresRefundAnswer) {
+                FiscalYesNo("¿La cuota diferencial de 2025 fue negativa y la devolución cubrió todos los pagos fraccionados de esas actividades?",
+                    draft.fullRefund2025) { draft = draft.copy(fullRefund2025 = it, specialPayment036 = null) }
+            }
+            if (draft.requires036Answer) {
+                FiscalYesNo("¿Has elegido la modalidad especial de pago domiciliado mediante el modelo 036?",
+                    draft.specialPayment036) { draft = draft.copy(specialPayment036 = it) }
             }
         }
 
@@ -1385,10 +1431,11 @@ private fun FiscalSetupCard(
         Spacer(Modifier.height(12.dp))
         val ready = draft.territory != null && draft.indirectTerritory != null &&
             draft.contributorType != null && draft.activity != null && draft.irpfRegime != null &&
-            draft.vatRegime != null && draft.exempt130By70 != null && !previousNetInvalid
+            draft.vatRegime != null && draft.exempt130By70 != null && !previousNetInvalid &&
+            (draft.referenceComplete || draft.irpfRegime == com.gastos.domain.model.IrpfRegime.MODULOS)
         val previewDraft = draft.copy(previousYearNetIncome = parsedPreviousNet)
         val warning = (if (previewDraft.confirmedAt != null) previewDraft else previewDraft.copy(confirmedAt = 1L)).modelWarning()
-        if (warning != null && draft.confirmedAt != null) {
+        if (warning != null && (draft.confirmedAt != null || draft.year == 2027)) {
             Text(warning, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
@@ -1411,6 +1458,17 @@ private fun FiscalSetupCard(
         Button(onClick = { onSave(draft) }, enabled = draft.country != null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("Guardar situación fiscal")
+        }
+    }
+}
+
+@Composable
+private fun FiscalYesNo(question: String, answer: Boolean?, select: (Boolean) -> Unit) {
+    Text(question, style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(false, true).forEach { yes ->
+            FilterChip(selected = answer == yes, onClick = { select(yes) },
+                label = { Text(if (yes) "Sí" else "No") }, colors = brandFilterChipColors())
         }
     }
 }

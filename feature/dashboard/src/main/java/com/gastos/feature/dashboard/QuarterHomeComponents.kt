@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Info
@@ -868,7 +869,7 @@ fun RecentMovementsCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(
-                        imageVector = if (item.isExpense) Icons.Default.ReceiptLong else Icons.Default.Payments,
+                        imageVector = if (item.isExpense) Icons.AutoMirrored.Filled.ReceiptLong else Icons.Default.Payments,
                         contentDescription = null,
                         tint = if (item.isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                     )

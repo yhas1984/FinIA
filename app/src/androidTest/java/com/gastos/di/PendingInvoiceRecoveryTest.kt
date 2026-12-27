@@ -1,11 +1,12 @@
 package com.gastos.di
 
+import com.gastos.feature.chatbot.ChatbotViewModel
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,7 +19,6 @@ import com.gastos.feature.chatbot.ChatbotScreen
 import com.gastos.feature.chatbot.DocumentCaptureViewModel
 import com.gastos.feature.settings.SecureStorage
 import com.gastos.storage.CaptureStart
-import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,19 +30,23 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** Opt-in recovery of one user-selected pending document; never deletes or recreates a saved invoice. */
+/** Opt-in recovery of a selected invoice or a synthetic draft in the independent ledger. */
 @RunWith(AndroidJUnit4::class)
-class PendingInvoiceRecoveryTest {
+class PendingInvoiceRecoveryTest : OptionalDeviceTest() {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test fun recoverValidatedDraftAndCompareFreshReading(): Unit = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val uuid = InstrumentationRegistry.getArguments().getString("recoverDraft")
-        assumeTrue("Requires an explicitly selected pending draft", !uuid.isNullOrBlank())
+        val selected = InstrumentationRegistry.getArguments().getString("recoverDraft")
+        assumeTrue("Requires an explicitly selected pending draft", !selected.isNullOrBlank() || InstrumentationRegistry.getArguments().getString("syntheticDraft") == "true")
         val context = instrumentation.targetContext
         check(context.packageName.endsWith(".dev"))
-        val app = EntryPointAccessors.fromApplication(context, LiveAccountTestEntryPoint::class.java)
-        val draft = requireNotNull(app.captureStore().get(requireNotNull(uuid)))
+        val app = testApp(context, seed = false)
+        val uuid = if (InstrumentationRegistry.getArguments().getString("syntheticDraft") == "true") {
+            check(selected == null)
+            checkNotNull(isolated).newDraft(payroll = false)
+        } else requireNotNull(selected)
+        val draft = requireNotNull(app.captureStore().get(uuid))
         val original = requireNotNull(DocumentEvidenceCodec.decode(draft.evidenceJson))
         val expected = DocumentValidator.validate(original)
         assertTrue(expected.issues.toString(), expected.issues.isEmpty())
@@ -65,8 +69,12 @@ class PendingInvoiceRecoveryTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var capture: DocumentCaptureViewModel
             scenario.onActivity { activity ->
-                capture = ViewModelProvider(activity)[DocumentCaptureViewModel::class.java]
-                activity.setContent { MaterialTheme { ChatbotScreen(captureModel = capture) } }
+                val models = isolated?.models(activity) ?: ViewModelProvider(activity)
+                capture = if (isolated == null) models[DocumentCaptureViewModel::class.java]
+                    else models["qa-capture", DocumentCaptureViewModel::class.java]
+                val chat = if (isolated == null) models[ChatbotViewModel::class.java]
+                    else models["qa-chat", ChatbotViewModel::class.java]
+                activity.setContent { MaterialTheme { ChatbotScreen(captureModel = capture, viewModel = chat) } }
                 capture.open(draft)
             }
             withTimeout(20_000) { while (capture.state.value.busy) delay(50) }
@@ -90,11 +98,13 @@ class PendingInvoiceRecoveryTest {
             report.put("savedExactlyOnce", true).put("historyReceiptCount", 1).put("duplicateBlocked", true)
                 .put("total", saved.total).put("taxBase", saved.baseImponible).put("taxAmount", saved.cuotaIva)
                 .put("discount", saved.evidence!!.document.discount).put("productCount", after.products.count { it.invoiceId == saved.id })
-            instrumentation.uiAutomation.waitForIdle(500, 5_000)
-            val screenshot = instrumentation.uiAutomation.takeScreenshot()
-            File(context.filesDir, "pending-invoice-recovered.png").outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            screenshot.recycle()
+            if (isolated == null) {
+                instrumentation.uiAutomation.waitForIdle(500, 5_000)
+                val screenshot = instrumentation.uiAutomation.takeScreenshot()
+                File(context.filesDir, "pending-invoice-recovered.png").outputStream().use { screenshot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                screenshot.recycle()
+            }
         }
-        File(context.filesDir, "pending-invoice-recovery.json").writeText(report.toString(2))
+        File((isolated?.context ?: context).filesDir, "pending-invoice-recovery.json").writeText(report.toString(2))
     }
 }

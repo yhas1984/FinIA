@@ -6,6 +6,7 @@ import com.android.installreferrer.api.InstallReferrerStateListener
 import com.gastos.domain.attribution.InstallAttribution
 import com.gastos.domain.attribution.InstallReferrerGateway
 import com.gastos.domain.attribution.InstallReferrerParser
+import com.gastos.extension.runBestEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,7 +29,7 @@ class PlayInstallReferrerGateway @Inject constructor(
                     return@suspendCancellableCoroutine
                 }
 
-                cont.invokeOnCancellation { runCatching { client.endConnection() } }
+                cont.invokeOnCancellation { runBestEffort("Close install referrer") { client.endConnection() } }
 
                 runCatching {
                     client.startConnection(object : InstallReferrerStateListener {
@@ -45,17 +46,17 @@ class PlayInstallReferrerGateway @Inject constructor(
                             } else {
                                 null
                             }
-                            runCatching { client.endConnection() }
+                            runBestEffort("Close install referrer") { client.endConnection() }
                             if (cont.isActive) cont.resume(result)
                         }
 
                         override fun onInstallReferrerServiceDisconnected() {
-                            runCatching { client.endConnection() }
+                            runBestEffort("Close install referrer") { client.endConnection() }
                             if (cont.isActive) cont.resume(null)
                         }
                     })
                 }.onFailure {
-                    runCatching { client.endConnection() }
+                    runBestEffort("Close install referrer") { client.endConnection() }
                     if (cont.isActive) cont.resume(null)
                 }
             }

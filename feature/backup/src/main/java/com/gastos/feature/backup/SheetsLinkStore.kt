@@ -1,10 +1,9 @@
-@file:Suppress("DEPRECATION")
-
 package com.gastos.feature.backup
 
+import androidx.core.content.edit
+import com.gastos.extension.commitChanges
 import android.content.Context
 import android.content.SharedPreferences
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import javax.inject.Inject
@@ -17,32 +16,55 @@ class SheetsLinkStore @Inject constructor(
     private val preferences: SharedPreferences =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    fun writerId(): String = synchronized(this) {
-        preferences.getString("writer_installation_id", null) ?: java.util.UUID.randomUUID().toString().also {
-            check(preferences.edit().putString("writer_installation_id", it).commit()) { "Cannot persist writer identity" }
+    // Read both fields under the same lock so a concurrent account change cannot mix them.
+    @Synchronized
+    internal fun authorizedAccount(): DriveAccount? {
+        val id = preferences.getString("authorized_google_id", null)?.takeIf(String::isNotBlank) ?: return null
+        val email = preferences.getString("authorized_google_email", null)?.takeIf(String::isNotBlank) ?: return null
+        return DriveAccount(id, email)
+    }
+
+    @Synchronized
+    internal fun selectAuthorizedAccount(account: DriveAccount?) {
+        preferences.edit {
+            if (account == null) {
+                remove("authorized_google_id")
+                remove("authorized_google_email")
+            } else {
+                putString("authorized_google_id", account.id)
+                putString("authorized_google_email", account.email)
+            }
         }
     }
 
-    fun getSpreadsheetId(account: GoogleSignInAccount): String {
+    fun writerId(): String = synchronized(this) {
+        preferences.getString("writer_installation_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            check(preferences.commitChanges { putString("writer_installation_id", it) }) { "Cannot persist writer identity" }
+        }
+    }
+
+    fun getSpreadsheetId(account: DriveAccount): String {
         val id = preferences.getString(getAccountPreferenceKey(account.id, account.email), "").orEmpty()
-        if (id.isNotBlank()) preferences.edit().putString("last_account_key", getAccountPreferenceKey(account.id, account.email))
-            .putString("last_workbook", id).apply()
+        if (id.isNotBlank()) preferences.edit {
+            putString("last_account_key", getAccountPreferenceKey(account.id, account.email))
+            putString("last_workbook", id)
+        }
         return id
     }
 
-    fun setSpreadsheetId(account: GoogleSignInAccount, spreadsheetId: String) {
-        check(preferences.edit()
-            .putString(getAccountPreferenceKey(account.id, account.email), spreadsheetId)
-            .putString("last_account_key", getAccountPreferenceKey(account.id, account.email))
-            .putString("last_workbook", spreadsheetId)
-            .remove(creationKey(account))
-            .commit()) { "Cannot persist Sheets link" }
+    fun setSpreadsheetId(account: DriveAccount, spreadsheetId: String) {
+        check(preferences.commitChanges {
+            putString(getAccountPreferenceKey(account.id, account.email), spreadsheetId)
+            putString("last_account_key", getAccountPreferenceKey(account.id, account.email))
+            putString("last_workbook", spreadsheetId)
+            remove(creationKey(account))
+        }) { "Cannot persist Sheets link" }
     }
 
-    private fun creationKey(account: GoogleSignInAccount): String = "creating:" + getAccountPreferenceKey(account.id, account.email)
-    fun pendingCreation(account: GoogleSignInAccount): String? = preferences.getString(creationKey(account), null)
-    fun recordCreation(account: GoogleSignInAccount, token: String?) {
-        check(preferences.edit().putString(creationKey(account), token).commit()) { "Cannot persist Sheets creation" }
+    private fun creationKey(account: DriveAccount): String = "creating:" + getAccountPreferenceKey(account.id, account.email)
+    fun pendingCreation(account: DriveAccount): String? = preferences.getString(creationKey(account), null)
+    fun recordCreation(account: DriveAccount, token: String?) {
+        check(preferences.commitChanges { putString(creationKey(account), token) }) { "Cannot persist Sheets creation" }
     }
 
     fun lastDestination(): Pair<String, String>? {
@@ -59,12 +81,12 @@ class SheetsLinkStore @Inject constructor(
     }
 
     fun recordFingerprints(account: String, book: String, fingerprints: Map<String, String?>) {
-        val editor = preferences.edit()
-        fingerprints.forEach { (uuid, fingerprint) ->
-            val key = "synced:$account:$book:$uuid"
-            if (fingerprint == null) editor.remove(key) else editor.putString(key, fingerprint)
-        }
-        check(editor.commit()) { "Cannot persist Sheets acknowledgement" }
+        check(preferences.commitChanges {
+            fingerprints.forEach { (uuid, fingerprint) ->
+                val key = "synced:$account:$book:$uuid"
+                if (fingerprint == null) remove(key) else putString(key, fingerprint)
+            }
+        }) { "Cannot persist Sheets acknowledgement" }
     }
 
     fun fiscalSummaryFingerprint(account: String, book: String): String? =
@@ -72,28 +94,28 @@ class SheetsLinkStore @Inject constructor(
 
     fun recordFiscalSummaryFingerprint(account: String, book: String, fingerprint: String?) {
         val key = "fiscal-summary:$account:$book"
-        val editor = preferences.edit()
-        if (fingerprint == null) editor.remove(key) else editor.putString(key, fingerprint)
-        check(editor.commit()) { "Cannot persist Sheets fiscal summary acknowledgement" }
+        check(preferences.commitChanges {
+            if (fingerprint == null) remove(key) else putString(key, fingerprint)
+        }) { "Cannot persist Sheets fiscal summary acknowledgement" }
     }
 
     fun clearFingerprints(account: String, book: String) {
-        val editor = preferences.edit()
-        preferences.all.keys.filter { it.startsWith("synced:$account:$book:") }.forEach(editor::remove)
-        editor.remove("fiscal-summary:$account:$book")
-        check(editor.commit()) { "Cannot reset Sheets acknowledgements" }
+        check(preferences.commitChanges {
+            preferences.all.keys.filter { it.startsWith("synced:$account:$book:") }.forEach { remove(it) }
+            remove("fiscal-summary:$account:$book")
+        }) { "Cannot reset Sheets acknowledgements" }
     }
 
     fun isRecoveryPaused(account: String, book: String): Boolean = preferences.getBoolean("recovery-paused:$account:$book", false)
     fun setRecoveryPaused(account: String, book: String, paused: Boolean) {
-        check(preferences.edit().putBoolean("recovery-paused:$account:$book", paused).commit()) { "Cannot persist recovery state" }
+        check(preferences.commitChanges { putBoolean("recovery-paused:$account:$book", paused) }) { "Cannot persist recovery state" }
     }
 
     fun getLegacySpreadsheetId(): String =
         preferences.getString(LEGACY_SPREADSHEET_ID_KEY, "").orEmpty()
 
     fun clearLegacySpreadsheetId() {
-        preferences.edit().remove(LEGACY_SPREADSHEET_ID_KEY).apply()
+        preferences.edit { remove(LEGACY_SPREADSHEET_ID_KEY) }
     }
 
     companion object {

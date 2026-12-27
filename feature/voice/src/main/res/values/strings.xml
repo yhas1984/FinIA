@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="voice_unavailable">Reconocimiento de voz no disponible</string>
-    <string name="voice_listening">Escuchando...</string>
-    <string name="voice_speak_now">Habla ahora...</string>
-    <string name="voice_processing">Procesando...</string>
+    <string name="voice_listening">Escuchando…</string>
+    <string name="voice_speak_now">Habla ahora…</string>
+    <string name="voice_processing">Procesando…</string>
     <string name="voice_error_audio">Error de audio</string>
     <string name="voice_error_client">Error del cliente</string>
     <string name="voice_error_permissions">Permisos insuficientes</string>

@@ -2,6 +2,7 @@ package com.gastos.feature.invoices
 
 import com.gastos.domain.model.MovementListEntry
 import com.gastos.domain.model.MovementListFilter
+import com.gastos.extension.runBestEffort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.conflate
@@ -75,7 +76,7 @@ class InvoicesViewModel @Inject constructor(
     private val invoiceDriveService: InvoiceDriveService,
     private val invoiceImageStorage: InvoiceImageStorage,
     private val premiumStatus: PremiumStatusProvider,
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    private val savedStateHandle: SavedStateHandle,
     private val userProfileModePreference: com.gastos.repository.UserProfileModePreference? = null
 ) : ViewModel() {
 
@@ -202,7 +203,7 @@ class InvoicesViewModel @Inject constructor(
                 sheetsSyncManager.deleteLocal(invoice) {
                     if (deleteRemoteImage) invoiceDriveService.enqueueDelete(invoice, consent = true, prepared = true)
                 }
-                runCatching { invoiceImageStorage.delete(invoice.imagenUri) }
+                runBestEffort("Delete invoice image") { invoiceImageStorage.delete(invoice.imagenUri) }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
             } catch (e: Exception) {
                 _uiState.update {

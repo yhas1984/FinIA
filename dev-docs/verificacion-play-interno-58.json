@@ -1,0 +1,94 @@
+{
+  "publishedMadrid": "2026-12-27 17:11",
+  "playConsole": "https://play.google.com/console/",
+  "bundle": {
+    "package": "com.gastos.ingresos",
+    "versionCode": 58,
+    "versionName": "1.9.26",
+    "targetSdk": 37,
+    "minSdk": 26,
+    "sha256": "b51e8e2524dec85ea36b1a214ca6836bd858cd847d0d3f6d92dc983f32605c40",
+    "bytes": 12805599,
+    "signed": true,
+    "uploadCertificateMatches57": true,
+    "permissionsChanged": false,
+    "bundletoolValidated": true,
+    "billingConfigMatched": true,
+    "billingRequired": true
+  },
+  "releaseNotes": [
+    "es-ES",
+    "es-419",
+    "en-US"
+  ],
+  "playAdvisory": "Missing native debug symbols",
+  "tracks": {
+    "production": {
+      "before": 54,
+      "after": 54,
+      "status": "completed"
+    },
+    "beta": {
+      "before": 42,
+      "after": 42,
+      "status": "completed"
+    },
+    "alpha": {
+      "before": 53,
+      "after": 53,
+      "status": "completed"
+    },
+    "internal": {
+      "before": 57,
+      "after": 58,
+      "status": "completed"
+    }
+  },
+  "tests": {
+    "tests": 1476,
+    "failures": 0,
+    "skipped": 0,
+    "errors": 0
+  },
+  "releaseLint": {
+    "app": 0,
+    "feature/chatbot": 0,
+    "feature/settings": 0
+  },
+  "playDeviceChat": {
+    "model": "NE2213",
+    "installer": "com.android.vending",
+    "ownerVersionBefore": 57,
+    "ownerVersionAfter": 58,
+    "sameInstalledFilesInTemporaryUser": true,
+    "workbook": "Independent Sheets QA export and readback with encrypted restore",
+    "workbookBaselineVerifiedAfterRestore": true,
+    "receiptCount": 3,
+    "productLineCount": 5,
+    "profile": "Particular",
+    "localMode": true,
+    "geminiKey": false,
+    "subscription": false,
+    "entry": "Inicio → Abrir asistente FinAI",
+    "questions": [
+      {
+        "question": "cuanto he gastado este mes?",
+        "reply": "💰 Gastos de este mes:\n• Total: 9,40 €\n\n• Cantidad: 2 transacciones\n\n📋 Top proveedores:\n• QA A: 6,20 €\n• QA B: 3,20 €"
+      },
+      {
+        "question": "mi gasto de este mes",
+        "reply": "💰 Gastos de este mes:\n• Total: 9,40 €\n\n• Cantidad: 2 transacciones\n\n📋 Top proveedores:\n• QA A: 6,20 €\n• QA B: 3,20 €"
+      },
+      {
+        "question": "cuanto gaste en banana este mes.",
+        "reply": "📦 Gasto en variantes de 'banana' durante este mes:\n• Total: 3,35 €\n• Cantidad: 1,58 kg\n• Líneas coincidentes (2) · Variantes (2)\n\nDesglose por producto:\n• Banana KG: 1 kg · 2,20 €\n• BANANA: 0,58 kg · 1,15 €\n\nPor comercio:\n  • QA B: 2,20 €\n  • QA A: 1,15 €"
+      }
+    ],
+    "dashboardBeforeAndAfterCentsEUR": [
+      940,
+      940
+    ],
+    "temporaryUserRemoved": true,
+    "evidence": "validation/2026-12-27/play-58/"
+  }
+}

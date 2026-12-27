@@ -59,7 +59,7 @@ fun formatMovementCategory(category: String?, subcategory: String?, language: St
 @Composable
 fun MovementPageFooter(shown: Int, total: Int, hasMore: Boolean, onMore: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(EssentialLayout.screenPadding)) {
-        val label: String = if (hasMore || shown < total) stringResource(R.string.movements_result_count, shown, total)
+        val label: String = if (hasMore || shown < total) pluralStringResource(R.plurals.movements_result_count, total, shown, total)
             else pluralStringResource(R.plurals.movements_count, total, total)
         Text(label, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
