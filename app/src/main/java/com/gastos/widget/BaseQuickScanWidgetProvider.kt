@@ -70,6 +70,11 @@ abstract class BaseQuickScanWidgetProvider : AppWidgetProvider() {
         )
         // El contexto de la app fuerza español; medir y mostrar con la locale del host evita
         // que en inglés se elija el cuerpo de «Escanear»/«Adjuntar» y se muestre «Scan»/«Attach».
+        if (widgetSize == WidgetSize.X2_1) {
+            val visibility = if (heightDp < 56f) android.view.View.GONE else android.view.View.VISIBLE
+            views.setViewVisibility(R.id.widget_icon_camera, visibility)
+            views.setViewVisibility(R.id.widget_icon_document, visibility)
+        }
         val hostContext = WidgetScanLocale.localizedContext(context, WidgetScanLocale.hostLocale())
         val labels = textLabelResIds.map(hostContext::getString)
         val descriptions = contentDescriptionResIds.map(hostContext::getString)

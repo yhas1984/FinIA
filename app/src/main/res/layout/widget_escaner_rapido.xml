@@ -35,6 +35,7 @@
                 tools:ignore="UseCompoundDrawables,UselessParent">
 
                 <ImageView
+                    android:id="@+id/widget_icon_camera"
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:layout_gravity="center_horizontal"
@@ -81,6 +82,7 @@
                 tools:ignore="UseCompoundDrawables,UselessParent">
 
                 <ImageView
+                    android:id="@+id/widget_icon_document"
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:layout_gravity="center_horizontal"

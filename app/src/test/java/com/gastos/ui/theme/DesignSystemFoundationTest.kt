@@ -23,12 +23,12 @@ class DesignSystemFoundationTest {
     fun `color tokens match the approved palette`() {
         val colors = File(root, "Color.kt").readText()
         listOf(
-            "0xFF6750A4", // primary
-            "0xFFF0EAF9", // primaryContainer
+            "0xFF621ACC", // primary
+            "0xFFEFE8FF", // primaryContainer
             "0xFF247154", // ingresos
             "0xFFB3261E", // gastos
-            "0xFFFCFAFF", // background claro
-            "0xFF10131A", // background oscuro
+            "0xFFFFFFFF", // background claro
+            "0xFF100D1B", // background oscuro
             "0xFF1D2026"  // surface oscuro
         ).forEach { hex ->
             assertTrue("Falta el token $hex", colors.contains(hex))

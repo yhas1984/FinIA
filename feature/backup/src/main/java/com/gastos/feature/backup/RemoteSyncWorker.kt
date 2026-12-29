@@ -1,6 +1,7 @@
 package com.gastos.feature.backup
 
 import android.content.Context
+import com.gastos.storage.LedgerSlot
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -24,6 +25,7 @@ class RemoteSyncWorker @AssistedInject constructor(
     private val processor = RemoteSyncProcessor(outbox, invoiceRepository, incomeRepository, invoiceDriveService, sheetsSyncManager)
 
     override suspend fun doWork(): Result {
+        if (!LedgerSlot.current.ownsWork(inputData.getString(LedgerSlot.WORK_ORIGIN))) return Result.retry()
         if (remoteSyncState.shouldDefer()) return Result.retry()
         val now = System.currentTimeMillis()
         val pending = outbox.pending().filter { (it.status == RemoteSyncStatus.PENDING && it.nextAttemptAt <= now) || it.status == RemoteSyncStatus.WAITING_AUTH || it.status == RemoteSyncStatus.PREPARED }

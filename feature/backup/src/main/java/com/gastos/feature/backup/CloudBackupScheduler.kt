@@ -1,6 +1,7 @@
 package com.gastos.feature.backup
 
 import android.content.Context
+import com.gastos.storage.LedgerSlot
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -19,6 +20,12 @@ class CloudBackupScheduler @Inject constructor(
     @ApplicationContext context: Context,
     private val preferences: CloudBackupPreferences
 ) {
+    private val slot = LedgerSlot.current
+    private val periodicWork = slot.nameFor(PERIODIC_WORK)
+    private val immediateWork = slot.nameFor(IMMEDIATE_WORK)
+    private fun origin() = androidx.work.workDataOf(
+        LedgerSlot.WORK_ORIGIN to slot.name, ACCOUNT to preferences.status().accountKey
+    )
     private val workManager = WorkManager.getInstance(context)
 
     fun reconcile() {
@@ -37,24 +44,26 @@ class CloudBackupScheduler @Inject constructor(
 
     fun enqueueNow() {
         val request = OneTimeWorkRequestBuilder<CloudBackupWorker>()
+            .setInputData(origin())
             .setConstraints(networkConstraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
             .build()
-        workManager.enqueueUniqueWork(IMMEDIATE_WORK, ExistingWorkPolicy.REPLACE, request)
+        workManager.enqueueUniqueWork(immediateWork, ExistingWorkPolicy.REPLACE, request)
     }
 
     fun cancel() {
-        workManager.cancelUniqueWork(PERIODIC_WORK)
-        workManager.cancelUniqueWork(IMMEDIATE_WORK)
+        workManager.cancelUniqueWork(periodicWork)
+        workManager.cancelUniqueWork(immediateWork)
     }
 
     private fun schedulePeriodic() {
         val request = PeriodicWorkRequestBuilder<CloudBackupWorker>(24, TimeUnit.HOURS)
+            .setInputData(origin())
             .setConstraints(networkConstraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
             .build()
         workManager.enqueueUniquePeriodicWork(
-            PERIODIC_WORK,
+            periodicWork,
             ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
@@ -65,7 +74,8 @@ class CloudBackupScheduler @Inject constructor(
         .setRequiresBatteryNotLow(true)
         .build()
 
-    private companion object {
+    internal companion object {
+        const val ACCOUNT = "finai_backup_owner"
         const val PERIODIC_WORK = "finai_encrypted_cloud_backup"
         const val IMMEDIATE_WORK = "finai_encrypted_cloud_backup_now"
     }

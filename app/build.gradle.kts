@@ -41,8 +41,8 @@ android {
         applicationId = "com.gastos.ingresos"
         minSdk = 26
         targetSdk = 37
-        versionCode = 58
-        versionName = "1.9.26"
+        versionCode = 59
+        versionName = "2.0.0"
 
         // La app solo está traducida a español e inglés. Sin esta línea el bundle hereda los
         // idiomas que traen las librerías (pt, fr, ar, de, it, …) y Play intenta traducir

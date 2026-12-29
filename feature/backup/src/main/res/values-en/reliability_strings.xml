@@ -52,4 +52,6 @@
     <string name="sheets_error_account">Connect the Google account linked to the workbook and grant the required permissions.</string>
     <string name="sheets_error_network">Could not connect to Google. Changes remain pending and can be retried.</string>
     <string name="sheets_error_generic">Sync did not complete. Local data is kept; try again.</string>
+    <string name="legacy_ledger">Legacy backup with no identified space. Confirm the space before restoring.</string>
+    <string name="other_ledger">This file does not belong to the current space. Check the space and the link.</string>
 </resources>

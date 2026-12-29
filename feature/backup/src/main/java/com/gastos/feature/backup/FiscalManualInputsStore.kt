@@ -9,7 +9,7 @@ import java.math.BigDecimal
  * libro: una sincronización no puede sobrescribirlas ni leerlas de vuelta.
  */
 class FiscalManualInputsStore(context: Context) {
-    private val preferences = context.getSharedPreferences(com.gastos.storage.UserLocalDataRegistry.FISCAL_MANUAL_INPUTS_PREFERENCES, Context.MODE_PRIVATE)
+    private val preferences = context.getSharedPreferences(com.gastos.storage.LedgerSlot.file(com.gastos.storage.UserLocalDataRegistry.FISCAL_MANUAL_INPUTS_PREFERENCES), Context.MODE_PRIVATE)
 
     fun get(year: Int, quarter: Int): FiscalManualInputs {
         val prefix = key(year, quarter)

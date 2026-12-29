@@ -15,6 +15,9 @@ interface FiscalProfilePreference {
     val fiscalProfile: StateFlow<String>
     val fiscalSetup: StateFlow<SpanishFiscalSetup>
 
+    /** Read the persisted ledger independently of fiscal setup and display language. */
+    suspend fun ledgerMode(): UserProfileMode? = null
+
     suspend fun saveFiscalSetup(setup: SpanishFiscalSetup)
 
     /** Aviso único en Trimestres; las implementaciones persistidas lo sobreescriben. */
@@ -28,7 +31,7 @@ interface FiscalProfilePreference {
 
         /** Spain + at least one supported model. Particular is always GENERIC. */
         fun value(profile: UserProfileMode?, setup: SpanishFiscalSetup): String {
-            if (profile == UserProfileMode.PARTICULAR) return GENERIC
+            if (profile != null && profile != UserProfileMode.AUTONOMO) return GENERIC
             return if (setup.country.equals("ES", ignoreCase = true) && setup.supportsAnyModel) ES_AUTONOMO
             else GENERIC
         }

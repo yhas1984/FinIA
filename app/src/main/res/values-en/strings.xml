@@ -10,9 +10,7 @@
     <string name="movements_title">Movements</string>
     <string name="movements_title_short">Movs.</string>
     <string name="statistics_title">Statistics</string>
-    <string name="statistics_title_short">Stats</string>
     <string name="quarter_title">Quarter</string>
-    <string name="quarter_title_short">Qtr.</string>
     <string name="add_movement_title">Add movement</string>
     <string name="settings_title">Settings</string>
     <string name="open_ai_assistant">Open FinAI assistant</string>

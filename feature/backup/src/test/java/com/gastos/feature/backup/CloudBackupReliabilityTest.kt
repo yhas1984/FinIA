@@ -32,7 +32,9 @@ class CloudBackupReliabilityTest {
         var loseUploadResponse = false
         var lookupUnavailable = false
         var failMaintenance = false
-        val service = spyk(CloudBackupService(context, archive, mockk(relaxed = true),
+        val service = spyk(CloudBackupService(context, archive, mockk {
+            coEvery { remoteLedger() } returns RemoteLedger(com.gastos.domain.model.UserProfileMode.PARTICULAR)
+        },
             mockk<PremiumStatusProvider> { every { isPremium } returns MutableStateFlow(true) }), recordPrivateCalls = true)
         init {
             every { service.accountKey() } returns "account"

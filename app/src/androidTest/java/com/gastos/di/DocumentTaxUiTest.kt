@@ -31,6 +31,8 @@ import java.util.Locale
 class DocumentTaxUiTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    @get:org.junit.Rule val fiscalEnvironment = FiscalUiEnvironment()
+
     @Before
     fun seedProfile() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

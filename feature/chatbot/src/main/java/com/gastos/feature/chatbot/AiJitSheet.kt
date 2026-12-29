@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +48,8 @@ fun AiJitSheet(
     onDismiss: () -> Unit
 ) {
     val contextLine = when (trigger) {
-        AiJitTrigger.SCAN -> "La IA lee el ticket y te propone base, IVA y total. Tú revisas antes de guardar."
-        AiJitTrigger.VOICE -> "Dicta un gasto o ingreso por voz y revísalo antes de guardar."
+        AiJitTrigger.SCAN -> stringResource(R.string.jit_scan)
+        AiJitTrigger.VOICE -> stringResource(R.string.jit_voice)
     }
     var selected by rememberSaveable(isAiIncludedEnabled) {
         mutableStateOf(if (isAiIncludedEnabled) JitChoice.FINAI else JitChoice.OWN_KEY)
@@ -69,21 +70,21 @@ fun AiJitSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "¿Cómo quieres usar la IA?",
+                text = stringResource(R.string.jit_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = "Elige el servicio de FinAI, tu propia cuenta de Google AI o el modo manual. $contextLine",
+                text = stringResource(R.string.jit_intro, contextLine),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             if (isAiIncludedEnabled) {
                 JitOptionCard(
-                    title = "Servicio FinAI (IA Incluida)",
-                    badge = "Suscripción",
+                    title = stringResource(R.string.jit_service),
+                    badge = stringResource(R.string.jit_subscription),
                     description = (aiMonthlyPrice?.let { "$it · " } ?: "") +
-                        "150 escaneos y 150 consultas/mes. Sin configurar clave. Incluye todas las ventajas Pro: Drive, fotos, Sheets, libro con NIF en Sheets y CSV.",
+                        stringResource(R.string.jit_details),
                     enabled = !isOffline,
                     selected = selected == JitChoice.FINAI,
                     onClick = { selected = JitChoice.FINAI }
@@ -92,27 +93,27 @@ fun AiJitSheet(
                     onClick = { onActivateAiIncluded() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
-                    Text("Ver planes", color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.jit_plans), color = MaterialTheme.colorScheme.primary)
                 }
             }
 
             JitOptionCard(
-                title = "Mi cuenta de Google AI",
-                badge = "Tu propia clave",
-                description = "Se guarda cifrada en este móvil. Sin cuota mensual de FinAI; en el EEE requiere facturación activa en Google.",
+                title = stringResource(R.string.jit_account),
+                badge = stringResource(R.string.jit_key),
+                description = stringResource(R.string.jit_billing),
                 enabled = !isOffline,
                 selected = selected == JitChoice.OWN_KEY,
                 onClick = { selected = JitChoice.OWN_KEY }
             )
 
             Text(
-                text = "Si usas tu clave, el documento se envía a Google con esa clave. FinAI no recibe tus facturas.",
+                text = stringResource(R.string.jit_direct),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (isAiIncludedEnabled) {
                 Text(
-                    text = "Con IA Incluida, el documento se envía al servicio proxy de FinAI para extraer los datos y no se almacena.",
+                    text = stringResource(R.string.jit_proxy),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -132,8 +133,8 @@ fun AiJitSheet(
             ) {
                 Text(
                     when (selected) {
-                        JitChoice.FINAI -> "Continuar con IA Incluida"
-                        JitChoice.OWN_KEY -> "Continuar con mi clave"
+                        JitChoice.FINAI -> stringResource(R.string.jit_included)
+                        JitChoice.OWN_KEY -> stringResource(R.string.jit_own)
                     }
                 )
             }
@@ -142,14 +143,14 @@ fun AiJitSheet(
                 onClick = { onContinueManual() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text("Seguir en manual · 0 €", color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.jit_manual), color = MaterialTheme.colorScheme.primary)
             }
 
             TextButton(
                 onClick = { onOpenPrivacyInfo() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text("Saber cómo se usan mis datos")
+                Text(stringResource(R.string.jit_privacy))
             }
         }
     }

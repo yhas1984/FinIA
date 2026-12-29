@@ -36,7 +36,7 @@ object ReformGate {
         if (userChosen) return stateForCountry(userCountry)
         if (!billingCountry.isNullOrBlank()) return stateForCountry(billingCountry)
         return when (profile) {
-            UserProfileMode.PARTICULAR -> ReformCountryState.NO_ES
+            UserProfileMode.PARTICULAR, UserProfileMode.NEGOCIO -> ReformCountryState.NO_ES
             UserProfileMode.AUTONOMO, null -> ReformCountryState.ES
         }
     }

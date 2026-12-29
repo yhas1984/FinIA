@@ -59,7 +59,8 @@ data class CloudBackupInfo(
     val preview: BackupPreview,
     val accountKey: String = "",
     val recoveredUpload: Boolean = false,
-    val maintenancePending: Boolean = false
+    val maintenancePending: Boolean = false,
+    val legacy: Boolean = false
 )
 
 @Serializable
@@ -342,7 +343,12 @@ internal data class RestorableSettingsDto(
     val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
     /** Ausente en backups antiguos: false para no activar la reforma por sorpresa. */
     val defaultCountryChosen: Boolean? = false,
-    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup()
+    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup(),
+    val ledgerRole: String? = null,
+    val businessName: String? = null,
+    val monthlyBudget: Double? = null,
+    /** Null denotes legacy archives. An empty map deliberately clears this ledger's limits. */
+    val budgetsByCurrency: Map<String, Double>? = null
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
@@ -355,7 +361,8 @@ internal data class RestorableSettingsDto(
         floatingButtonPositions = floatingButtonPositions.mapNotNull { (id, position) ->
             position.toDomain()?.let { id to it }
         }.toMap(),
-        fiscalSetup = fiscalSetup
+        fiscalSetup = fiscalSetup, ledgerRole = ledgerRole, businessName = businessName,
+        monthlyBudget = monthlyBudget, budgetsByCurrency = budgetsByCurrency
     )
 }
 
@@ -495,6 +502,7 @@ internal fun BackupDataset.toDto(
         floatingButtonPositions = settings.floatingButtonPositions.mapValues { (_, position) ->
             FloatingButtonPositionDto.from(position)
         },
-        fiscalSetup = settings.fiscalSetup
+        fiscalSetup = settings.fiscalSetup, ledgerRole = settings.ledgerRole, businessName = settings.businessName,
+        monthlyBudget = settings.monthlyBudget, budgetsByCurrency = settings.budgetsByCurrency
     )
 )

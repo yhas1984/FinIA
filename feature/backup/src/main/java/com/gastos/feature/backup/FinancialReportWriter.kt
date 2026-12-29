@@ -1,5 +1,7 @@
 package com.gastos.feature.backup
 
+import com.gastos.domain.model.ledgerTaxes
+
 import android.content.Context
 import android.graphics.pdf.PdfDocument
 import com.gastos.domain.model.*
@@ -186,23 +188,47 @@ class FinancialReportWriter @Inject constructor(
         }
     }
 
-    private fun ledgerRows(invoice: Invoice): List<LedgerRow> {
-        val charges = invoice.fiscalCharges()
-        val primary = charges.primary
-        val details = if (primary.isNotEmpty() && primary.all { it.rate != null && it.base != null && it.amount != null }) {
-            primary
-        } else {
-            // An aggregate cannot describe several incomplete rates.
-            if (primary.size > 1) return emptyList()
-            listOf(DocumentTax(
-                rate = invoice.ivaPercent ?: return emptyList(),
-                base = invoice.baseImponible ?: return emptyList(),
-                amount = invoice.cuotaIva ?: return emptyList()
-            ))
+    /** Same spreadsheet-safe quoting and decimal convention as the expense ledger.
+     * Retain original amounts. Unknown tax bases stay blank. */
+    suspend fun generateIncomeLedger(filter: ReportFilter, progress: (Float) -> Unit): LedgerResult =
+        withContext(Dispatchers.IO) {
+            val data = repository.financialSnapshot()
+            val records = mergeIncomes(data.invoices, data.incomes).filter {
+                filter.includes(it.fecha, DocumentKind.INCOME, it.categoria, it.subcategoria)
+            }
+            val (items, excluded) = records.partition { it.activityScope == com.gastos.domain.model.FiscalActivity.BUSINESS }
+            check(items.isNotEmpty()) { context.getString(R.string.fiscal_empty) }
+            val folder = File(context.cacheDir, "report_exports/ledger_${UUID.randomUUID()}")
+            check(folder.mkdirs())
+            val file = File(folder, "FinAI_libro-ingresos_${ledgerPeriod(filter)}.csv")
+            val dialect = CsvDialect(';', ',')
+            val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("Europe/Madrid") }
+            try {
+                file.bufferedWriter(Charsets.UTF_8).use { writer ->
+                    writer.append('\uFEFF')
+                    writer.appendCsvRow(dialect, "Fecha", "Concepto", "Nº factura", "Importe", "Moneda",
+                        "Base documentada", "IVA documentado", "Retención %", "Revisar base", "UUID")
+                    items.forEachIndexed { index, item ->
+                        currentCoroutineContext().ensureActive()
+                        val doc = item.evidence?.document
+                        writer.appendCsvRow(dialect, date.format(java.util.Date(item.fecha)), item.concepto,
+                            doc?.number.orEmpty(), item.monto, item.moneda, doc?.taxBase ?: "", doc?.vatAmount ?: "",
+                            item.irpfPercent, if (item.needsBaseReview) "Sí" else "No", item.documentUuid)
+                        progress((index + 1f) / items.size)
+                    }
+                }
+                LedgerResult(file, LedgerStats(items.size, excluded.size, items.size, 0, items.size, 0, excluded.map { it.id }))
+            } catch (error: Throwable) {
+                folder.deleteRecursively()
+                throw error
+            }
         }
+
+    private fun ledgerRows(invoice: Invoice): List<LedgerRow> {
+        val details = invoice.ledgerTaxes()
+        if (details.isEmpty()) return emptyList()
         val base = details.sumOf { requireNotNull(it.base) }
         val quota = details.sumOf { requireNotNull(it.amount) }
-        if (!charges.reconciles(base, quota)) return emptyList()
 
         // Monto is additive. Allocate document-level adjustments in proportion to base,
         // rounding cumulative values so that the last cent belongs to the document.
@@ -252,7 +278,7 @@ class FinancialReportWriter @Inject constructor(
             "Gasto IRPF documento (€, primera fila)",
             "dato_fiscal"
         )
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("Europe/Madrid") }
         // A multi-rate invoice contributes its deductible amounts once, on its first line.
         var lastDocument: Invoice? = null
         rows.forEach { row ->

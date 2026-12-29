@@ -6,7 +6,7 @@ import com.google.api.services.drive.model.File
 import java.util.UUID
 
 /** A timed-out create is an unknown outcome: discover its marker, never blindly create again. */
-internal class SheetsWorkbookCreation(private val drive: Drive) {
+internal class SheetsWorkbookCreation(private val drive: Drive, private val ledger: RemoteLedger? = null) {
     fun create(pendingToken: String?, discardMissing: Boolean = false, recordToken: (String?) -> Unit): String {
         // A durable token means the previous attempt may have created the file even when the
         // response was lost. Adopt that exact file; only an explicit user confirmation may clear
@@ -15,7 +15,7 @@ internal class SheetsWorkbookCreation(private val drive: Drive) {
             val existing = find(pendingToken)
             if (existing != null) {
                 // Adoption is final: do not leave a stale token that a later rebuild could reuse.
-                recordToken(null)
+                if (ledger == null) recordToken(null)
                 return existing
             }
             if (!discardMissing) throw IllegalStateException("SHEETS_CREATION_PENDING")
@@ -26,9 +26,13 @@ internal class SheetsWorkbookCreation(private val drive: Drive) {
         val token: String = UUID.randomUUID().toString()
         recordToken(token)
         try {
-            return requireNotNull(drive.files().create(File().setName("FinAI")
+            return requireNotNull(drive.files().create(File().setName(when (ledger?.mode) {
+                    com.gastos.domain.model.UserProfileMode.AUTONOMO -> "FinAI · Autónomo"
+                    com.gastos.domain.model.UserProfileMode.NEGOCIO -> com.gastos.domain.model.DisplayRegion.text("FinAI · Negocio", "FinAI · Business")
+                    else -> "FinAI"
+                })
                 .setMimeType(SPREADSHEET_MIME_TYPE)
-                .setAppProperties(mapOf("finaiSpreadsheet" to "true", "finaiCreationToken" to token, "finaiInitializing" to "true")))
+                .setAppProperties(mapOf("finaiSpace" to (ledger?.tag ?: com.gastos.storage.LedgerSlot.current.name), "finaiSpreadsheet" to "true", "finaiCreationToken" to token, "finaiInitializing" to "true")))
                 .setFields("id").execute().id)
         } catch (error: Exception) {
             // Only an explicit API rejection proves the create did not happen. Auth/network

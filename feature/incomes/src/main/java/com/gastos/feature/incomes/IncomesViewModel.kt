@@ -89,7 +89,7 @@ class IncomesViewModel @Inject constructor(
         userProfileModePreference?.let { pref ->
             viewModelScope.launch {
                 pref.userProfileMode.collect { mode ->
-                    _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                    _uiState.update { it.copy(isAutonomo = mode == com.gastos.domain.model.UserProfileMode.AUTONOMO) }
                 }
             }
         }

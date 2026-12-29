@@ -136,21 +136,8 @@ class AccountCoordinator @Inject constructor(
         val idToken = auth.currentIdToken(forceRefresh = false) ?: return
         val settings = settingsRepository.settings.first()
         val localMode = settings.userProfileMode
-        if (localMode == null) {
-            // Primer login: leer el perfil remoto antes de inventar Autónomo y sobrescribirlo.
-            when (val remote = api.getProfile(idToken)) {
-                is ApiResult.Success -> when (remote.value.profileType?.lowercase()) {
-                    "particular" -> settingsRepository.updateUserProfileMode(
-                        com.gastos.domain.model.UserProfileMode.PARTICULAR
-                    )
-                    "autonomo" -> settingsRepository.updateUserProfileMode(
-                        com.gastos.domain.model.UserProfileMode.AUTONOMO
-                    )
-                }
-                is ApiResult.Failure -> Unit
-            }
-            return
-        }
+        // Remote account preferences must never select a ledger or enable Spanish taxes.
+        if (localMode == null) return
         val type = AccountProfileType.fromSettingsMode(localMode.name) ?: return
         api.updateProfile(idToken, type)
     }

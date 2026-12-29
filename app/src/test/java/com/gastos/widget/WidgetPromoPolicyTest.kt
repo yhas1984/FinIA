@@ -140,8 +140,8 @@ class WidgetPromoPolicyTest {
         val main = File("src/main/java/com/gastos/MainActivity.kt").readText()
         // El FAB (y su coachmark) no se compone mientras la tarjeta está activa: sin solape
         // independientemente de que FloatingButtonPosition.edge sea LEFT o RIGHT.
-        assertTrue(main.contains("val visibleFloatingButton = floatingButton?.takeIf { !widgetPromoActive }"))
-        assertTrue(main.contains("val showAssistantFabOnboarding = !widgetPromoActive && shouldShowAssistantFabOnboarding("))
+        assertTrue(main.contains("val visibleFloatingButton = floatingButton?.takeIf { !widgetPromoActive && !reformEnabled }"))
+        assertTrue(main.contains("val showAssistantFabOnboarding = !reformEnabled && !widgetPromoActive && shouldShowAssistantFabOnboarding("))
         assertTrue(main.contains("val widgetPromoOnScreen = widgetPromoActive && widgetPromoSession.displayedInVisit"))
         assertTrue(main.contains("snackbarVisible = snackbarHostState.currentSnackbarData != null"))
         assertTrue(main.contains("widgetPromoSession.onDisplayed()"))

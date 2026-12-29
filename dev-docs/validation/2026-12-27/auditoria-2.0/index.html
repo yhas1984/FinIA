@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinAI 2.0 · Auditoría del 27 de diciembre</title>
+<style>
+*{box-sizing:border-box}
+:root{--accent:#5d2aad;--ink:#221c34;--muted:#655d75;--rule:#e4dfeb;--paper:#fff;--low:#f5f3fa}
+body{margin:0;color:var(--ink);font:16px/1.6 system-ui,sans-serif;background:var(--low)}
+main{max-width:1220px;margin:auto;padding:28px 30px 60px;display:grid;grid-template-columns:215px minmax(0,1fr);gap:30px}
+article{min-width:0}aside{align-self:start;position:sticky;top:24px;padding-top:5px}
+.brand{font-weight:770;font-size:23px;display:flex;align-items:center;gap:12px;letter-spacing:-.7px;margin:0 10px 24px}
+img{border-radius:11px;width:40px;height:40px}
+a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
+nav a,.links a{padding:7px 10px;border-radius:9px;font-weight:550;display:block;font-size:.88rem;text-decoration:none}
+nav a{color:var(--muted)}
+nav a:hover,nav a.active,.links a:hover{background:#e8ddfb;color:#482084}
+.links{border-top:1px solid var(--rule);padding-top:10px;margin-top:12px}
+header{background:linear-gradient(115deg,#492089,#712bc6);color:white;padding:28px 30px;border-radius:23px}
+header small{font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:#efe9ff}
+h1{font-size:clamp(2rem,4vw,2.7rem);line-height:1.12;letter-spacing:-.04em;margin:12px 0}
+h2{font-size:1.44rem;line-height:1.2;letter-spacing:-.025em;margin:0 0 18px}
+.numbers{margin-top:24px;border-top:1px solid #ffffff50;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding-top:16px}
+.numbers b{display:block;font-size:1.65rem;line-height:1.35}
+.numbers div{font-size:.84rem}
+section{background:white;border:1px solid var(--rule);border-radius:20px;margin-top:18px;padding:24px 28px;scroll-margin-top:16px}
+p{margin:0 0 13px}p:last-child{margin-bottom:0}
+details{border-top:1px solid var(--rule);padding:0 0 2px;scroll-margin-top:16px}
+details[open]{padding-bottom:18px}
+details:target{background:#faf8ff}
+summary{display:grid;grid-template-columns:46px minmax(0,1fr) 22px;gap:12px;align-items:center;font-size:1rem;font-weight:660;line-height:1.4;padding:16px 0;cursor:pointer}
+summary:after{content:"+";font-size:22px;text-align:right;color:var(--accent)}
+summary::-webkit-details-marker{display:none}
+[open] summary:after{content:"−"}
+summary span{font-size:.82rem;text-align:center;padding:5px 0;border-radius:8px;color:#834308;background:#fff0d6}
+[id^=A] summary span{color:#982637;background:#ffe4e9}
+[id^=B] summary span{color:#006556;background:#dbf4eb}
+.ref,code{font: .84em/1.4 ui-monospace,monospace;overflow-wrap:anywhere}
+code{background:var(--low);padding:2px 3px;border-radius:4px}pre{white-space:pre-wrap}
+.table{overflow:auto;margin:14px 0}table{border-collapse:collapse;font-size:.91rem;min-width:530px;width:100%}
+th,td{text-align:left;padding:10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{background:#f2ecfc;color:#452875;font-size:.85rem}
+li+li{margin-top:10px}
+button{color:var(--accent);font:600 .88rem system-ui;cursor:pointer;border:1px solid #c9b8e3;background:white;border-radius:20px;padding:9px 16px}
+.actions{display:flex;gap:10px;margin:17px 0}
+a:focus-visible,summary:focus-visible,button:focus-visible{outline:3px solid #167b73}
+@media(max-width:850px){main{display:block;padding:14px}aside{position:static}section,header{padding:18px}.brand{margin:0 0 8px}nav,.links{display:flex;overflow:auto;white-space:nowrap;margin:5px 0;padding:0;border:0}.numbers{grid-template-columns:repeat(2,1fr)}}
+@media print{body{background:white;font-size:10pt}main{display:block;padding:0}aside,.actions,summary:after{display:none}header,section{color:black;background:white;border:0;margin:0;padding:12px 0}header small{color:#333}summary,h2{break-after:avoid}table{min-width:0}.table{overflow:visible}a{text-decoration:none;color:#351869}p,li,tr{break-inside:avoid}}
+</style>
+<main><aside><div class="brand"><img alt="" src="../../../../app/src/main/res/drawable-nodpi/finai_badge.png">FinAI</div>
+<nav aria-label="Contenido"><a href="#dictamen">Recomendación</a><a href="#alcance-y-resultados">Alcance y resultados</a><a href="#hallazgos-de-prioridad-alta">Prioridad alta</a><a href="#hallazgos-de-prioridad-media">Prioridad media</a><a href="#hallazgo-de-prioridad-baja">Prioridad baja</a><a href="#sheets-y-drive">Sheets y Drive</a><a href="#widgets-de-android">Widgets de Android</a><a href="#navegacion-idiomas-ia-y-privacidad">Uso y privacidad</a><a href="#orden-de-correccion">Orden de corrección</a><a href="#evidencias-y-reproduccion">Evidencias</a></nav>
+<div class="links"><a href="resultados.json">Resultados en JSON ↗</a><a href="../../../../AUDITORIA-FINAI-2.0.md">Informe en Markdown ↗</a></div></aside>
+<article><header><small>Revisión de calidad · 27 dic 2026</small><h1>Auditoría de FinAI 2.0</h1>
+Android 2.0.0-dev · Compilación 59 · OnePlus NE2213 · Android 16
+<div class="numbers"><div><b>15</b>Hallazgos</div><div><b>6</b>Prioridad alta</div><div><b>143</b>Pruebas del móvil</div><div><b>8</b>Hojas revisadas</div></div></header>
+<div class="actions"><button id="all">Abrir los 15 hallazgos</button><button onclick="window.print()">Imprimir informe</button></div>
+
+
+<section id="dictamen"><p><strong>Recomendación de publicación</strong></p>
+<p>Mantendría la versión 59 en pruebas hasta resolver los seis hallazgos de prioridad alta. El problema más urgente es que un cambio de espacio puede dejar sin copias automáticas al espacio anterior aunque su interruptor siga activado. El libro independiente superó los controles de lectura. No observé pérdida de archivos ni mezcla de movimientos entre espacios.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Prioridad</th>
+<th style="text-align: right;">Hallazgos</th>
+<th>Decisión propuesta</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Alta</td>
+<td style="text-align: right;">6</td>
+<td>Corregir copias, identidad de destinos, validación de escritura y fiabilidad de los totales antes de publicar.</td>
+</tr>
+<tr>
+<td>Media</td>
+<td style="text-align: right;">8</td>
+<td>Completar restauración, tareas pendientes, personalización, widgets, idioma y navegación.</td>
+</tr>
+<tr>
+<td>Baja</td>
+<td style="text-align: right;">1</td>
+<td>Hacer reproducible la preparación regional de las pruebas.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Hay <strong>9 hallazgos reproducidos</strong> mediante móvil o casos controlados de Kotlin y <strong>6 riesgos identificados por revisión del código</strong>. Las prioridades expresan impacto potencial. No equivalen a incidentes sufridos por usuarios. Para decidir por dónde empezar, ver <a href="#orden-de-correccion">orden de corrección</a> y <a href="resultados.json">resultados por método</a>.</p>
+</section><section id="alcance-y-resultados"><h2>Alcance y resultados</h2>
+<p>Se revisó el árbol de trabajo de <code>feat/finai-2.0</code> sobre <code>54c1920</code>, incluidos los cambios locales. Se usaron FinAI Dev, una instalación de pruebas independiente sin cuentas y el libro QA ya autorizado. Las comprobaciones de interfaz se hicieron con datos sintéticos. Se conservaron las aplicaciones de Play y Dev y se retiró la instalación aislada junto con su APK de pruebas. No se modificó código de producción.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Comprobación</th>
+<th>Resultado de esta auditoría</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Android, pruebas unitarias</td>
+<td>1.483 superadas en 202 informes, 0 errores, 0 omitidas.</td>
+</tr>
+<tr>
+<td>Kotlin, Lint y compilación</td>
+<td>Compilación con avisos como errores. 12 módulos por variante, 0 incidencias Lint en debug y release. Tarea R8 de release correcta con reutilización de resultados de Gradle.</td>
+</tr>
+<tr>
+<td>Backend</td>
+<td>Comprobación de tipos correcta, 176 pruebas del Worker y 7 de facturación superadas en local.</td>
+</tr>
+<tr>
+<td>Móvil por ADB</td>
+<td>143 métodos distintos superados en el pase final. 95 de datos, 40 de interfaz, 3 de espacios y región, 5 de IA.</td>
+</tr>
+<tr>
+<td>Primera ejecución de interfaz</td>
+<td>35 de 40 con México. Las 40 pasaron tras preparar España. Se conservan ambos resultados, sin duplicar el recuento.</td>
+</tr>
+<tr>
+<td>Comprobaciones adicionales</td>
+<td>Lectura real de Sheets y Drive, medición de widgets, cuatro casos de interfaz y ajustes, dos observaciones del programador de copias, control de región y seis escenarios trimestrales. Se contabilizan por separado.</td>
+</tr>
+<tr>
+<td>Idiomas</td>
+<td>1.366 entradas traducibles en recursos Android con clave inglesa en el mismo módulo. La presencia de la clave no certifica el texto ni cubre cadenas escritas en Kotlin.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Entre las pruebas unitarias, las clases cuyo nombre incluye «Sheets» suman 175 casos, las de «Widget» suman 53 y las de «Fiscal» suman 188. Son subconjuntos del total de Android.</p>
+<p>Las pruebas adicionales registran el comportamiento observado. Una prueba de observación puede terminar correctamente y documentar un defecto. El <a href="../finai-2.0/pruebas-adb.json">inventario anterior de 167 métodos</a> corresponde al desarrollo previo. Los métodos que solo figuran allí quedan fuera del recuento actual.</p>
+</section><section id="hallazgos-de-prioridad-alta"><h2>Hallazgos de prioridad alta</h2>
+<details id="A01"><summary><span>A01</span>Al cambiar de espacio se cancelan las copias del anterior</summary>
+<p><strong>Reproducido en el móvil.</strong> Con una identidad ficticia sin cuenta de Google se activó la copia en el segundo espacio. WorkManager indicó una tarea <code>ENQUEUED</code>. Al abrir el espacio original con copias desactivadas, el origen seguía habilitado y quedaron cero tareas activas. La anterior constaba como <code>CANCELLED</code>. No hubo subida de archivos. El riesgo es que la siguiente copia esperada nunca se ejecute mientras el otro espacio siga abierto.</p>
+<p>Las preferencias son independientes, pero los dos espacios comparten los nombres de las tareas. El arranque reconcilia únicamente el espacio abierto. Véanse <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupPreferences.kt#L24" title="feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupPreferences.kt · línea 24">CloudBackupPreferences.kt L24</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/GastosApp.kt#L117" title="app/src/main/java/com/gastos/GastosApp.kt · línea 117">GastosApp.kt L117</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupScheduler.kt#L24" title="feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupScheduler.kt · línea 24">CloudBackupScheduler.kt L24</a> y <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupWorker.kt#L41" title="feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupWorker.kt · línea 41">CloudBackupWorker.kt L41</a>.</p>
+<p><strong>Criterio de cierre.</strong> Asociar cada tarea periódica e inmediata al espacio y la cuenta de origen. El trabajador debe abrir los datos de ese origen o aplazar la operación con un aviso. Probar las cuatro combinaciones de interruptores, alternar espacios, reiniciar el proceso y verificar hora, destino y contenido de la última copia de cada uno.</p>
+</details><details id="A02"><summary><span>A02</span>Sheets y Drive identifican el espacio por su posición local</summary>
+<p><strong>Riesgo en código.</strong> En un teléfono que elija Personal primero, <code>ORIGINAL</code> puede significar Personal. En otro que comience por Autónomo, esa misma marca puede significar Autónomo. El descubrimiento de hojas y de copias usa la posición local. Puede proponer un libro de otro uso u ocultar la copia esperada al cambiar de móvil. La comprobación de escritor y el rechazo de copias modernas con un perfil incompatible reducen el riesgo. No se reprodujo una transferencia entre dispositivos.</p>
+<p>Origen en <a class="ref" href="../../../../core/data/src/main/java/com/gastos/storage/LedgerSlot.kt#L11" title="core/data/src/main/java/com/gastos/storage/LedgerSlot.kt · línea 11">LedgerSlot.kt L11</a>, <a class="ref" href="../../../../feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt#L97" title="feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt · línea 97">SettingsRepository.kt L97</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/SheetsWorkbookCreation.kt#L29" title="feature/backup/src/main/java/com/gastos/feature/backup/SheetsWorkbookCreation.kt · línea 29">SheetsWorkbookCreation.kt L29</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/SheetsExportService.kt#L455" title="feature/backup/src/main/java/com/gastos/feature/backup/SheetsExportService.kt · línea 455">SheetsExportService.kt L455</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupService.kt#L42" title="feature/backup/src/main/java/com/gastos/feature/backup/CloudBackupService.kt · línea 42">CloudBackupService.kt L42</a> y <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/BackupArchiveService.kt#L287" title="feature/backup/src/main/java/com/gastos/feature/backup/BackupArchiveService.kt · línea 287">BackupArchiveService.kt L287</a>.</p>
+<p><strong>Criterio de cierre.</strong> Usar una identidad persistente de libro y el tipo de espacio en los metadatos remotos. Reservar la posición para el almacenamiento local. En dos instalaciones con orden de alta inverso, cada espacio debe recuperar solo su propio destino. Resolver explícitamente la asociación de archivos históricos ambiguos antes de escribir.</p>
+</details><details id="A03"><summary><span>A03</span>La toma de control del libro escribe antes de validar el espacio</summary>
+<p><strong>Riesgo en código.</strong> La ruta de toma de control comprueba el esquema y actualiza <code>finaiWriterId</code> antes de que <code>verifyWriter</code> compruebe <code>finaiSpace</code>. Un identificador incompatible que llegue a esa ruta podría cambiar el dispositivo escritor y después producir un error. En la exportación completa también se guarda el enlace antes de validar el esquema y el escritor, una decisión destinada a recuperar creaciones interrumpidas. No se provocó una toma de control real.</p>
+<p>Secuencia en <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/SheetsExportService.kt#L139" title="feature/backup/src/main/java/com/gastos/feature/backup/SheetsExportService.kt · línea 139">SheetsExportService.kt L139</a> y <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/SheetsExportService.kt#L278" title="feature/backup/src/main/java/com/gastos/feature/backup/SheetsExportService.kt · línea 278">SheetsExportService.kt L278</a>.</p>
+<p><strong>Criterio de cierre.</strong> Validar el destino, su función, permisos y esquema antes de cambiar metadatos o sustituir un enlace confirmado. Guardar la creación pendiente por separado. Simular un libro incompatible y demostrar que hay cero escrituras y que el vínculo previo se conserva. Verificar que la creación interrumpida sigue siendo recuperable sin duplicados.</p>
+</details><details id="A04"><summary><span>A04</span>El trimestre cambia según la zona del teléfono y admite fechas futuras</summary>
+<p><strong>Reproducido en Kotlin.</strong> Un gasto de 100 € del 30 de septiembre de 2026 a las 22:30 UTC entra en el cuarto trimestre con la zona de Madrid y queda fuera con la de Canarias. Un gasto del 30 de diciembre ya suma 100 € en la vista trimestral el día 27. El resumen de Inicio toma la zona del dispositivo y todo el trimestre. La estimación española usa Madrid y una fecha de corte. Son criterios internos distintos para el periodo mostrado.</p>
+<p>Ver <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/WorkspaceSummary.kt#L19" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/WorkspaceSummary.kt · línea 19">WorkspaceSummary.kt L19</a>, <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardViewModel.kt#L232" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardViewModel.kt · línea 232">DashboardViewModel.kt L232</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/BackupViewModel.kt#L904" title="feature/backup/src/main/java/com/gastos/feature/backup/BackupViewModel.kt · línea 904">BackupViewModel.kt L904</a> y <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/SpanishFiscalEngine.kt#L152" title="feature/backup/src/main/java/com/gastos/feature/backup/SpanishFiscalEngine.kt · línea 152">SpanishFiscalEngine.kt L152</a>.</p>
+<p><strong>Criterio de cierre.</strong> Compartir periodo, zona y fecha de corte entre Inicio, Cierre y estimación española. Separar previsiones si se desean movimientos futuros. Probar los dos lados de medianoche en cambios de trimestre, el mismo teléfono de viaje y un documento posterior al corte. Mantener el calendario personal según la región correspondiente.</p>
+</details><details id="A05"><summary><span>A05</span>Una factura puede aparecer revisada y quedar fuera del libro</summary>
+<p><strong>Reproducido en Kotlin y contrastado con el exportador.</strong> Un gasto con tratamiento sujeto, deducibilidad conocida y una referencia de imagen sintética, sin base, tipo ni cuota, devolvió cero pendientes. El exportador descarta esa fila sin desglose válido. Una compra de 100 USD con tipo simulado de 1,25 mostró 80 € y cero pendientes, aunque el cálculo español trata la moneda extranjera por separado. Otro gasto de 100 € de actividad sin clasificar se sumó al balance con un aviso de ámbito pendiente.</p>
+<p>El contador de revisadas resta los pendientes del total. Ese criterio puede inducir a pensar que todos los documentos están listos para exportar. Véanse <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/WorkspaceSummary.kt#L26" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/WorkspaceSummary.kt · línea 26">WorkspaceSummary.kt L26</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/WorkspaceHome.kt#L267" title="app/src/main/java/com/gastos/WorkspaceHome.kt · línea 267">WorkspaceHome.kt L267</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/FinancialReportWriter.kt#L160" title="feature/backup/src/main/java/com/gastos/feature/backup/FinancialReportWriter.kt · línea 160">FinancialReportWriter.kt L160</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/FinancialReportWriter.kt#L225" title="feature/backup/src/main/java/com/gastos/feature/backup/FinancialReportWriter.kt · línea 225">FinancialReportWriter.kt L225</a> y <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/SpanishFiscalEngine.kt#L170" title="feature/backup/src/main/java/com/gastos/feature/backup/SpanishFiscalEngine.kt · línea 170">SpanishFiscalEngine.kt L170</a>.</p>
+<p><strong>Criterio de cierre.</strong> Separar el balance económico de los documentos fiscalmente incluidos, pendientes y excluidos. Compartir las validaciones con el exportador. Cada exclusión debe tener motivo y enlace al documento antes de exportar. Comprobar que la suma de esos tres grupos coincide con el número de documentos. Esta revisión evalúa la coherencia del programa, sin certificar el cumplimiento tributario.</p>
+</details><details id="A06"><summary><span>A06</span>Análisis puede mostrar un total parcial sin advertencia</summary>
+<p><strong>Riesgo en código.</strong> Al faltar una tasa de cambio, el cálculo del gráfico filtra los movimientos que no puede convertir. El estado ya contiene el indicador de conversión parcial. Inicio lo consulta, pero Análisis presenta el subtotal y los porcentajes sin leer esa señal. Si no queda ninguna fila convertible puede aparecer el mensaje de que no hubo movimientos.</p>
+<p>Ruta de datos en <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardViewModel.kt#L550" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardViewModel.kt · línea 550">DashboardViewModel.kt L550</a>, <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardViewModel.kt#L762" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardViewModel.kt · línea 762">DashboardViewModel.kt L762</a>, <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/StatisticsScreen.kt#L56" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/StatisticsScreen.kt · línea 56">StatisticsScreen.kt L56</a> y <a class="ref" href="../../../../app/src/main/java/com/gastos/WorkspaceHome.kt#L209" title="app/src/main/java/com/gastos/WorkspaceHome.kt · línea 209">WorkspaceHome.kt L209</a>.</p>
+<p><strong>Criterio de cierre.</strong> Repetir con 100 EUR y 50 USD sin tasa. Mostrar que los 100 EUR son un subtotal, identificar los 50 USD pendientes y explicar qué cubren los porcentajes. Al recuperar el cambio, actualizar calendario, gráfico y detalle. Con cero conversiones posibles se debe informar de la tasa ausente.</p>
+</details></section><section id="hallazgos-de-prioridad-media"><h2>Hallazgos de prioridad media</h2>
+<details id="M01"><summary><span>M01</span>Al restaurar se recupera solo el presupuesto de la moneda activa</summary>
+<p><strong>Reproducido en el móvil.</strong> Se guardaron 500 MXN y 100 USD. Después se cambiaron a 250 MXN y 70 USD. Restaurar los ajustes con MXN activo recuperó 500 MXN, pero USD quedó en 70. Se probó la captura y restauración de las preferencias utilizadas por la copia. No se sustituyó una base real ni se restauró un archivo cifrado completo.</p>
+<p>Las preferencias usan una clave por moneda. El modelo, el archivo y el diario de recuperación contienen un solo presupuesto. Ver <a class="ref" href="../../../../feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt#L327" title="feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt · línea 327">SettingsRepository.kt L327</a>, <a class="ref" href="../../../../feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt#L517" title="feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt · línea 517">SettingsRepository.kt L517</a>, <a class="ref" href="../../../../core/domain/src/main/java/com/gastos/repository/BackupDataRepository.kt#L20" title="core/domain/src/main/java/com/gastos/repository/BackupDataRepository.kt · línea 20">BackupDataRepository.kt L20</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/BackupArchiveModels.kt#L335" title="feature/backup/src/main/java/com/gastos/feature/backup/BackupArchiveModels.kt · línea 335">BackupArchiveModels.kt L335</a> y <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/BackupRestoreJournal.kt#L47" title="feature/backup/src/main/java/com/gastos/feature/backup/BackupRestoreJournal.kt · línea 47">BackupRestoreJournal.kt L47</a>.</p>
+<p><strong>Criterio de cierre.</strong> Versionar los presupuestos por divisa y espacio, conservar compatibilidad con el valor anterior y comprobar que la restauración completa y la recuperación de una interrupción recuperan 500 MXN y 100 USD.</p>
+</details><details id="M02"><summary><span>M02</span>Dos espacios comparten el temporizador de sincronización</summary>
+<p><strong>Riesgo en código.</strong> Hay bases y colas de datos separadas, pero el trabajo en segundo plano emplea un mismo nombre y un único temporizador reemplazable. El trabajador consulta la cola inyectada en el proceso. Al cambiar de espacio, un reintento puede quedar pospuesto hasta volver al anterior. No hay evidencia de envío de filas al libro equivocado.</p>
+<p>Ver <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/RemoteSyncQueue.kt#L22" title="feature/backup/src/main/java/com/gastos/feature/backup/RemoteSyncQueue.kt · línea 22">RemoteSyncQueue.kt L22</a>, <a class="ref" href="../../../../feature/backup/src/main/java/com/gastos/feature/backup/RemoteSyncWorker.kt#L26" title="feature/backup/src/main/java/com/gastos/feature/backup/RemoteSyncWorker.kt · línea 26">RemoteSyncWorker.kt L26</a> y <a class="ref" href="../../../../app/src/main/java/com/gastos/GastosApp.kt#L107" title="app/src/main/java/com/gastos/GastosApp.kt · línea 107">GastosApp.kt L107</a>.</p>
+<p><strong>Criterio de cierre.</strong> Programar cada cola por espacio y enlazar su trabajador al destino de origen. Crear movimientos sin red en los dos espacios, cambiar de espacio antes del reintento y recuperar la conexión. Comprobar dos sincronizaciones independientes, sin duplicados y con estados visibles.</p>
+</details><details id="M03"><summary><span>M03</span>Una captura de Wallet puede quedar sin registrar al cambiar de espacio</summary>
+<p><strong>Riesgo en código.</strong> El trabajador recibe pago y sesión, sin identificador del espacio. Si comienza en el otro proceso, la sesión puede pertenecer a otro almacén. El método de recepción devuelve falso ante sesión distinta o duplicado y el trabajador no distingue esos motivos. Un evento legítimo podría finalizar sin persistirse. No se realizó ningún pago.</p>
+<p>Ver <a class="ref" href="../../../../app/src/main/java/com/gastos/WalletCaptureWorker.kt#L29" title="app/src/main/java/com/gastos/WalletCaptureWorker.kt · línea 29">WalletCaptureWorker.kt L29</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/WalletCaptureWorker.kt#L49" title="app/src/main/java/com/gastos/WalletCaptureWorker.kt · línea 49">WalletCaptureWorker.kt L49</a> y <a class="ref" href="../../../../core/data/src/main/java/com/gastos/storage/WalletPaymentStore.kt#L77" title="core/data/src/main/java/com/gastos/storage/WalletPaymentStore.kt · línea 77">WalletPaymentStore.kt L77</a>.</p>
+<p><strong>Criterio de cierre.</strong> Vincular el trabajo al espacio que recibió la notificación, diferenciar duplicado, revocación y espacio no disponible, y mantener el control de consentimiento. Simular cambio de espacio entre recepción y ejecución. El movimiento debe aparecer una sola vez en el origen o quedar rechazado explícitamente si se revocó el permiso.</p>
+</details><details id="M04"><summary><span>M04</span>Personalizar Inicio guarda cambios que la pantalla nueva ignora</summary>
+<p><strong>Reproducido en el móvil.</strong> Se guardó la tarjeta de balance como oculta y se colocó la de límites mensuales en primer lugar. Los ajustes persistieron y el balance siguió visible. Esto también puede frustrar la intención de ocultar importes delante de otras personas.</p>
+<p>El editor usa el panel previo y la pantalla nueva dibuja las tarjetas en orden fijo. Ver <a class="ref" href="../../../../app/src/main/java/com/gastos/MainActivity.kt#L1040" title="app/src/main/java/com/gastos/MainActivity.kt · línea 1040">MainActivity.kt L1040</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/MainActivity.kt#L1272" title="app/src/main/java/com/gastos/MainActivity.kt · línea 1272">MainActivity.kt L1272</a>, <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardScreen.kt#L108" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/DashboardScreen.kt · línea 108">DashboardScreen.kt L108</a> y <a class="ref" href="../../../../app/src/main/java/com/gastos/WorkspaceHome.kt#L211" title="app/src/main/java/com/gastos/WorkspaceHome.kt · línea 211">WorkspaceHome.kt L211</a>.</p>
+<p><strong>Criterio de cierre.</strong> Definir el catálogo de tarjetas de cada espacio y compartirlo entre editor e Inicio. Migrar los identificadores antiguos. Verificar ocultación y orden en pantalla después de cerrar, cambiar de espacio y volver. Mientras tanto, retirar del editor las opciones sin efecto.</p>
+</details><details id="M05"><summary><span>M05</span>El widget compacto recorta las etiquetas en su tamaño mínimo</summary>
+<p><strong>Reproducido en el móvil.</strong> A 110 × 40 dp se recortan las dos etiquetas. A 40 dp de altura los botones de los dos formatos miden 32 dp de alto. El cálculo de texto supone al menos 56 dp de alto, mientras los dos XML admiten 40. Ver <a href="#widgets-de-android">mediciones</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/widget/WidgetScanTextSize.kt#L58" title="app/src/main/java/com/gastos/widget/WidgetScanTextSize.kt · línea 58">WidgetScanTextSize.kt L58</a>, <a class="ref" href="../../../../app/src/main/res/xml/widget_escaner_rapido_info.xml#L1" title="app/src/main/res/xml/widget_escaner_rapido_info.xml · línea 1">widget_escaner_rapido_info.xml L1</a> y <a class="ref" href="../../../../app/src/main/res/xml/widget_escaner_rapido_4x1_info.xml#L1" title="app/src/main/res/xml/widget_escaner_rapido_4x1_info.xml · línea 1">widget_escaner_rapido_4x1_info.xml L1</a>.</p>
+<p><strong>Criterio de cierre.</strong> Adaptar la composición a la altura real y reservar 48 dp de superficie táctil cuando sea posible. Si el diseño no cabe, elevar el mínimo declarado o usar una variante compacta accesible. Verificar con tamaño de fuente normal y ampliado, los dos idiomas y un widget anclado y redimensionado.</p>
+</details><details id="M06"><summary><span>M06</span>El aviso de IA se abre en español con FinAI en inglés</summary>
+<p><strong>Reproducido en el móvil.</strong> Con Personal en México, Inicio en inglés y sin clave ni plan, los accesos de cámara y documento llegaron a «¿Cómo quieres usar la IA?». El texto de captura contiene además una referencia fija al IVA. El widget del escritorio sigue el idioma del sistema por diseño. El fallo observado ocurre dentro de la aplicación.</p>
+<p>Ver <a class="ref" href="../../../../feature/chatbot/src/main/java/com/gastos/feature/chatbot/AiJitSheet.kt#L49" title="feature/chatbot/src/main/java/com/gastos/feature/chatbot/AiJitSheet.kt · línea 49">AiJitSheet.kt L49</a>, <a class="ref" href="../../../../feature/chatbot/src/main/java/com/gastos/feature/chatbot/AiJitSheet.kt#L72" title="feature/chatbot/src/main/java/com/gastos/feature/chatbot/AiJitSheet.kt · línea 72">AiJitSheet.kt L72</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/MainActivity.kt#L1563" title="app/src/main/java/com/gastos/MainActivity.kt · línea 1563">MainActivity.kt L1563</a> y <a class="ref" href="../../../../app/src/main/java/com/gastos/widget/WidgetScanLocale.kt#L14" title="app/src/main/java/com/gastos/widget/WidgetScanLocale.kt · línea 14">WidgetScanLocale.kt L14</a>.</p>
+<p><strong>Criterio de cierre.</strong> Llevar el aviso y sus acciones a recursos ES/EN, adaptar los términos fiscales a la región y usar los importes localizados de la oferta cuando proceda. Validar cámara, documento y voz con el sistema y la aplicación en idiomas distintos. Comprobar el flujo sin configurar IA.</p>
+</details><details id="M07"><summary><span>M07</span>Inicio y Análisis usan reglas regionales diferentes</summary>
+<p><strong>Riesgo en código.</strong> Inicio utiliza por defecto la región de visualización elegida. Análisis pasa explícitamente la configuración local de la interfaz, compuesta con el país del sistema. Con el teléfono en España y el perfil en México pueden variar los separadores y la posición del símbolo entre pantallas.</p>
+<p>Ver <a class="ref" href="../../../../app/src/main/java/com/gastos/WorkspaceSettings.kt#L20" title="app/src/main/java/com/gastos/WorkspaceSettings.kt · línea 20">WorkspaceSettings.kt L20</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/MainActivity.kt#L347" title="app/src/main/java/com/gastos/MainActivity.kt · línea 347">MainActivity.kt L347</a>, <a class="ref" href="../../../../core/domain/src/main/java/com/gastos/domain/model/SupportedCurrencies.kt#L97" title="core/domain/src/main/java/com/gastos/domain/model/SupportedCurrencies.kt · línea 97">SupportedCurrencies.kt L97</a> y <a class="ref" href="../../../../feature/dashboard/src/main/java/com/gastos/feature/dashboard/StatisticsScreen.kt#L27" title="feature/dashboard/src/main/java/com/gastos/feature/dashboard/StatisticsScreen.kt · línea 27">StatisticsScreen.kt L27</a>.</p>
+<p><strong>Criterio de cierre.</strong> Centralizar el formato de importes con idioma, país elegido y divisa explícitos. Verificar la misma cantidad en Inicio, Análisis, detalle y asistente con ES, MX, GB y US. Cambiar solo el idioma no debe modificar el valor, la moneda ni la disponibilidad de Autónomo.</p>
+</details><details id="M08"><summary><span>M08</span>Movimientos vuelve a preguntar qué se quiere añadir</summary>
+<p><strong>Reproducido en el móvil.</strong> Tanto desde Gastos como desde Ingresos, «+ Añadir» muestra las dos opciones. Las pestañas son filtros de dos listados con editores distintos. La selección queda dentro de Movimientos y el botón superior abre el mismo diálogo global que Inicio.</p>
+<p>Ver <a class="ref" href="../../../../app/src/main/java/com/gastos/MovementsScreen.kt#L29" title="app/src/main/java/com/gastos/MovementsScreen.kt · línea 29">MovementsScreen.kt L29</a>, <a class="ref" href="../../../../app/src/main/java/com/gastos/MainActivity.kt#L963" title="app/src/main/java/com/gastos/MainActivity.kt · línea 963">MainActivity.kt L963</a> y <a class="ref" href="../../../../app/src/main/java/com/gastos/MainActivity.kt#L1612" title="app/src/main/java/com/gastos/MainActivity.kt · línea 1612">MainActivity.kt L1612</a>.</p>
+<p><strong>Criterio de cierre.</strong> Conservar los filtros y abrir directamente el editor adecuado. En Gastos mostrar «+ Gasto» o «+ Expense». En Ingresos mostrar «+ Ingreso» o «+ Income». Solo el acceso general de Inicio necesita preguntar el tipo. Al guardar o cancelar, mantener pestaña, búsqueda y posición. Probar también el botón Atrás.</p>
+</details></section><section id="hallazgo-de-prioridad-baja"><h2>Hallazgo de prioridad baja</h2>
+<details id="B01"><summary><span>B01</span>Cinco pruebas fiscales dependen del país dejado por la prueba anterior</summary>
+<p><strong>Reproducido en el móvil.</strong> Después del escenario de México fallaron dos pruebas de edición de impuestos, una de Inicio y dos de formularios compactos. Al solicitar Autónomo con país MX la aplicación mantuvo correctamente Personal. La prueba de control cambió el país a ES y, al repetir la suite, la preparación de cada prueba pudo activar Autónomo. Pasaron 40 de 40. No se modificó la lógica de la aplicación para lograrlo.</p>
+<p>Los preparativos de <a class="ref" href="../../../../app/src/androidTest/java/com/gastos/di/DocumentTaxUiTest.kt#L34" title="app/src/androidTest/java/com/gastos/di/DocumentTaxUiTest.kt · línea 34">DocumentTaxUiTest.kt L34</a>, <a class="ref" href="../../../../app/src/androidTest/java/com/gastos/di/EssentialUiTest.kt#L63" title="app/src/androidTest/java/com/gastos/di/EssentialUiTest.kt · línea 63">EssentialUiTest.kt L63</a> y <a class="ref" href="../../../../app/src/androidTest/java/com/gastos/di/ManualCompactUiTest.kt#L55" title="app/src/androidTest/java/com/gastos/di/ManualCompactUiTest.kt · línea 55">ManualCompactUiTest.kt L55</a> establecen el modo sin fijar España. Véanse <a class="ref" href="../../../../feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt#L90" title="feature/settings/src/main/java/com/gastos/feature/settings/SettingsRepository.kt · línea 90">SettingsRepository.kt L90</a> y <a href="probes/RegionControl.kt">el control regional</a>.</p>
+<p><strong>Criterio de cierre.</strong> Preparar expresamente país, modo e idioma en las pruebas que los necesiten y restaurar el estado inicial al salir. Ejecutar en orden inverso y después de México. El modo Autónomo debe seguir bloqueado fuera de España.</p>
+</details></section><section id="sheets-y-drive"><h2>Sheets y Drive</h2>
+<p>Se consultó con las API reales <strong>un único libro independiente de QA</strong>. Se validaron la marca de auditoría, la referencia del libro, la propiedad, el permiso de edición y el estado privado. Se verificó que el identificador enlazado correspondía al único archivo con esa marca. No se accedió a los movimientos del libro personal.</p>
+<p>El primer intento desde el espacio secundario se detuvo al no encontrar allí el vínculo QA. El vínculo seguía en el espacio original. Se abrió ese espacio de Dev para hacer la lectura y después se volvió a Personal · EUR. Se repuso el APK de pruebas previo de Dev. La revisión automática bloqueó combinar el cambio de espacio con escrituras de Sheets y Drive por el riesgo de modificar otro libro. La comprobación posterior se limitó a leer el destino identificado.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Hoja</th>
+<th style="text-align: right;">Filas ocupadas</th>
+<th style="text-align: right;">Fórmulas</th>
+<th style="text-align: right;">Errores</th>
+<th>Filtro</th>
+<th>Comprobación destacada</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Facturas Recibidas</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td>Sí</td>
+<td>Documento único, 121 € de total, 100 € de gasto computado y 21 € deducibles.</td>
+</tr>
+<tr>
+<td>Ingresos</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td>Sí</td>
+<td>Ingreso de 242 €, base 200 €, cuota 42 € y referencia del cliente sintético.</td>
+</tr>
+<tr>
+<td>Productos</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td>Sí</td>
+<td>Línea de 121 € asociada al identificador de la compra.</td>
+</tr>
+<tr>
+<td>Impuestos</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td>Sí</td>
+<td>Dos identificadores vinculados y cuotas de 21 € y 42 €.</td>
+</tr>
+<tr>
+<td>Trimestres</td>
+<td style="text-align: right;">66</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td>Sí</td>
+<td>En el caso de prueba el resultado de IVA es 21 €, el rendimiento es 90 € y el resultado del modelo 130 es 18 €.</td>
+</tr>
+<tr>
+<td>Notas</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+<td>Sí</td>
+<td>Supuestos, periodo, 303, 130 y aviso presentes.</td>
+</tr>
+<tr>
+<td>Resumen</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">0</td>
+<td>No</td>
+<td>Un gráfico. Las cuatro cifras comprobadas con fórmula dan 121 €, 242 €, 121 € y 0 €.</td>
+</tr>
+<tr>
+<td>Análisis personal</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td>No</td>
+<td>La fórmula ajena a la exportación <code>=1+2</code> sigue presente y devuelve 3.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Se contaron filas con valores introducidos, incluidas las cabeceras. Las ocho hojas tenían una fila fija. Los seis filtros cubrían el ancho esperado. Se buscaron errores de cálculo en todas las celdas devueltas y se cotejaron los valores clave contra el conjunto sintético. <strong>Seis fórmulas, cero celdas con error.</strong> El recuento no implica que se comprobara algebraicamente cada fórmula para cualquier dato posible.</p>
+<p>Trimestres y Notas son valores exportados. Una edición manual en otra pestaña no garantiza que cambien hasta la próxima exportación. Conviene indicar en el libro la fecha de generación, el espacio y el periodo de los datos. El libro inspeccionado usa el caso fiscal de 121 € y 242 €. Las cifras de 9,40 € y 3,35 € corresponden a otra preparación del libro para las pruebas de chat.</p>
+<p><strong>Cobertura pendiente.</strong> Escritura y relectura, reintentos sin red, restauración desde Drive, transferencia de escritor y migración de un libro antiguo en dos instalaciones de orden inverso. Se recomienda repetirlos con un destino QA explícito por espacio y una comprobación previa sin escrituras. No ejecutar esas pruebas sobre los libros de usuarios.</p>
+</section><section id="widgets-de-android"><h2>Widgets de Android</h2>
+<p>El teléfono detectó los dos proveedores y declaró compatibilidad con la solicitud de anclaje. Se construyeron y midieron las vistas reales de Android en cinco dimensiones y con dos configuraciones de idioma de aplicación. Ambas acciones tenían gestor de pulsación y descripción accesible. Las dimensiones siguientes están expresadas en dp.</p>
+<div class="table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Formato</th>
+<th>Espacio asignado</th>
+<th>Cada botón</th>
+<th>Etiquetas</th>
+<th>Observación</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2 × 1</td>
+<td>110 × 40</td>
+<td>48 × 32</td>
+<td>Ambas recortadas</td>
+<td>Mínimo declarado por la aplicación.</td>
+</tr>
+<tr>
+<td>2 × 1</td>
+<td>160 × 56</td>
+<td>73 × 48</td>
+<td>Completas</td>
+<td>Escanear y Adjuntar visibles.</td>
+</tr>
+<tr>
+<td>2 × 1</td>
+<td>176 × 72</td>
+<td>81 × 64</td>
+<td>Completas</td>
+<td>Espacio adicional para pulsar.</td>
+</tr>
+<tr>
+<td>4 × 1</td>
+<td>250 × 40</td>
+<td>118 × 32</td>
+<td>Completas</td>
+<td>Altura de pulsación reducida.</td>
+</tr>
+<tr>
+<td>4 × 1</td>
+<td>360 × 56</td>
+<td>173 × 48</td>
+<td>Completas</td>
+<td>Ambas acciones visibles.</td>
+</tr>
+</tbody>
+</table></div>
+<p>El sistema estaba en español. Las etiquetas del widget siguieron ese idioma en ambas configuraciones. En la aplicación aislada se lanzaron además los dos accesos con las intenciones reales de cámara y documento, hasta el aviso de IA. La oferta desde Inicio solicita solo el formato 2 × 1 mediante <a class="ref" href="../../../../app/src/main/java/com/gastos/MainActivity.kt#L1050" title="app/src/main/java/com/gastos/MainActivity.kt · línea 1050">MainActivity.kt L1050</a> y <a class="ref" href="../../../../app/src/main/java/com/gastos/widget/WidgetPin.kt#L31" title="app/src/main/java/com/gastos/widget/WidgetPin.kt · línea 31">WidgetPin.kt L31</a>. Recomiendo mostrar una vista previa de ambos tamaños o indicar dónde se encuentra el 4 × 1.</p>
+<p>Se evitó modificar el escritorio del propietario. Falta comprobar el anclaje real, la restauración del widget, el redimensionamiento en distintos lanzadores, un sistema íntegramente en inglés, TalkBack y escalas grandes de texto.</p>
+</section><section id="navegacion-idiomas-ia-y-privacidad"><h2>Navegación, idiomas, IA y privacidad</h2>
+<ul>
+<li><strong>Diseño.</strong> En la <a href="../finai-2.0/inicio.png">captura previa de Inicio</a> el balance y las acciones principales tienen buena jerarquía. Mantendría la marca y la separación superior. El código aplica el área segura y 18 dp adicionales en <a class="ref" href="../../../../app/src/main/java/com/gastos/WorkspaceHome.kt#L40" title="app/src/main/java/com/gastos/WorkspaceHome.kt · línea 40">WorkspaceHome.kt L40</a>. Para pantallas estrechas probaría primero el selector de espacio con letra grande y con textos largos en inglés.</li>
+<li><strong>Particulares internacionales.</strong> Se comprobó que México mantiene el espacio Personal con MXN y que se puede seleccionar otra región en inglés. No inferir el perfil fiscal por idioma, comercio o moneda. La región debe elegirse independientemente del idioma.</li>
+<li><strong>Chat.</strong> <a class="ref" href="../../../../feature/chatbot/src/main/java/com/gastos/feature/chatbot/ChatbotViewModel.kt#L976" title="feature/chatbot/src/main/java/com/gastos/feature/chatbot/ChatbotViewModel.kt · línea 976">ChatbotViewModel.kt L976</a> procesa las consultas de gasto reconocidas antes de exigir configuración de IA. En esta auditoría se verificó la apertura del chat local sin credenciales. Las <a href="../../../../FINAI-2.0.md">tres preguntas y capturas previas</a> son evidencia histórica. No se regeneró aquí el escenario de banana ni se consultaron movimientos reales.</li>
+<li><strong>Permisos y datos.</strong> El <a class="ref" href="../../../../app/src/main/AndroidManifest.xml#L15" title="app/src/main/AndroidManifest.xml · línea 15">manifiesto</a> desactiva la copia automática de Android y el tráfico en claro. El proveedor de archivos no está exportado y el servicio de notificaciones declara el permiso de enlace de Android. Se revisó la separación de cuentas y destinos en código. No se hizo una evaluación ofensiva ni se certifica la seguridad integral.</li>
+<li><strong>Servicios externos.</strong> El Worker y la facturación se probaron localmente. La ejecución previa del plan gestionado obtuvo <code>403 SIN_SUSCRIPCION</code>. El estado actual de esa suscripción no se ha verificado. No se hicieron compras, peticiones facturables a Gemini, despliegues ni cambios en Google Play.</li>
+</ul>
+</section><section id="orden-de-correccion"><h2>Orden de corrección</h2>
+<ol>
+<li><strong>Proteger los destinos y las copias.</strong> Resolver A01–A03 y M01–M03. Probar migración y restauración en los dos sentidos antes de cambiar la identidad de libros existentes. No eliminar información previa durante la transición.</li>
+<li><strong>Conciliar las cifras.</strong> Resolver A04–A06 y M07. Contrastar el mismo conjunto de documentos en Inicio, Análisis, Cierre, exportación y consulta local, explicando las exclusiones propias de cada vista.</li>
+<li><strong>Eliminar pasos y opciones engañosas.</strong> Resolver M04–M06 y M08. Verificar los dos idiomas, teléfono pequeño, fuente ampliada y acceso desde widget con y sin configuración de IA.</li>
+<li><strong>Repetir la regresión.</strong> Corregir B01 antes del siguiente pase. Repetir las pruebas con dos instalaciones y dos libros QA exclusivos, comprobar copias y exportaciones reales, y documentar por separado las integraciones que requieran una suscripción activa.</li>
+</ol>
+</section><section id="evidencias-y-reproduccion"><h2>Evidencias y reproducción</h2>
+<p>La <a href="index.html">versión navegable</a> permite abrir cada hallazgo por separado. El <a href="resultados.json">registro de resultados</a> contiene los nombres y estados de los métodos del móvil, la comparación de ambos pases y las observaciones sin direcciones de correo, tokens ni identificadores de libros. En las ejecuciones incluidas, el estado 0 significa superada y −2 indica fallo de aserción o espera.</p>
+<p>Las pruebas auxiliares están fuera de los conjuntos de pruebas normales. El <a href="audit.gradle">script opcional de Gradle</a> incorpora los casos solo si se le pasa expresamente con <code>-I</code>. La <a href="dashboard/QuarterAudit.kt">prueba de trimestre</a> puede repetirse en la JVM con el entorno de compilación del proyecto.</p>
+<pre><code class="language-bash">./gradlew -I dev-docs/validation/2026-12-27/auditoria-2.0/audit.gradle :feature:dashboard:testDebugUnitTest --tests com.gastos.feature.dashboard.QuarterAudit
+</code></pre>
+<ul>
+<li><a href="probes/ReadOnlyAudit.kt">Lectura de Sheets y medición de widgets</a> requiere Dev, espacio original y enlace QA existente para el método de Sheets. El escenario depende del trimestre del juego de datos.</li>
+<li><a href="probes/IsolatedUiAudit.kt">Interfaz y ajustes</a>, <a href="probes/RegionControl.kt">control regional</a> y <a href="probes/ScheduleAudit.kt">programación de copias</a> solo admiten el paquete aislado de pruebas. Usar una instalación desechable sin cuentas. La prueba de copias se ejecuta en dos procesos sucesivos, con el mismo origen, antes y después de abrir el otro espacio.</li>
+<li>Los resultados de estas comprobaciones describen el árbol de trabajo auditado. Las referencias a líneas pueden cambiar al editar los archivos.</li>
+</ul></section>
+</article></main>
+<script>
+const all=[...document.querySelectorAll('details')],button=document.getElementById('all')
+function refresh(){button.textContent=all.every(el=>el.open)?'Cerrar hallazgos':'Abrir los 15 hallazgos'}
+function show(){const el=document.getElementById(location.hash.slice(1));if(el?.tagName==='DETAILS')el.open=true}
+all.forEach(el=>el.addEventListener('toggle',refresh))
+button.onclick=()=>{const state=!all.every(el=>el.open);all.forEach(el=>el.open=state)}
+let prev=[]
+window.addEventListener('beforeprint',()=>{prev=all.map(el=>el.open);all.forEach(el=>el.open=true)})
+window.addEventListener('afterprint',()=>all.forEach((el,i)=>el.open=prev[i]))
+window.addEventListener('hashchange',show);show()
+if(window.IntersectionObserver){const watcher=new IntersectionObserver(events=>events.forEach(e=>{if(e.isIntersecting)document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+e.target.id))}),{rootMargin:'-8% 0px -80% 0px'});document.querySelectorAll('section').forEach(s=>watcher.observe(s))}
+</script></html>

@@ -69,11 +69,22 @@ class InvoiceRepositoryImpl @Inject constructor(
         return invoiceId
     }
 
-    override suspend fun updateInvoice(invoice: Invoice) {
+    override suspend fun updateInvoice(invoice: Invoice) = updateInvoiceLines(invoice, emptyList())
+
+    override suspend fun updateInvoiceLines(invoice: Invoice, changes: List<Product>) {
         database.withTransaction {
             DocumentGuard(database).check(invoice.documentIdentity())
             val current: com.gastos.data.local.entity.InvoiceEntity = requireNotNull(invoiceDao.getInvoiceById(invoice.id))
             check(current.financialRevision == invoice.financialRevision) { "MOVEMENT_CHANGED" }
+            changes.forEach { line ->
+                val old = requireNotNull(productDao.getProductById(line.id)).toDomain()
+                require(old.invoiceId == invoice.id && line.invoiceId == invoice.id)
+                require(line.descripcion.isNotBlank() && line.cantidad > 0 && line.cantidad.isFinite())
+                // Correct a label or quantity without changing the amount or tax paid.
+                require(old.copy(descripcion = line.descripcion, cantidad = line.cantidad,
+                    precioUnitario = old.subtotal / line.cantidad) == line && line.precioUnitario.isFinite())
+                productDao.updateProductEntity(line.toEntity())
+            }
             invoiceDao.updatePreservingImageState(com.gastos.storage.CategoryCatalog(database).assign(invoice).toEntity().copy(
                 financialRevision = current.financialRevision + 1, updatedAt = System.currentTimeMillis()))
         }

@@ -61,6 +61,8 @@ class AutomationUiTest {
         }
     }
 
+    @get:org.junit.Rule val fiscalEnvironment = FiscalUiEnvironment()
+
     @Before
     fun seedProfile() {
         org.junit.Assume.assumeTrue("Use -PisolatedUiTests=true", context.packageName == "com.gastos.ingresos.uitest.dev")
@@ -136,6 +138,23 @@ class AutomationUiTest {
         }
     }
 
+    private fun respondToDiscardDialog(action: Int) {
+        val title = compose.onNodeWithText(text(R.string.discard_title))
+        val keep = compose.onNodeWithText(text(R.string.continue_editing))
+        val discard = compose.onNodeWithText(text(R.string.discard_changes))
+        compose.onNodeWithContentDescription(text(R.string.automation_dismiss))
+            .performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        // The confirmation is a separate Android window. Its first layout can follow the sheet's click.
+        compose.waitUntil(5_000) { title.isDisplayed() && keep.isDisplayed() && discard.isDisplayed() }
+        title.assertIsDisplayed().assert(hasAnyAncestor(isDialog()))
+        keep.assertIsEnabled()
+        discard.assertIsEnabled()
+        compose.onNodeWithText(text(action)).performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText(text(R.string.discard_title)).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     @Test fun dirtyEditorKeepsFieldsAfterErrorsDismissalAndActivityRecreation() {
         ActivityScenario.launch<MainActivity>(
             android.content.Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_FORCE_REFORM, true)
@@ -149,13 +168,16 @@ class AutomationUiTest {
             compose.onNodeWithTag("editor-save").performScrollTo().performClick()
             compose.onNodeWithTag("editor-error").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("editor-name").performScrollTo().performTextReplacement("Unsaved QA category")
-            compose.onNodeWithContentDescription(text(R.string.automation_dismiss)).performClick()
-            compose.onNodeWithText(text(R.string.discard_title)).assertIsDisplayed()
-            compose.onNodeWithText(text(R.string.continue_editing)).performClick()
-            scenario.recreate()
+            respondToDiscardDialog(R.string.continue_editing)
             compose.onNodeWithTag("editor-name").assertTextContains("Unsaved QA category")
-            compose.onNodeWithContentDescription(text(R.string.automation_dismiss)).performClick()
-            compose.onNodeWithText(text(R.string.discard_changes)).performClick()
+            scenario.recreate()
+            compose.waitUntil(5_000) { compose.onNodeWithTag("editor-name").isDisplayed() }
+            compose.onNodeWithTag("editor-name").assertTextContains("Unsaved QA category")
+            respondToDiscardDialog(R.string.discard_changes)
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("organization-editor").fetchSemanticsNodes().isEmpty() &&
+                    compose.onNodeWithText(text(R.string.new_category)).isDisplayed()
+            }
             compose.onNodeWithTag("organization-editor").assertDoesNotExist()
             compose.onNodeWithText(text(R.string.new_category)).assertIsDisplayed()
         }

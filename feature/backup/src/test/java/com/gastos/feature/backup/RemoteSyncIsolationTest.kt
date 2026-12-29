@@ -37,7 +37,7 @@ class RemoteSyncIsolationTest {
             coEvery { upload(any<Invoice>(), any()) } returns InvoiceDriveUploadResult(invoice, false, "SERVER_UNAVAILABLE")
         }
         val sheets = mockk<SheetsSyncManager> { coEvery { process(any()) } returns true; coEvery { processBatch(any()) } returns emptySet() }
-        val worker = RemoteSyncWorker(mockk(relaxed = true), mockk(relaxed = true), outbox, invoices,
+        val worker = RemoteSyncWorker(mockk(relaxed = true), mockk(relaxed = true) { every { inputData } returns androidx.work.Data.EMPTY }, outbox, invoices,
             mockk(relaxed = true), drive, sheets, mockk { every { shouldDefer() } returns false })
         worker.doWork()
         coVerify { outbox.failed(image, "SERVER_UNAVAILABLE", true, false, any()) }

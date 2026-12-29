@@ -27,7 +27,12 @@ data class RestorableSettings(
     val dashboardWidgetOrder: List<String> = emptyList(),
     val dashboardHiddenWidgets: List<String> = emptyList(),
     val floatingButtonPositions: Map<String, FloatingButtonPosition> = emptyMap(),
-    val fiscalSetup: SpanishFiscalSetup = SpanishFiscalSetup()
+    val fiscalSetup: SpanishFiscalSetup = SpanishFiscalSetup(),
+    val ledgerRole: String? = null,
+    val businessName: String? = null,
+    val monthlyBudget: Double? = null,
+    /** Null denotes legacy archives. An empty map deliberately clears this ledger's limits. */
+    val budgetsByCurrency: Map<String, Double>? = null
 )
 
 interface BackupDataRepository {

@@ -155,6 +155,7 @@ data class DashboardUiState(
     val selectedDayBalance: Double = 0.0,
     val selectedDayExpenses: Double = 0.0,
     val selectedDayIncomes: Double = 0.0,
+    val recurring: List<Invoice> = emptyList(),
     val recentMovements: List<AnalyticsMovement> = emptyList(),
     val expensesWithoutVatCount: Int = 0,
     val availableYears: List<Int> = emptyList(),
@@ -224,6 +225,13 @@ class DashboardViewModel @Inject constructor(
      * Los registros cuya moneda no tenga tasa de cambio se EXCLUYEN del
      * total y se identifican como excluidos en los metadatos.
      */
+    fun quarter(year: Int, quarter: Int) = combine(
+        invoiceRepository.getAllInvoices(), incomeRepository.getAllIncomes(),
+        exchangeRateProvider.rates, currencyPreference.defaultCurrency
+    ) { invoices, incomes, _, currency ->
+        quarterOverview(invoices, incomes, exchangeRateProvider, currency, year, quarter)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+
     private fun observeDashboardData() {
         viewModelScope.launch {
             combine(
@@ -246,7 +254,7 @@ class DashboardViewModel @Inject constructor(
                 }
             ) { data, selection ->
                 computeState(data.first, data.second, data.third, selection)
-            }.collect { state ->
+            }.flowOn(kotlinx.coroutines.Dispatchers.Default).collect { state ->
                 // computeState construye un estado nuevo desde cero; hay que
                 // preservar los campos de la distribución de widgets, que
                 // viven en su propio flujo persistido.
@@ -286,7 +294,7 @@ class DashboardViewModel @Inject constructor(
     }
 
     private fun normalizeLayout(persisted: DashboardLayout): DashboardLayout {
-        val known = DashboardWidget.entries.map { it.id }.toSet()
+        val known = DashboardWidget.entries.map { it.id }.toSet() + setOf("recent", "recurring")
         val validOrder = persisted.widgetOrder.filter { it in known }
         val order = (validOrder + DashboardWidget.defaultOrder).distinct()
         val hidden = persisted.hiddenWidgets.filter { it in known }.toSet()
@@ -341,6 +349,12 @@ class DashboardViewModel @Inject constructor(
             }
         }
         persistLayout(order, current.hiddenWidgets)
+    }
+
+    /** Reorder just the cards presented by the workspace editor, preserving classic IDs. */
+    fun orderWorkspaceCards(ids: List<String>) {
+        val current = _uiState.value
+        persistLayout((ids + current.widgetOrder).distinct(), current.hiddenWidgets)
     }
 
     fun hideWidget(widgetId: String) {
@@ -584,6 +598,7 @@ class DashboardViewModel @Inject constructor(
             totalGastosSemana = gastosSemana,
             totalIngresosSemana = ingresosSemana,
             dailyData = computeDailyData(invoices, incomes, target, now),
+            recurring = recurringExpenses(invoices, selection.month),
             recentMovements = recent,
             expensesWithoutVatCount = noVatCount,
             availableYears = years,
@@ -859,7 +874,7 @@ class DashboardViewModel @Inject constructor(
         cal.clear()
         cal.set(Calendar.YEAR, month.year)
         cal.set(Calendar.MONTH, month.month - 1)
-        val raw = SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("es-ES")).format(cal.time)
+        val raw = SimpleDateFormat("MMMM yyyy", com.gastos.domain.model.DisplayRegion.locale()).format(cal.time)
         return raw.replaceFirstChar { it.uppercase(Locale.ROOT) }
     }
 

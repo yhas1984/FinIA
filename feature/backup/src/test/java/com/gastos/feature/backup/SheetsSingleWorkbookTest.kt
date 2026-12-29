@@ -12,7 +12,7 @@ class SheetsSingleWorkbookTest {
     @Test fun `trashed workbook cannot be reported as synchronized or silently replaced`() {
         val drive = mockk<Drive>(relaxed=true)
         val files = drive.files()
-        every { files.get("linked").setFields("id,mimeType,trashed,appProperties").execute() } returns
+        every { files.get("linked").setFields("id,mimeType,trashed,appProperties,ownedByMe,shared,capabilities(canEdit)").execute() } returns
             DriveFile().setId("linked").setTrashed(true).setMimeType("application/vnd.google-apps.spreadsheet")
         assertEquals("SHEETS_LINK_TRASHED",runCatching { SheetsWorkbookAccess.read(drive,"linked") }.exceptionOrNull()?.message)
         verify(exactly=0) { files.create(any()) }

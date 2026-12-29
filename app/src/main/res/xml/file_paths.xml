@@ -6,4 +6,6 @@
     <files-path name="exports" path="exports/" />
     <files-path name="invoice_images" path="invoice_images/" />
     <files-path name="document_drafts" path="document_drafts/" />
+    <files-path name="second_invoice_images" path="second_invoice_images/" />
+    <files-path name="second_document_drafts" path="second_document_drafts/" />
 </paths>

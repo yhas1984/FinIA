@@ -179,7 +179,7 @@ class InvoiceImageStorage @Inject constructor(
     }
 
     companion object {
-        private const val DIRECTORY_NAME = "invoice_images"
+        private val DIRECTORY_NAME = LedgerSlot.file("invoice_images")
         private const val CAMERA_DIRECTORY_NAME = "camera"
         private const val SWAP_STARTED = "started"
         private const val OLD_IMAGES_PRESERVED = "old_preserved"

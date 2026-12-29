@@ -13,8 +13,17 @@ import javax.inject.Singleton
 class SheetsLinkStore @Inject constructor(
     @ApplicationContext context: Context
 ) {
+    internal var auditOnly: Boolean = false
+
+    internal fun pendingWriter(account: DriveAccount): String? =
+        preferences.getString("writer:" + getAccountPreferenceKey(account.id, account.email), null)
+
+    internal fun rememberWriter(account: DriveAccount, id: String?) {
+        check(preferences.commitChanges { putString("writer:" + getAccountPreferenceKey(account.id, account.email), id) })
+    }
+
     private val preferences: SharedPreferences =
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        context.getSharedPreferences(com.gastos.storage.LedgerSlot.file(PREFERENCES_NAME), Context.MODE_PRIVATE)
 
     // Read both fields under the same lock so a concurrent account change cannot mix them.
     @Synchronized
@@ -57,6 +66,7 @@ class SheetsLinkStore @Inject constructor(
             putString(getAccountPreferenceKey(account.id, account.email), spreadsheetId)
             putString("last_account_key", getAccountPreferenceKey(account.id, account.email))
             putString("last_workbook", spreadsheetId)
+            remove("writer:" + getAccountPreferenceKey(account.id, account.email))
             remove(creationKey(account))
         }) { "Cannot persist Sheets link" }
     }

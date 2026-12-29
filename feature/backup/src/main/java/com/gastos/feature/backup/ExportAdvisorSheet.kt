@@ -1,5 +1,7 @@
 package com.gastos.feature.backup
 
+import com.gastos.domain.model.DisplayRegion.text as bilingual
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -68,7 +70,7 @@ fun ExportAdvisorSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Exportar para gestoría",
+                text = bilingual("Exportar para gestoría", "Export for accountant"),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             if (summary != null) {
@@ -95,7 +97,7 @@ fun ExportAdvisorSheet(
                 OutlinedButton(
                     onClick = onRetryFiscal,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) { Text("Reintentar") }
+                ) { Text(bilingual("Reintentar", "Retry")) }
             } else if (isEmpty) {
                 Text(
                     text = "No hay documentos en este trimestre.",
@@ -106,21 +108,21 @@ fun ExportAdvisorSheet(
                     onClick = { onDismiss(); onRegisterExpense() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
-                    Text("Registrar gasto")
+                    Text(bilingual("Registrar gasto", "Record expense"))
                 }
             } else {
                 // Documento (2 tarjetas con heightIn(min = 72.dp))
                 ExportDocOptionCard(
-                    title = "Resumen de IVA",
-                    subtitle = "Mismo cálculo que la tarjeta",
-                    badge = "PDF gratis; CSV con Pro",
+                    title = bilingual("Resumen de IVA", "VAT summary"),
+                    subtitle = bilingual("Mismo cálculo que la tarjeta", "Same calculation as the overview"),
+                    badge = bilingual("PDF gratis; CSV con Pro", "Free PDF · CSV with Pro"),
                     selected = selectedDoc == AdvisorExportDocument.VAT_SUMMARY,
                     onClick = { selectedDoc = AdvisorExportDocument.VAT_SUMMARY }
                 )
                 ExportDocOptionCard(
-                    title = "Libro de facturas recibidas",
-                    subtitle = "Solo gastos de actividad · CSV con Pro",
-                    badge = "Los excluidos se listan aparte y no suman",
+                    title = bilingual("Libro de facturas recibidas", "Purchase invoice ledger"),
+                    subtitle = bilingual("Solo gastos de actividad · CSV con Pro", "Business expenses only · CSV with Pro"),
+                    badge = bilingual("Los excluidos se listan aparte y no suman", "Excluded documents are listed separately"),
                     selected = selectedDoc == AdvisorExportDocument.EXPENSE_LEDGER,
                     onClick = { selectedDoc = AdvisorExportDocument.EXPENSE_LEDGER }
                 )
@@ -184,7 +186,7 @@ fun ExportAdvisorSheet(
                                 onClick = { onDismiss(); onReviewExcluded() },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
-                                Text("Revisar", color = MaterialTheme.colorScheme.onErrorContainer)
+                                Text(bilingual("Revisar", "Review"), color = MaterialTheme.colorScheme.onErrorContainer)
                             }
                         }
                     }
@@ -209,16 +211,16 @@ fun ExportAdvisorSheet(
                     OutlinedButton(
                         onClick = onCancelExport,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) { Text("Cancelar") }
+                    ) { Text(bilingual("Cancelar", "Cancel")) }
                 } else {
                     val isLedgerPdf = selectedDoc == AdvisorExportDocument.EXPENSE_LEDGER && selectedFormat == ReportFormat.PDF
                     val needsPro = selectedFormat == ReportFormat.CSV && !isPro
                     val ctaLabel = when {
                         isLedgerPdf -> "El libro solo está disponible en CSV."
-                        needsPro -> "CSV · con Pro"
-                        selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.PDF -> "Exportar PDF"
-                        selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.CSV -> "Exportar CSV"
-                        else -> "Exportar libro CSV"
+                        needsPro -> bilingual("CSV · con Pro", "CSV · Pro")
+                        selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.PDF -> bilingual("Exportar PDF", "Export PDF")
+                        selectedDoc == AdvisorExportDocument.VAT_SUMMARY && selectedFormat == ReportFormat.CSV -> bilingual("Exportar CSV", "Export CSV")
+                        else -> bilingual("Exportar libro CSV", "Export CSV ledger")
                     }
 
                     Button(
@@ -257,7 +259,7 @@ fun ExportAdvisorSheet(
                 onClick = { onDismiss(); onShareOtherReport() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Text("Compartir otro informe")
+                Text(bilingual("Compartir otro informe", "Share another report"))
             }
         }
     }

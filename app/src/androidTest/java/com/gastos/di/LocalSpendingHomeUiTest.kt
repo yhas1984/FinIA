@@ -54,6 +54,16 @@ class LocalSpendingHomeUiTest {
             ask(2, "mi gasto de este mes", 9.40)
             ask(3, "cuanto gaste en banana este mes.", 3.35)
             check(!app.reader().isConfigured())
+            compose.onNodeWithTag("compare_previous").performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("comparison_result").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("comparison_result").assertTextContains(euros.format(40.0), substring = true)
+                .assertTextContains(euros.format(-36.65), substring = true)
+            check(!app.reader().isConfigured())
+            compose.onNodeWithText("QA B").performScrollTo().performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Banana KG").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Banana KG").assertIsDisplayed()
+            compose.onNodeWithText("1 kg · " + euros.format(2.20) + "/kg").assertIsDisplayed()
+            capture("receipt")
         }
         check(before == runBlocking { app.snapshots().financialSnapshot() })
     }
@@ -61,7 +71,8 @@ class LocalSpendingHomeUiTest {
     private suspend fun restoreFixture(id: String): BackupDataset {
         check(!app.sheets().isSignedIn() && !app.premium().isPremium.value)
         val settings = EntryPointAccessors.fromApplication(context, ChatHistoryTestEntryPoint::class.java).settingsRepository()
-        check(settings.settings.first().geminiApiKey.isNullOrBlank())
+        if (settings.settings.first().geminiApiKey == "test-key-for-ui") settings.updateGeminiApiKey("")
+        check(settings.settings.first().geminiApiKey.isBlank())
         val archive = SheetsAuditSession(context).archive(app.images(), app.outbox(), app.cache(), app.snapshots(), app.settings())
         val key = File(context.cacheDir, "$id.password")
         val data = File(context.cacheDir, "$id.finai")
@@ -103,7 +114,11 @@ class LocalSpendingHomeUiTest {
         compose.waitForIdle()
         compose.onNodeWithTag("chat_messages").performScrollToIndex(index * 2 - 2)
         compose.onNodeWithText(question).assertIsDisplayed()
-        compose.onAllNodesWithText(answer.visibleText).onLast().assertIsDisplayed()
+        if (index == 3) {
+            compose.onNodeWithTag("receipt_report").assertIsDisplayed()
+            compose.onAllNodesWithText(euros.format(expected)).onLast().assertIsDisplayed()
+            compose.onNodeWithText(NumberFormat.getNumberInstance(locale).format(1.58) + " kg", substring = true).assertExists()
+        } else compose.onAllNodesWithText(answer.visibleText).onLast().assertIsDisplayed()
         capture("answer-$index")
     }
 

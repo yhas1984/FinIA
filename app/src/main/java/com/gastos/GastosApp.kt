@@ -31,13 +31,16 @@ class GastosApp : Application(), Configuration.Provider {
     @Inject lateinit var startup: dagger.Lazy<AppStartup>
     @Inject lateinit var workerFactory: dagger.Lazy<HiltWorkerFactory>
 
-    // 1.9.14: fuerza español mientras selector/Pro no estén en values-en (ver PR #90).
+    private var isHandoff = false
+
     override fun attachBaseContext(base: android.content.Context) {
-        val config = android.content.res.Configuration(base.resources.configuration)
-        val locale = java.util.Locale.forLanguageTag("es")
-        config.setLocale(locale)
-        config.setLocales(android.os.LocaleList(locale))
-        super.attachBaseContext(base.createConfigurationContext(config))
+        if (isIsolatedProcess()) return super.attachBaseContext(base)
+        val process = if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName() else
+            base.getSystemService(android.app.ActivityManager::class.java).runningAppProcesses
+                ?.find { it.pid == android.os.Process.myPid() }?.processName
+        isHandoff = process?.endsWith(":handoff") == true
+        if (!isHandoff) com.gastos.storage.LedgerSlot.initialize(base)
+        super.attachBaseContext(localizedContext(base))
     }
 
     override val workManagerConfiguration: Configuration
@@ -45,12 +48,12 @@ class GastosApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        if (!isIsolatedProcess()) startup.get().start()
+        if (!isIsolatedProcess() && !isHandoff) startup.get().start()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (isIsolatedProcess()) return
+        if (isIsolatedProcess() || isHandoff) return
         // API 33 no reenvía APPWIDGET_UPDATE al cambiar fontScale: recalcula el cuerpo común.
         // Usa la escala del nuevo Configuration porque resources aún puede tener la anterior.
         com.gastos.widget.QuickScanWidgets.refreshAll(this, newConfig.fontScale)

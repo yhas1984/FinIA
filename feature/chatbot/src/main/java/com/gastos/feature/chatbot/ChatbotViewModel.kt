@@ -868,7 +868,7 @@ class ChatbotViewModel @Inject constructor(
     private fun List<com.gastos.domain.model.ChatMessageRecord>.toUiMessages(): List<ChatMessage> = mapNotNull { it.toUiMessage() }
     private fun com.gastos.domain.model.ChatMessageRecord.toUiMessage(): ChatMessage? = when (role) {
         "user" -> ChatMessage.User(visibleText, createdAt)
-        "model", "model_incomplete" -> ChatMessage.AI(visibleModelText(visibleText), createdAt)
+        "model", "model_incomplete" -> ChatMessage.AI(visibleModelText(visibleText), createdAt, if (includeInContext) null else ReceiptReport.decode(contextText))
         "document" -> ChatMessage.Document(id, visibleText, createdAt, documentUuid, documentKind)
         else -> ChatMessage.System(visibleText, createdAt)
     }
@@ -1137,7 +1137,7 @@ class ChatbotViewModel @Inject constructor(
                 replacePlaceholder(text)
             } else {
                 _uiState.update {
-                    it.copy(messages = it.messages + ChatMessage.AI(visibleModelText(text)), isProcessing = false)
+                    it.copy(messages = it.messages + ChatMessage.AI(visibleModelText(text), report = if (shouldIncludeInContext) null else ReceiptReport.decode(contextText)), isProcessing = false)
                 }
             }
             if (shouldPersist) {
@@ -1407,8 +1407,10 @@ class ChatbotViewModel @Inject constructor(
         }
         val (start, end) = getDateRange(periodo)
         val target = currencyPreference.defaultCurrency.value
-        val fmt = java.text.NumberFormat.getCurrencyInstance(activeLocale()).apply {
-            try { currency = java.util.Currency.getInstance(target) } catch (_: Exception) { /* fallback al locale */ }
+        val fmt = try {
+            com.gastos.domain.model.moneyFormatter(target, activeLocale())
+        } catch (_: IllegalArgumentException) {
+            java.text.NumberFormat.getCurrencyInstance(activeLocale())
         }
         val invoices: List<Invoice> = if (spending == null) invoiceRepository.getAllInvoices().first()
             else invoiceRepository.getInvoicesByDateRange(start, end).first().filter { it.tipo == InvoiceType.GASTO }
@@ -1615,7 +1617,7 @@ class ChatbotViewModel @Inject constructor(
             if (converted == null) exclusions[id] = MoneyRecord(id, label, amount, currency)
             return converted
         }
-        fun result(text: String): ExecutedFinancialQuery {
+        fun result(text: String, report: ReceiptReport? = null): ExecutedFinancialQuery {
             val relevant = exclusions.values.filter { row -> when (resolvedQueryType) {
                 "gastos" -> row.id.startsWith("GASTO:")
                 "ingresos" -> row.id.startsWith("INGRESO:")
@@ -1634,7 +1636,8 @@ class ChatbotViewModel @Inject constructor(
                 appendLine(context.getString(com.gastos.common.R.string.taxes_partial_products))
                 unknownProductTaxes.values.forEach { product -> appendLine("${product.descripcion}: ${product.subtotal} ${invoiceById[product.invoiceId]?.moneda.orEmpty()} (before tax)") }
             }
-            if (local != null) return ExecutedFinancialQuery(warning + taxWarning + text, contextText)
+            if (local != null) return ExecutedFinancialQuery(warning + taxWarning + text,
+                if (warning.isEmpty() && taxWarning.isEmpty() && report != null) report.encode() else contextText)
             val taxContext = buildString {
                 appendLine("Recorded tax components, original currency. Bases may overlap; do not add them. Missing detail is unknown, not zero:")
                 filteredInvoices.filter { it.taxes.isNotEmpty() }.forEach { appendLine("${it.documentUuid}: ${com.gastos.domain.model.DocumentTaxes.describe(it.taxes, it.moneda)}") }
@@ -1782,6 +1785,30 @@ class ChatbotViewModel @Inject constructor(
                     } else {
                         context.getString(R.string.chatbot_report_product_intro_exact, resolvedItem, scopeLabel)
                     }
+                    val report = if (spending == null || exclusions.isNotEmpty() || unknownProductTaxes.isNotEmpty()) null else {
+                        val locale = activeLocale()
+                        val day = java.text.SimpleDateFormat("d MMM", locale)
+                        val month = java.time.Instant.ofEpochMilli(start).atZone(java.time.ZoneId.systemDefault())
+                        val reportMonth = if (periodo == "mes" || periodo.startsWith("mes:"))
+                            month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+                        else periodLabelText
+                        ReceiptReport(resolvedItem.replaceFirstChar { it.uppercase(locale) }, reportMonth,
+                            fmt.money(total), quantities.format(matchResult.matches),
+                            matchResult.matches.any { ReceiptUnits.symbol(it.descripcion) == null && it.cantidad % 1.0 != 0.0 },
+                            matchResult.matches.sortedByDescending { invoiceById[it.invoiceId]?.fecha }.map { product ->
+                                val inv = invoiceById.getValue(product.invoiceId)
+                                val amount = convertedProductAmount(product)
+                                val unit = ReceiptUnits.symbol(product.descripcion)?.takeIf(String::isNotBlank) ?:
+                                    if (product.cantidad % 1.0 == 0.0) (if (language == "es") "ud" else "ea") else null
+                                val price = if (unit != null && amount != null && product.cantidad > 0)
+                                    fmt.money(amount / product.cantidad) + "/" + unit else null
+                                ReceiptRow(inv.documentUuid, product.id, inv.proveedor, day.format(java.util.Date(inv.fecha)),
+                                    quantities.format(listOf(product)), fmt.money(amount), price)
+                            }, if (periodo == "mes") month.minusMonths(1).month.getDisplayName(
+                                java.time.format.TextStyle.FULL, locale) else null,
+                            previousPeriod = if (periodo == "mes") "mes:${java.time.YearMonth.from(month).minusMonths(1)}" else null,
+                            currency = target, amount = total)
+                    }
                     return result(buildString {
                         appendLine(intro)
                         appendLine(context.getString(R.string.chatbot_report_total_line, fmt.money(total)))
@@ -1814,7 +1841,7 @@ class ChatbotViewModel @Inject constructor(
                             }
                             if (byProvider.size > 5) append(context.resources.getQuantityString(R.plurals.chatbot_report_more_stores, byProvider.size - 5, byProvider.size - 5))
                         }
-                    })
+                    }, report)
                 }
                 if (periodProducts.isEmpty()) {
                     return result(context.getString(R.string.chatbot_report_no_products, scopeLabel))
@@ -1877,6 +1904,38 @@ class ChatbotViewModel @Inject constructor(
             options,
             instruction
         )
+    }
+
+    /** Use the period and currency of the saved report, even when revisiting an older chat. */
+    internal suspend fun comparePrevious(report: ReceiptReport): String {
+        val unavailable = context.getString(R.string.total_unavailable)
+        val period = report.previousPeriod ?: return unavailable
+        val currency = report.currency ?: return unavailable
+        val amount = report.amount ?: return unavailable
+        val es = activeLanguage() == "es"
+        return try {
+            val (start, end) = getDateRange(period)
+            val invoices = invoiceRepository.getInvoicesByDateRange(start, end).first()
+                .filter { it.tipo == InvoiceType.GASTO }.associateBy { it.id }
+            val lines = productRepository.getExpenseProductsByDateRange(start, end)
+                .filter { it.invoiceId in invoices }
+            val match = SpendingQuestion(period, FinancialQueryResolver.normalizeProductName(report.name)).matchLines(lines)
+            if (match.requiresClarification) return unavailable
+            if (match.matches.isEmpty()) return if (es) "Sin compras registradas en ${report.previous}."
+                else "No purchases recorded in ${report.previous}."
+            val previous = match.matches.sumOf { product ->
+                val paid = product.totalIncludingTax ?: return unavailable
+                exchangeRateProvider.convert(paid, invoices.getValue(product.invoiceId).moneda, currency)
+                    ?: return unavailable
+            }
+            fun money(value: Double) = com.gastos.domain.model.formatMoney(value, currency, activeLocale())
+            val delta = if (es) "Variación" else "Change"
+            "${report.previous} · ${money(previous)}\n$delta · ${money(amount - previous)}"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            unavailable
+        }
     }
 
     private fun java.text.NumberFormat.money(amount: Number?): String =
@@ -1990,8 +2049,10 @@ class ChatbotViewModel @Inject constructor(
         return java.text.SimpleDateFormat("MMMM yyyy", activeLocale()).format(cal.time)
     }
 
-    private fun activeLocale(): Locale = context.resources.configuration.locales[0]
-        ?: Locale.getDefault()
+    private fun activeLocale(): Locale {
+        val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        return com.gastos.domain.model.DisplayRegion.locale(locale)
+    }
 
     private fun activeLanguage(): String = activeLocale().language
 

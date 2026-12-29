@@ -90,7 +90,7 @@ private val DocumentZoomSaver = mapSaver<MutableMap<Int, DocumentZoomState>>(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentImageButton(localUri: String?, fileId: String?, accountId: String?, contentHash: String?,
-    viewModel: DocumentImageViewModel = hiltViewModel()) {
+    viewModel: DocumentImageViewModel = hiltViewModel(), receipt: Boolean = false) {
     if (localUri == null && fileId == null) return
     var open by rememberSaveable(fileId, localUri) { mutableStateOf(false) }
     var page by rememberSaveable(fileId, localUri) { mutableIntStateOf(0) }
@@ -99,7 +99,10 @@ fun DocumentImageButton(localUri: String?, fileId: String?, accountId: String?, 
     val pageZoom = rememberSaveable(fileId, localUri, saver = DocumentZoomSaver) { mutableMapOf<Int, DocumentZoomState>() }
     val zoom = pageZoom.getOrPut(page) { DocumentZoomState() }
     var retry by remember { mutableIntStateOf(0) }
-    TextButton(onClick = { open = true }) { Text(stringResource(R.string.view_document_source)) }
+    if (receipt) Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+        Text(if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "es")
+            "Ver tique original" else "View original receipt")
+    } else TextButton(onClick = { open = true }) { Text(stringResource(R.string.view_document_source)) }
     if (open) {
         var bitmap by remember(fileId, localUri) { mutableStateOf<Bitmap?>(null) }
         var renderedPage by remember(fileId, localUri) { mutableStateOf<Int?>(null) }

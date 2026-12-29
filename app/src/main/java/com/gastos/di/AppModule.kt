@@ -393,14 +393,14 @@ object AppModule {
                 File(filesDir, "exports"),
                 File(cacheDir, "report_exports"),
                 File(cacheDir, "camera")
-            ),
+            ).flatMap { listOf(it, File(it.parentFile, "second_" + it.name)) },
             files = listOf(
                 File(filesDir, "invoice_images.restore_swap"),
                 File(filesDir, "backup_restore_journal.json")
-            ),
+            ).flatMap { listOf(it, File(it.parentFile, "second_" + it.name)) },
             cacheRoot = cacheDir,
-            cachePrefixes = registry.cachePrefixes,
-            sharedPreferencesNames = registry.sharedPreferencesNames,
+            cachePrefixes = registry.cachePrefixes + "second_drive_images",
+            sharedPreferencesNames = registry.sharedPreferencesNames + registry.sharedPreferencesNames.map { "second_$it" },
             clearSharedPreferences = { name ->
                 if (name == registry.ENCRYPTED_BILLING_PREFERENCES) {
                     // Lo borra BillingManager con EncryptedSharedPreferences; abrirlo aquí como
@@ -428,6 +428,7 @@ object AppModule {
     @Provides
     @Singleton
     fun provideLocalDataCleaner(
+        @ApplicationContext context: Context,
         settingsRepository: com.gastos.feature.settings.SettingsRepository,
         migrationBackupCleaner: com.gastos.local.database.MigrationBackupCleaner,
         userStorageCleaner: com.gastos.storage.UserStorageCleaner,
@@ -437,7 +438,16 @@ object AppModule {
             clearDatabases = { localDatabaseCleaner.clear() },
             clearSettings = { settingsRepository.clearSensitiveUserData() },
             clearMigrationBackups = { migrationBackupCleaner.clear() },
-            clearUserFiles = { userStorageCleaner.clear() }
+            clearUserFiles = {
+                userStorageCleaner.clear()
+                val inactive = com.gastos.storage.LedgerSlot.current.other
+                listOf(AppDatabase.DATABASE_NAME, "finai_remote_sync.db").forEach { name ->
+                    val path = inactive.nameFor(name)
+                    check(!context.getDatabasePath(path).exists() || context.deleteDatabase(path))
+                }
+                check(File(context.noBackupFilesDir, inactive.nameFor("db_migration_backups")).deleteRecursively())
+                check(context.deleteSharedPreferences(inactive.nameFor("finai_backup_keys")))
+            }
         )
 
     /** Compacta la BD y trunca el WAL para que no queden restos de filas borradas. */
@@ -451,17 +461,17 @@ object AppModule {
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
         val prepareResult = com.gastos.local.database.PreMigrationDatabaseBackup.prepareForOpen(
             context = context,
-            databaseName = AppDatabase.DATABASE_NAME,
+            databaseName = com.gastos.storage.LedgerSlot.file(AppDatabase.DATABASE_NAME),
             targetVersion = AppDatabase.DATABASE_VERSION
         )
         val hasFreshBackup = prepareResult is com.gastos.local.database.PreMigrationDatabaseBackup.BackupResult.Created
         val recoveredBeforeOpen = prepareResult is com.gastos.local.database.PreMigrationDatabaseBackup.BackupResult.Recovered
-        val dbFile = context.getDatabasePath(AppDatabase.DATABASE_NAME)
+        val dbFile = context.getDatabasePath(com.gastos.storage.LedgerSlot.file(AppDatabase.DATABASE_NAME))
         val backupRoot = com.gastos.local.database.PreMigrationDatabaseBackup.backupRoot(context)
         return Room.databaseBuilder(
             context,
             AppDatabase::class.java,
-            AppDatabase.DATABASE_NAME
+            com.gastos.storage.LedgerSlot.file(AppDatabase.DATABASE_NAME)
         )
             .openHelperFactory(
                 com.gastos.local.database.PreMigrationDatabaseBackup.RecoveringOpenHelperFactory(
@@ -505,7 +515,7 @@ object AppModule {
     @Provides
     @Singleton
     fun provideRemoteSyncOutboxDatabase(@ApplicationContext context: Context): RemoteSyncOutboxDatabase =
-        Room.databaseBuilder(context, RemoteSyncOutboxDatabase::class.java, "finai_remote_sync.db")
+        Room.databaseBuilder(context, RemoteSyncOutboxDatabase::class.java, com.gastos.storage.LedgerSlot.file("finai_remote_sync.db"))
             .addMigrations(MIGRATION_REMOTE_SYNC_OUTBOX_1_2, MIGRATION_REMOTE_SYNC_OUTBOX_2_3, MIGRATION_REMOTE_SYNC_OUTBOX_3_4, MIGRATION_REMOTE_SYNC_OUTBOX_4_5)
             .build()
 

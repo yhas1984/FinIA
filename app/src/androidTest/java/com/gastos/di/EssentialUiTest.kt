@@ -60,6 +60,8 @@ class EssentialUiTest {
         compose.onNodeWithTag("dashboard_list").performScrollToNode(hasContentDescription(description))
     }
 
+    @get:org.junit.Rule val fiscalEnvironment = FiscalUiEnvironment()
+
     @Before
     fun seedProfile() {
         org.junit.Assume.assumeTrue("Use -PisolatedUiTests=true", context.packageName == "com.gastos.ingresos.uitest.dev")
@@ -174,13 +176,17 @@ class EssentialUiTest {
                 com.gastos.R.string.new_expense to com.gastos.feature.invoices.R.string.provider,
                 com.gastos.R.string.new_income to com.gastos.feature.incomes.R.string.concept
             )) {
-                compose.onNodeWithContentDescription(text(com.gastos.R.string.add_movement_title)).performClick()
-                compose.onNodeWithText(text(action)).performClick()
+                val tab = if (action == com.gastos.R.string.new_expense) com.gastos.R.string.expenses_title else com.gastos.R.string.income_title
+                val filter = hasText(text(tab)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+                compose.onNode(filter).performClick()
+                compose.onNodeWithContentDescription(text(action)).performClick()
+                compose.onNodeWithText(text(com.gastos.R.string.add_movement_title)).assertDoesNotExist()
                 val input = hasText(text(field)) and hasSetTextAction()
                 compose.waitUntil(10_000) { compose.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(input).performScrollTo().assertIsDisplayed().performClick()
                 compose.onNodeWithContentDescription(text(com.gastos.common.R.string.essential_back)).performClick()
                 compose.onNode(movements).assertIsSelected()
+                compose.onNode(filter).assertIsSelected()
             }
         }
     }

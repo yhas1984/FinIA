@@ -1,5 +1,7 @@
 package com.gastos.feature.backup
 
+import com.gastos.domain.model.DisplayRegion.text as bilingual
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -73,7 +75,7 @@ fun QuarterVatDetailScreen(
                         onDismissRequest = { showOverflow = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Cambiar país o moneda") },
+                            text = { Text(bilingual("Cambiar país o moneda", "Change country or currency")) },
                             onClick = {
                                 showOverflow = false
                                 onOpenRegionalSettings()
@@ -95,7 +97,7 @@ fun QuarterVatDetailScreen(
             when {
                 isLoading -> {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text("Calculando resumen de IVA…", style = MaterialTheme.typography.bodyMedium)
+                    Text(bilingual("Calculando resumen de IVA…", "Calculating VAT…"), style = MaterialTheme.typography.bodyMedium)
                 }
                 summary == null -> {
                     Text(
@@ -104,7 +106,7 @@ fun QuarterVatDetailScreen(
                         color = MaterialTheme.colorScheme.error
                     )
                     OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Reintentar")
+                        Text(bilingual("Reintentar", "Retry"))
                     }
                 }
                 !summary.hasRegisteredDocuments -> {
@@ -125,7 +127,7 @@ fun QuarterVatDetailScreen(
                         onClick = onRegisterExpense,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Text("Registrar gasto")
+                        Text(bilingual("Registrar gasto", "Record expense"))
                     }
                 }
                 else -> {
@@ -163,14 +165,14 @@ fun QuarterVatDetailScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Documentos incluidos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(bilingual("Documentos incluidos", "Included documents"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("${summary.output.documents + summary.input.documents}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
                             }
                             Row(Modifier.fillMaxWidth()
                                 .clickable(enabled = summary.totalExcluded > 0) { onReviewExpenses() },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text("Incidencias", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(bilingual("Incidencias", "Issues"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     if (summary.totalExcluded > 0) "${summary.totalExcluded} · Revisar" else "0",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
@@ -191,9 +193,9 @@ fun QuarterVatDetailScreen(
                             ManualInputsCard(quarter, manualInputs, onSaveManualInputs, locale)
                         }
                     }
-                    VatBlockCard(title = "Repercutido", block = summary.output, currency = summary.currency)
+                    VatBlockCard(title = bilingual("Repercutido", "Output VAT"), block = summary.output, currency = summary.currency)
                     VatBlockCard(
-                        title = if (summary.alignedWith303) "Soportado deducible (303)" else "Soportado",
+                        title = if (summary.alignedWith303) "Soportado deducible (303)" else bilingual("Soportado", "Input VAT"),
                         block = summary.input,
                         currency = summary.currency
                     )
@@ -232,7 +234,7 @@ fun QuarterVatDetailScreen(
                                     onClick = onReviewExpenses,
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Text("Revisar", color = MaterialTheme.colorScheme.onErrorContainer)
+                                    Text(bilingual("Revisar", "Review"), color = MaterialTheme.colorScheme.onErrorContainer)
                                 }
                             }
                         }
@@ -246,10 +248,10 @@ fun QuarterVatDetailScreen(
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Exportar para gestoría")
+                        Text(bilingual("Exportar para gestoría", "Export for accountant"))
                     }
 
-                    // Acordeón "Cómo se calcula" + disclaimer
+                    // Acordeón bilingual("Cómo se calcula", "How it works") + disclaimer
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -262,7 +264,7 @@ fun QuarterVatDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Cómo se calcula", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                                Text(bilingual("Cómo se calcula", "How it works"), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
                                 IconButton(
                                     onClick = { showHowCalculated = !showHowCalculated },
                                     modifier = Modifier.size(48.dp)
@@ -337,8 +339,8 @@ private fun FiscalSetupNoticeCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                if (quarter.setupConfirmed) "Tu situación fiscal no encaja en el 303/130 del MVP"
-                else "Confirma tu situación fiscal",
+                if (quarter.setupConfirmed) bilingual("Tu situación fiscal no encaja en el 303/130 del MVP", "Your tax profile is outside the supported 303/130 scenarios")
+                else bilingual("Confirma tu situación fiscal", "Confirm your tax profile"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
             )
             Text(
@@ -348,10 +350,10 @@ private fun FiscalSetupNoticeCard(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onConfigure, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Configurar")
+                    Text(bilingual("Configurar", "Set up"))
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Entendido")
+                    Text(bilingual("Entendido", "Got it"))
                 }
             }
         }
@@ -374,12 +376,12 @@ private fun QuarterFiscalSection(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!quarter.supports303 && !quarter.supports130) {
                 Text(
-                    if (quarter.setupConfirmed) "Libro sin modelos" else "Confirma tu situación fiscal",
+                    if (quarter.setupConfirmed) bilingual("Libro sin modelos", "Ledger without tax forms") else bilingual("Confirma tu situación fiscal", "Confirm your tax profile"),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                 )
                 Text(
-                    if (quarter.setupConfirmed) "Tu situación fiscal no encaja en el 303/130 del MVP. El libro conserva tus datos y las columnas fiscales, pero no calcula modelos."
-                    else "Aún no has confirmado tu situación fiscal. El libro conserva tus datos y las columnas fiscales; el 303/130 aparecerá cuando la confirmes en Ajustes.",
+                    if (quarter.setupConfirmed) bilingual("Tu situación fiscal no encaja en el 303/130 del MVP. El libro conserva tus datos y las columnas fiscales, pero no calcula modelos.", "This profile is outside the supported 303/130 scenarios. Your ledger retains the data and tax columns.")
+                    else bilingual("Aún no has confirmado tu situación fiscal. El libro conserva tus datos y las columnas fiscales; el 303/130 aparecerá cuando la confirmes en Ajustes.", "Confirm your tax profile in Settings to enable supported 303/130 estimates. The ledger retains the data and tax columns."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 quarter.setupWarning?.let { warning ->
@@ -387,14 +389,14 @@ private fun QuarterFiscalSection(
                 }
                 if (showConfigureButton) {
                     OutlinedButton(onClick = onConfigure, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Configurar")
+                        Text(bilingual("Configurar", "Set up"))
                     }
                 }
             } else if (quarter.setupWarning != null) {
                 Text(quarter.setupWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (quarter.supports303) {
-                Text("303 estimado · parámetros ${quarter.period.year}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(bilingual("303 estimado · parámetros ${quarter.period.year}", "Estimated form 303 · ${quarter.period.year}"), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                 QuarterFiscalRow("Total devengado (27)", quarter.v303.outputQuota, locale)
                 QuarterFiscalRow("Total a deducir (45)", quarter.v303.inputTotal, locale)
                 QuarterFiscalRow("Resultado del régimen general (46)", quarter.v303.result46, locale)
@@ -408,7 +410,7 @@ private fun QuarterFiscalSection(
                 Spacer(Modifier.height(8.dp))
             }
             if (quarter.supports130) {
-                Text("130 estimado · acumulado", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(bilingual("130 estimado · acumulado", "Estimated form 130 · year to date"), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                 QuarterFiscalRow("01 Ingresos", quarter.v130.income01, locale)
                 QuarterFiscalRow("02 Gastos", quarter.v130.expenses02, locale)
                 QuarterFiscalRow("03 Rendimiento", quarter.v130.net03, locale)
@@ -443,7 +445,7 @@ private fun NoIncludedCard(items: List<String>) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("No incluye", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            Text(bilingual("No incluye", "Excludes"), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
             items.forEach { item ->
                 Text("· $item", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -502,8 +504,8 @@ private fun ManualInputsCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Datos manuales del trimestre", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-            Text("Se guardan en la app por año y trimestre; no se escriben en celdas del libro.",
+            Text(bilingual("Datos manuales del trimestre", "Manual quarterly entries"), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(bilingual("Se guardan en la app por año y trimestre; no se escriben en celdas del libro.", "Stored in the app by year and quarter. Spreadsheet cells are left unchanged."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             buildList<Pair<String, Pair<String, (String) -> Unit>>> {
                 if (quarter.supports130) {
@@ -538,7 +540,7 @@ private fun ManualInputsCard(
                         prior130NegativeBalance = negatives))
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("Guardar datos manuales") }
+            ) { Text(bilingual("Guardar datos manuales", "Save entries")) }
         }
     }
 }
@@ -579,7 +581,7 @@ private fun VatBlockCard(title: String, block: VatBlock, currency: String) {
                 }
             }
             if (block.lines.isEmpty()) {
-                Text("Sin cuotas registradas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(bilingual("Sin cuotas registradas", "No tax amounts recorded"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 block.lines.forEach { line ->
                     val label = "IVA ${FiscalSummaryText.rate(line.rate)} · Base ${formatMoney(line.base.toDouble(), currency, locale)}"

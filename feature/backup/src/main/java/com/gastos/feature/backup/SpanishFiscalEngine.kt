@@ -1,5 +1,7 @@
 package com.gastos.feature.backup
 
+import com.gastos.domain.model.fiscalCharges
+
 import com.gastos.domain.model.FiscalActivity
 import com.gastos.domain.model.FiscalActivityType
 import com.gastos.domain.model.FiscalTerritory

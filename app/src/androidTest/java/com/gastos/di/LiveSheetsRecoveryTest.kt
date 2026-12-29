@@ -25,10 +25,54 @@ import com.google.api.services.drive.model.File as DriveFile
 
 @RunWith(AndroidJUnit4::class)
 class LiveSheetsRecoveryTest : OptionalDeviceTest() {
+    // If instrumentation dies during a migration its finally block does not run. Only
+    // reconnect a strictly identified QA migration copy to its original private book.
+    private fun recoverInterruptedMigration(session: SheetsAuditSession) {
+        val account = requireNotNull(session.export.getLastSignedInAccount())
+        val linked = session.links.getSpreadsheetId(account)
+        check(linked.isNotBlank())
+        val credentials = GoogleAccountCredential.usingOAuth2(session.context, listOf(DriveScopes.DRIVE_FILE))
+            .setSelectedAccount(account.account)
+        val drive = Drive.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance(), credentials)
+            .setApplicationName("FinAI QA").build()
+        val mime = "application/vnd.google-apps.spreadsheet"
+        fun privateBook(id: String): DriveFile {
+            val file = drive.files().get(id)
+                .setFields("name,mimeType,trashed,ownedByMe,shared,appProperties,capabilities(canEdit)").execute()
+            check(file.mimeType == mime && file.trashed == false && file.shared == false &&
+                file.ownedByMe == true && file.capabilities.canEdit == true)
+            return file
+        }
+        val copy = privateBook(linked)
+        val migration = copy.appProperties?.get("finaiMigrationTest") ?: return
+        val token = java.util.UUID.fromString(migration).toString()
+        check(copy.name == "FinAI QA migration $token" && copy.appProperties["finaiAudit"] == token &&
+            copy.appProperties["finaiBackupOf"] == "qa-$token")
+        val marker = java.util.UUID.fromString(session.links.writerId()).toString()
+        check(marker != token)
+        val candidates = drive.files().list().setSpaces("drive")
+            .setQ("trashed=false and mimeType='$mime' and appProperties has { key='finaiAudit' and value='$marker' }")
+            .setFields("nextPageToken,files(id)").execute()
+        check(candidates.nextPageToken == null)
+        val originalId = candidates.files.single().id
+        check(originalId != linked)
+        val original = privateBook(originalId)
+        check(original.name == "FinAI QA · " + marker.take(8) && original.appProperties["finaiAudit"] == marker &&
+            original.appProperties["finaiBackupOf"] == "qa-$marker")
+        session.links.setSpreadsheetId(account, originalId)
+        check(ownBook(drive, session, account) == originalId)
+        drive.files().update(linked, DriveFile().setTrashed(true)).execute()
+    }
+
     @Test fun migrationLocalesPersonalColumnsAndOwnership(): Unit = runBlocking(Dispatchers.IO) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveSheets") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".dev"))
+        val args = InstrumentationRegistry.getArguments()
+        if (args.getString("existingOnly") == "true" && args.getString("liveSheetsAudit") == "true") {
+            check(context.packageName == "com.gastos.ingresos.dev")
+            recoverInterruptedMigration(SheetsAuditSession(context))
+        }
         val app = testApp(context)
         val account = requireNotNull(app.sheets().getLastSignedInAccount())
         val oldLink = app.sync().getStoredId(account)

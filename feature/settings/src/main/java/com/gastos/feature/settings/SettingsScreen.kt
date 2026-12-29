@@ -1,5 +1,7 @@
 package com.gastos.feature.settings
 
+import com.gastos.domain.model.DisplayRegion.text as bilingual
+
 import androidx.compose.ui.res.pluralStringResource
 import androidx.core.net.toUri
 import com.gastos.domain.model.ReferenceTurnover
@@ -31,7 +33,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.gastos.common.design.*
-import com.gastos.domain.model.fiscalCountryLabel
 import com.gastos.domain.model.label
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,19 +155,21 @@ fun SettingsScreen(
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_organization), stringResource(com.gastos.common.R.string.essential_organization_hint), Icons.Outlined.Category, onNavigateToAutomation)
                     EssentialRow(stringResource(R.string.wallet_settings), null, Icons.Outlined.Payments, onNavigateToWallet)
                     HorizontalDivider()
-                    EssentialRow("IA opcional", stringResource(com.gastos.common.R.string.essential_gemini_hint), Icons.Outlined.SmartToy, { onNavigateToSection(SettingsPage.GEMINI) })
+                    EssentialRow(if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "en") "Optional AI" else "IA opcional", stringResource(com.gastos.common.R.string.essential_gemini_hint), Icons.Outlined.SmartToy, { onNavigateToSection(SettingsPage.GEMINI) })
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_data), stringResource(com.gastos.common.R.string.essential_data_hint), Icons.Outlined.Storage, onNavigateToBackup)
                     HorizontalDivider()
                     EssentialRow(stringResource(com.gastos.common.R.string.essential_personalize), stringResource(com.gastos.common.R.string.essential_personalize_hint), Icons.Outlined.DashboardCustomize, onNavigateToPersonalize)
                     // Se muestran los valores actuales en la propia fila: así no hay que entrar
                     // para saber con qué país y moneda está calculando la app.
-                    val isAutonomo = uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
+                    val isAutonomo = uiState.settings.userProfileMode == com.gastos.domain.model.UserProfileMode.AUTONOMO
                     EssentialRow(
                         stringResource(com.gastos.common.R.string.essential_preferences),
                         if (isAutonomo) {
-                            uiState.settings.defaultCurrency + " · " + com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry)
+                            uiState.settings.defaultCurrency + " · " + bilingual("España (ES)", "Spain (ES)")
                         } else {
-                            uiState.settings.defaultCurrency + " · Particular"
+                            val label = if (uiState.settings.userProfileMode == com.gastos.domain.model.UserProfileMode.NEGOCIO)
+                                uiState.settings.businessName ?: bilingual("Negocio", "Business") else "Personal"
+                            uiState.settings.defaultCurrency + " · " + label + " · " + uiState.settings.defaultCountry
                         },
                         Icons.Outlined.Tune,
                         { onNavigateToSection(SettingsPage.PREFERENCES) }
@@ -521,44 +524,24 @@ fun SettingsScreen(
                     onValueChange = { viewModel.updateDefaultCurrency(it) }
                 )
 
-                val isAutonomoPrefs = uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
-                if (isAutonomoPrefs) {
-                    Spacer(modifier = Modifier.height(12.dp))
-
+                val isAutonomoPrefs = uiState.settings.userProfileMode == com.gastos.domain.model.UserProfileMode.AUTONOMO
+                if (!isAutonomoPrefs) {
+                    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                     SettingsDropdown(
-                        label = stringResource(R.string.default_tax_country),
+                        label = if (locale.language == "en") "Country or region" else "País o región",
                         value = uiState.settings.defaultCountry,
-                        options = com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES,
-                        optionLabel = { code: String -> com.gastos.domain.model.fiscalCountryLabel(code) },
+                        options = java.util.Locale.getISOCountries().filter {
+                            uiState.settings.userProfileMode?.allowsCountry(it) != false
+                        }.sortedBy {
+                            java.util.Locale.forLanguageTag("und-$it").getDisplayCountry(locale)
+                        },
+                        optionLabel = { code -> java.util.Locale.forLanguageTag("und-$code").getDisplayCountry(locale) },
                         onValueChange = { viewModel.updateDefaultCountry(it) }
                     )
-                    Text(
-                        text = stringResource(R.string.settings_country_help),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-
-                    // Sugerencia, nunca imposición: país y moneda siguen siendo ajustes distintos.
-                    val usualCurrency = com.gastos.domain.model.usualCurrencyForCountry(uiState.settings.defaultCountry)
-                    if (usualCurrency != null && usualCurrency != uiState.settings.defaultCurrency) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.settings_currency_suggestion,
-                                    com.gastos.domain.model.fiscalCountryLabel(uiState.settings.defaultCountry),
-                                    usualCurrency
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { viewModel.updateDefaultCurrency(usualCurrency) }) {
-                                Text(stringResource(R.string.settings_currency_suggestion_apply, usualCurrency))
-                            }
+                    val usual = com.gastos.domain.model.DisplayRegion.currencyFor(uiState.settings.defaultCountry)
+                    if (usual != null && usual != uiState.settings.defaultCurrency) {
+                        TextButton(onClick = { viewModel.updateDefaultCurrency(usual) }) {
+                            Text(stringResource(R.string.settings_currency_suggestion_apply, usual))
                         }
                     }
                 }
@@ -629,35 +612,9 @@ fun SettingsScreen(
 
             if (page == SettingsPage.PREFERENCES) {
             val currentMode = uiState.settings.userProfileMode ?: com.gastos.domain.model.UserProfileMode.AUTONOMO
-            SettingsSection(
-                title = "Modo de uso",
-                icon = Icons.Outlined.PersonOutline
-            ) {
-                Text(
-                    text = "Particular oculta la capa fiscal (IVA, IRPF, trimestre, NIF y exportación para gestoría). Autónomo la muestra al completo.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = currentMode == com.gastos.domain.model.UserProfileMode.PARTICULAR,
-                        onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.PARTICULAR) },
-                        label = { Text("Particular") },
-                        colors = brandFilterChipColors()
-                    )
-                    FilterChip(
-                        selected = currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO,
-                        onClick = { viewModel.updateUserProfileMode(com.gastos.domain.model.UserProfileMode.AUTONOMO) },
-                        label = { Text("Autónomo") },
-                        colors = brandFilterChipColors()
-                    )
-                }
-            }
-
             if (currentMode == com.gastos.domain.model.UserProfileMode.AUTONOMO) {
                 SettingsSection(
-                    title = "Tu situación fiscal",
+                    title = bilingual("Tu situación fiscal", "Your tax profile"),
                     icon = Icons.Outlined.AccountBalance
                 ) {
                     FiscalSetupCard(
@@ -819,7 +776,7 @@ fun SettingsScreen(
                         onClick = onNavigateToWelcome,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
-                        Text("Ver guía de inicio")
+                        Text(bilingual("Ver guía de inicio", "Open the getting started guide"))
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
@@ -1219,7 +1176,7 @@ private fun FiscalSetupCard(
     setup: com.gastos.domain.model.SpanishFiscalSetup,
     onSave: (com.gastos.domain.model.SpanishFiscalSetup) -> Unit
 ) {
-    var draft by remember(setup) { mutableStateOf(setup) }
+    var draft by remember(setup) { mutableStateOf(setup.copy(country = "ES")) }
     var previousNetText by remember(setup) {
         mutableStateOf(
             setup.previousYearNetIncome
@@ -1230,27 +1187,20 @@ private fun FiscalSetupCard(
     val territory = draft.territory
     val sameIndirect = draft.indirectTerritory == null || draft.indirectTerritory == territory
     Text(
-        text = "Solo con estos datos se activan el 303 y el 130. Play o el país de tus documentos no cuentan como territorio fiscal.",
+        text = bilingual("Solo con estos datos se activan el 303 y el 130. Play o el país de tus documentos no cuentan como territorio fiscal.", "Confirm your Spanish tax profile here to enable estimates for forms 303 and 130."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     Spacer(Modifier.height(12.dp))
 
-    SettingsDropdown(
-        label = "País fiscal",
-        value = draft.country.orEmpty(),
-        options = listOf("", "ES", "OTHER"),
-        optionLabel = { when (it) { "ES" -> "España"; "OTHER" -> "Otro país"; else -> "Sin elegir" } },
-        onValueChange = { draft = draft.copy(country = it.takeIf(String::isNotBlank)) }
-    )
     if (draft.country.equals("ES", ignoreCase = true)) {
         Spacer(Modifier.height(12.dp))
         SettingsDropdown(
-            label = "Territorio de IRPF",
+            label = bilingual("Territorio de IRPF", "Income tax territory"),
             value = territory?.name.orEmpty(),
             options = com.gastos.domain.model.FiscalTerritory.entries.map { it.name },
             optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }
-                .map { it.label() }.getOrDefault("Sin elegir") },
+                .map { it.label() }.getOrDefault(bilingual("Sin elegir", "Select")) },
             onValueChange = { name ->
                 val selected = runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }.getOrNull()
                 draft = draft.copy(
@@ -1261,12 +1211,12 @@ private fun FiscalSetupCard(
         )
         if (territory != null) {
             Spacer(Modifier.height(8.dp))
-            Text("Domicilio del IVA/IGIC/IPSI", style = MaterialTheme.typography.labelMedium,
+            Text(bilingual("Domicilio del IVA/IGIC/IPSI", "VAT/IGIC/IPSI domicile"), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = sameIndirect,
                     onClick = { draft = draft.copy(indirectTerritory = territory) },
-                    label = { Text("Mismo") }, colors = brandFilterChipColors())
+                    label = { Text(bilingual("Mismo", "Same")) }, colors = brandFilterChipColors())
                 FilterChip(selected = !sameIndirect,
                     onClick = {
                         draft = draft.copy(indirectTerritory =
@@ -1274,15 +1224,15 @@ private fun FiscalSetupCard(
                                 com.gastos.domain.model.FiscalTerritory.CANARIAS
                             else com.gastos.domain.model.FiscalTerritory.COMUN)
                     },
-                    label = { Text("Otro") }, colors = brandFilterChipColors())
+                    label = { Text(bilingual("Otro", "Other")) }, colors = brandFilterChipColors())
             }
             if (!sameIndirect) {
                 SettingsDropdown(
-                    label = "Territorio del IVA/IGIC/IPSI",
+                    label = bilingual("Territorio del IVA/IGIC/IPSI", "VAT/IGIC/IPSI territory"),
                     value = draft.indirectTerritory?.name.orEmpty(),
                     options = com.gastos.domain.model.FiscalTerritory.entries.map { it.name },
                     optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalTerritory.valueOf(name) }
-                        .map { it.label() }.getOrDefault("Sin elegir") },
+                        .map { it.label() }.getOrDefault(bilingual("Sin elegir", "Select")) },
                     onValueChange = { name ->
                         draft = draft.copy(indirectTerritory = runCatching {
                             com.gastos.domain.model.FiscalTerritory.valueOf(name) }.getOrNull())
@@ -1293,46 +1243,46 @@ private fun FiscalSetupCard(
 
         Spacer(Modifier.height(12.dp))
         SettingsDropdown(
-            label = "Tipo de contribuyente",
+            label = bilingual("Tipo de contribuyente", "Taxpayer type"),
             value = draft.contributorType?.name.orEmpty(),
             options = com.gastos.domain.model.FiscalContributorType.entries.map { it.name },
             optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalContributorType.valueOf(name) }
-                .map { it.label() }.getOrDefault("Sin elegir") },
+                .map { it.label() }.getOrDefault(bilingual("Sin elegir", "Select")) },
             onValueChange = { name -> draft = draft.copy(contributorType = runCatching {
                 com.gastos.domain.model.FiscalContributorType.valueOf(name) }.getOrNull()) }
         )
         Spacer(Modifier.height(12.dp))
         SettingsDropdown(
-            label = "Actividad",
+            label = bilingual("Actividad", "Business"),
             value = draft.activity?.name.orEmpty(),
             options = com.gastos.domain.model.FiscalActivityType.entries.map { it.name },
             optionLabel = { name -> runCatching { com.gastos.domain.model.FiscalActivityType.valueOf(name) }
-                .map { it.label() }.getOrDefault("Sin elegir") },
+                .map { it.label() }.getOrDefault(bilingual("Sin elegir", "Select")) },
             onValueChange = { name -> draft = draft.copy(activity = runCatching {
                 com.gastos.domain.model.FiscalActivityType.valueOf(name) }.getOrNull()) }
         )
         Spacer(Modifier.height(12.dp))
         SettingsDropdown(
-            label = "Régimen de IRPF",
+            label = bilingual("Régimen de IRPF", "Income tax scheme"),
             value = draft.irpfRegime?.name.orEmpty(),
             options = com.gastos.domain.model.IrpfRegime.entries.map { it.name },
             optionLabel = { name -> runCatching { com.gastos.domain.model.IrpfRegime.valueOf(name) }
-                .map { it.label() }.getOrDefault("Sin elegir") },
+                .map { it.label() }.getOrDefault(bilingual("Sin elegir", "Select")) },
             onValueChange = { name -> draft = draft.copy(irpfRegime = runCatching {
                 com.gastos.domain.model.IrpfRegime.valueOf(name) }.getOrNull()) }
         )
         Spacer(Modifier.height(12.dp))
         SettingsDropdown(
-            label = "Régimen de IVA/IGIC/IPSI",
+            label = bilingual("Régimen de IVA/IGIC/IPSI", "VAT/IGIC/IPSI scheme"),
             value = draft.vatRegime?.name.orEmpty(),
             options = com.gastos.domain.model.VatRegime.entries.map { it.name },
             optionLabel = { name -> runCatching { com.gastos.domain.model.VatRegime.valueOf(name) }
-                .map { it.label() }.getOrDefault("Sin elegir") },
+                .map { it.label() }.getOrDefault(bilingual("Sin elegir", "Select")) },
             onValueChange = { name -> draft = draft.copy(vatRegime = runCatching {
                 com.gastos.domain.model.VatRegime.valueOf(name) }.getOrNull()) }
         )
         Spacer(Modifier.height(12.dp))
-        Text("¿Al menos el 70 % de tus ingresos del año anterior tuvo retención?",
+        Text(bilingual("¿Al menos el 70 % de tus ingresos del año anterior tuvo retención?", "Was at least 70% of last year's income subject to withholding?"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = draft.exempt130By70 == false,
@@ -1340,11 +1290,11 @@ private fun FiscalSetupCard(
                 label = { Text("No") }, colors = brandFilterChipColors())
             FilterChip(selected = draft.exempt130By70 == true,
                 onClick = { draft = draft.copy(exempt130By70 = true) },
-                label = { Text("Sí") }, colors = brandFilterChipColors())
+                label = { Text(bilingual("Sí", "Yes")) }, colors = brandFilterChipColors())
         }
 
         Spacer(Modifier.height(12.dp))
-        Text("Operaciones especiales (marca solo si las realizas)",
+        Text(bilingual("Operaciones especiales (marca solo si las realizas)", "Special transactions (select only those that apply)"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             com.gastos.domain.model.SpecialOperation.entries.forEach { operation ->
@@ -1361,7 +1311,7 @@ private fun FiscalSetupCard(
         }
 
         Spacer(Modifier.height(12.dp))
-        Text("Año fiscal", style = MaterialTheme.typography.labelMedium,
+        Text(bilingual("Año fiscal", "Tax year"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(2026, 2027).forEach { year ->
@@ -1380,26 +1330,26 @@ private fun FiscalSetupCard(
 
         if (draft.year == 2027 && draft.irpfRegime != com.gastos.domain.model.IrpfRegime.MODULOS) {
             Spacer(Modifier.height(12.dp))
-            Text("Cifra neta de negocios en 2025 de las actividades en estimación directa no agrícolas. " +
-                "Si empezaste en 2025, usa la cifra anualizada.", style = MaterialTheme.typography.bodySmall)
+            Text(bilingual("Cifra neta de negocios en 2025 de las actividades en estimación directa no agrícolas. ", "2025 net turnover from non-agricultural activities under direct assessment. ") +
+                bilingual("Si empezaste en 2025, usa la cifra anualizada.", "If you started in 2025, use the annualized figure."), style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ReferenceTurnover.entries.forEach { band ->
                     FilterChip(selected = draft.turnover2025 == band,
                         onClick = { draft = draft.copy(turnover2025 = band, fullRefund2025 = null, specialPayment036 = null) },
                         label = { Text(when (band) {
-                            ReferenceTurnover.NO_ACTIVITY -> "Sin actividad en 2025"
-                            ReferenceTurnover.BELOW_85000 -> "Menos de 85.000 €"
+                            ReferenceTurnover.NO_ACTIVITY -> bilingual("Sin actividad en 2025", "No activity in 2025")
+                            ReferenceTurnover.BELOW_85000 -> bilingual("Menos de 85.000 €", "Below €85,000")
                             ReferenceTurnover.FROM_85000_TO_249999 -> "Desde 85.000 hasta menos de 250.000 €"
                             ReferenceTurnover.AT_LEAST_250000 -> "250.000 € o más"
                         }) }, colors = brandFilterChipColors())
                 }
             }
             if (draft.requiresRefundAnswer) {
-                FiscalYesNo("¿La cuota diferencial de 2025 fue negativa y la devolución cubrió todos los pagos fraccionados de esas actividades?",
+                FiscalYesNo(bilingual("¿La cuota diferencial de 2025 fue negativa y la devolución cubrió todos los pagos fraccionados de esas actividades?", "Was your 2025 balance negative and did the refund cover all instalments for those activities?"),
                     draft.fullRefund2025) { draft = draft.copy(fullRefund2025 = it, specialPayment036 = null) }
             }
             if (draft.requires036Answer) {
-                FiscalYesNo("¿Has elegido la modalidad especial de pago domiciliado mediante el modelo 036?",
+                FiscalYesNo(bilingual("¿Has elegido la modalidad especial de pago domiciliado mediante el modelo 036?", "Did you select the special direct debit option on form 036?"),
                     draft.specialPayment036) { draft = draft.copy(specialPayment036 = it) }
             }
         }
@@ -1412,11 +1362,11 @@ private fun FiscalSetupCard(
             OutlinedTextField(
                 value = previousNetText,
                 onValueChange = { previousNetText = it },
-                label = { Text("Rendimiento neto año anterior (casilla 13) · opcional") },
+                label = { Text(bilingual("Rendimiento neto año anterior (casilla 13) · opcional", "Prior year net income (box 13) · optional")) },
                 supportingText = {
                     Text(
-                        if (previousNetInvalid) "Introduce un importe numérico válido o déjalo vacío."
-                        else "Vacío si no lo confirmas (casilla 13 = 0). Hasta 12.000 € aplica minoración (25–100 €)."
+                        if (previousNetInvalid) bilingual("Introduce un importe numérico válido o déjalo vacío.", "Enter an amount or leave blank.")
+                        else bilingual("Vacío si no lo confirmas (casilla 13 = 0). Hasta 12.000 € aplica minoración (25–100 €).", "Leave blank if unconfirmed (box 13 = 0). Reduction of €25–100 up to €12,000.")
                     )
                 },
                 isError = previousNetInvalid,
@@ -1442,11 +1392,11 @@ private fun FiscalSetupCard(
         }
         Button(onClick = { onSave(previewDraft) }, enabled = ready,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (draft.confirmedAt == null) "Guardar situación fiscal" else "Actualizar situación fiscal")
+            Text(if (draft.confirmedAt == null) bilingual("Guardar situación fiscal", "Save tax profile") else bilingual("Actualizar situación fiscal", "Update tax profile"))
         }
         if (draft.confirmedAt == null) {
             Spacer(Modifier.height(6.dp))
-            Text("Sin confirmar, el libro se genera en modo genérico sin 303/130.",
+            Text(bilingual("Sin confirmar, el libro se genera en modo genérico sin 303/130.", "Until you confirm, the ledger excludes forms 303 and 130."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1457,7 +1407,7 @@ private fun FiscalSetupCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { onSave(draft) }, enabled = draft.country != null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Guardar situación fiscal")
+            Text(bilingual("Guardar situación fiscal", "Save tax profile"))
         }
     }
 }
@@ -1468,7 +1418,7 @@ private fun FiscalYesNo(question: String, answer: Boolean?, select: (Boolean) ->
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(false, true).forEach { yes ->
             FilterChip(selected = answer == yes, onClick = { select(yes) },
-                label = { Text(if (yes) "Sí" else "No") }, colors = brandFilterChipColors())
+                label = { Text(if (yes) bilingual("Sí", "Yes") else "No") }, colors = brandFilterChipColors())
         }
     }
 }

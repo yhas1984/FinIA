@@ -56,11 +56,10 @@ internal object WidgetScanTextSize {
         labels: List<String>,
         widthDpPerSp: (String) -> Float
     ): Int {
-        val safeHeight = maxOf(heightDp, 56f)
         val btnW = (widthDp - 14f) / 2f
-        val btnH = safeHeight - 8f
+        val btnH = (if (heightDp > 0) heightDp else FALLBACK_HEIGHT_DP) - 8f
         val (availW, availH) = when (size) {
-            WidgetSize.X2_1 -> btnW to minOf(btnH - 22f, 26f)
+            WidgetSize.X2_1 -> btnW to minOf(btnH - (if (heightDp < 56f) 2f else 22f), 26f)
             WidgetSize.X4_1 -> (btnW - 40f) to minOf(btnH - 8f, 40f)
         }
         val scale = if (fontScale > 0f) fontScale else 1f

@@ -1,0 +1,517 @@
+{
+  "version": "2.0.0-dev",
+  "codigo": 59,
+  "dispositivo": "OnePlus NE2213",
+  "fecha": "2026-12-27",
+  "metodos": 167,
+  "metodosSuperados": 165,
+  "ejecucionesSuperadas": 166,
+  "fallo": {
+    "LiveManagedSubscriptionTest#verifyManagedChatAndScanOnIndependentBook": "403 SIN_SUSCRIPCION"
+  },
+  "sinEjecutar": {
+    "IndependentSheetsAuditTest#authorize": "Se utilizó reuseExistingGrant con el libro de pruebas independiente ya autorizado."
+  },
+  "ejecucionesSuperadasPorMetodo": [
+    {
+      "prueba": "com.gastos.di.IndependentSheetsAuditTest#reuseExistingGrant"
+    },
+    {
+      "prueba": "com.gastos.di.LivePdfGeminiTest#readsOneMultipageInvoiceWithThreeTaxRates"
+    },
+    {
+      "prueba": "com.gastos.di.LiveGeminiSmokeTest#readSyntheticMixedTaxDocuments"
+    },
+    {
+      "prueba": "com.gastos.di.CommandProductPricingTest#eachPricingAndLocalizedErrorsUseTheSameChatParser"
+    },
+    {
+      "prueba": "com.gastos.di.CommandProductPricingTest#reportedMessagesPersistCoherentProductsAndIdempotentReceipts"
+    },
+    {
+      "prueba": "com.gastos.di.CommandProductPricingTest#liveGeminiDistinguishesSharedTotalAndUnitPriceWithoutLedgerWrites"
+    },
+    {
+      "prueba": "com.gastos.di.LiveDirectCaptureTest#receiptsInvoicesAndPayrollSaveDirectly"
+    },
+    {
+      "prueba": "com.gastos.di.PendingInvoiceRecoveryTest#recoverValidatedDraftAndCompareFreshReading"
+    },
+    {
+      "prueba": "com.gastos.di.PayrollRecoveryTest#rereadComparePrintedFactsAndSaveExactlyOnce"
+    },
+    {
+      "prueba": "com.gastos.di.LiveAccountJourneyTest#realAccountJourney"
+    },
+    {
+      "prueba": "com.gastos.di.LiveLocalSpendingTest#monthlyAndItemAmountsComeFromReceipts"
+    },
+    {
+      "prueba": "com.gastos.di.IndependentSheetsAuditTest#driveRoundTrip"
+    },
+    {
+      "prueba": "com.gastos.di.LiveSheetsAppearanceTest#applyAndRepeatPreserveTheSameWorkbookAndEveryExistingValue"
+    },
+    {
+      "prueba": "com.gastos.di.LiveSheetsCellDiagnosticsTest#inspectErrors"
+    },
+    {
+      "prueba": "com.gastos.di.LiveSheetsSingleWorkbookTest#inspectLinkedWorkbook"
+    },
+    {
+      "prueba": "com.gastos.di.LiveCloudBackupSafeTest#createCurrentDataCopyWithoutRetentionOrRestore"
+    },
+    {
+      "prueba": "com.gastos.di.LiveSheetsRecoveryTest#migrationLocalesPersonalColumnsAndOwnership"
+    },
+    {
+      "prueba": "com.gastos.di.LiveSheetsSingleWorkbookTest#oneTapUpdatesEverythingWithoutCreatingWorkbooks"
+    },
+    {
+      "prueba": "com.gastos.di.IndependentSheetsAuditTest#workbook"
+    },
+    {
+      "prueba": "com.gastos.di.WorkspaceUiTest#verifiedSpaceAfterReopen",
+      "espacio": "Autónomo"
+    },
+    {
+      "prueba": "com.gastos.di.WorkspaceUiTest#verifiedSpaceAfterReopen",
+      "espacio": "Personal"
+    },
+    {
+      "prueba": "com.gastos.di.DemoRecordingControllerTest#record"
+    },
+    {
+      "prueba": "com.gastos.di.LocalSpendingHomeUiTest#realHomeAndThreeQuestionsWithoutAi"
+    },
+    {
+      "prueba": "com.gastos.LocalizedQuantityTest#spanishQuantities"
+    },
+    {
+      "prueba": "com.gastos.LocalizedQuantityTest#englishQuantities"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#walletThenReceiptThenBankStatementKeepsOneExpenseAndAllSourceEvidence"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#atomicCorrectionsRetryUndoAndLaterEditConflictsKeepOriginalBreakdown"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#chatCorrectionsRequireAChoiceAndRollbackWhenConfirmationFails"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#migration15To17PreservesFinancialColumnsAndBindsParentScopedCategories"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#backupPreservesCatalogRulesMutationsAndPdfReferences"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#walletIsOptInIdempotentAndReceiptAssociationKeepsOneUuid"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#monthlyLimitsRepeatAndPartialTotalsStaySeparateFromIncome"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#undoRefusesAnIdentityOccupiedAfterCorrectionWithoutChangingRecordsOrHistory"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#categoryRenameArchiveAndRulesPreserveIdentityAndStoredTaxes"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationIntegrationTest#pdfSandboxCountsAndRendersWithoutChangingOriginalBytes"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#reimportsRetriesBackupAndRestoreKeepOneMovementAndUnknownTaxes"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#cancellationAfterOneCommitKeepsProgressAndRetryFinishesWithoutDuplicatingIt"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#reversedImportRemainsReversedWhenTheSameFileIsImportedOrProcessedAgain"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#rectificationChangesOnlyPendingRowsAndPreservesEditedCreatedMovements"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#linkingPreservesMultipleTaxesLegacyIncomeAndDetectsLaterDifferences"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#overlappingStatementsUseUniqueIdsAndRejectConflictingIdsAtomically"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#automaticLinkLeavesCompetingBankRowsForAnExplicitChoice"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#bankFirstThenReceiptOrPayrollKeepsTheSameUuidAndSingleMovement"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#rectificationCanReverseUntouchedCreationBeforeFixingSignWithoutReusingItsUuid"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#equalLegitimatePaymentsAndTransfersAreNeverSilentlyMerged"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#trustedDocumentReferenceLinksExistingReceiptWithoutChangingItsUuidTaxesOrProducts"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#interruptedCreationRollsBackMovementSyncAndResolutionTogether"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#undoCreationRejectsEditsAndIdentityReplacementWithoutDeletingAnything"
+    },
+    {
+      "prueba": "com.gastos.di.BankImportStorageTest#failureInLargeImportRollsBackUnconfirmedChunkAndRetryKeepsCommittedIdentities"
+    },
+    {
+      "prueba": "com.gastos.di.BankPerformanceTest#importOneThousandRows"
+    },
+    {
+      "prueba": "com.gastos.di.BankPerformanceTest#importTenThousandRows"
+    },
+    {
+      "prueba": "com.gastos.di.CategoryLearningIntegrationTest#historyReusesTheLatestCategoryForTheSameMerchantAndSkipsArchived"
+    },
+    {
+      "prueba": "com.gastos.di.CategoryLearningIntegrationTest#walletCaptureInheritsCategoriesFromMerchantHistory"
+    },
+    {
+      "prueba": "com.gastos.di.CategoryLearningIntegrationTest#seededRulesCategorizeKnownMerchantsAndInitializeIsIdempotent"
+    },
+    {
+      "prueba": "com.gastos.di.CommandOperationDatabaseTest#retryAfterChatTrimOrRecordDeletionNeverRecreatesMovement"
+    },
+    {
+      "prueba": "com.gastos.di.CommandOperationDatabaseTest#receiptFailureRollsBackMovementProductsAndOperationResult"
+    },
+    {
+      "prueba": "com.gastos.di.CommandOperationDatabaseTest#legacyIncomeKeepsOriginalTableIdentityTaxAndImageAcrossEdits"
+    },
+    {
+      "prueba": "com.gastos.di.CommandOperationDatabaseTest#concurrentRetrySavesOnceButTwoSeparateSubmissionsAreAllowed"
+    },
+    {
+      "prueba": "com.gastos.di.CommandOperationDatabaseTest#migration14To15PreservesDataAndCreatesDurableOperations"
+    },
+    {
+      "prueba": "com.gastos.di.CommandOperationDatabaseTest#documentSnapshotCannotMixAnInvoiceWithProductsFromAnotherEdit"
+    },
+    {
+      "prueba": "com.gastos.di.DeviceLargeBackupTest#completeArchiveReads320MiBAndCancellationPreservesLiveData"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#cancellationImmediatelyAfterDraftCommitKeepsItsFileAndRetryResumesTheSameDraft"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#receiptFourDaysBeforeBankPostingEnrichesTheSameExpenseWithoutDuplicatingIt"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#restoreKeepsEvidenceHistoricalRowsAndPendingDrafts"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#incompleteReceiptSavesDirectlyAndAtomicallyWithHashProtection"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#bankReceiptAndPayrollCandidatesIncludeSevenDaysButKeepWalletItsOriginalWindow"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#documentReceiptDoesNotPreventReplacingAnIncompleteResponse"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#receiptWithMissingIdentityAndUnfamiliarCurrencySavesWithoutChangingTheSource"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#failedChatWriteRollsBackFinancialRecordAndRetryCommitsBothOnce"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#payrollBreakdownAndDateProvenanceSurviveBackupRestore"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#migrationPreservesHistoricalDuplicatesTaxesAndImages"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#sameInvoiceOnAnotherPhotoWithDifferentCountrySpellingRequiresReview"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#editsExcludeSelfAndReindexWhileCrossTypeMatchesRequireReview"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#simultaneousInsertAndManualThenScanSaveExactlyOnceWithProducts"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureDatabaseTest#payrollAndIssuedInvoiceHaveOneIncomeReceiptUsingTheSavedAmount"
+    },
+    {
+      "prueba": "com.gastos.di.FinancialReportTest#filteredReportExcludesOtherMovementsAndTheirProducts"
+    },
+    {
+      "prueba": "com.gastos.di.FinancialReportTest#cancellationRemovesPartialOutputAndExpiryOnlyRemovesOldTemporaryReports"
+    },
+    {
+      "prueba": "com.gastos.di.FinancialReportTest#longPdfWrapsAndPaginatesAndCanBeRendered"
+    },
+    {
+      "prueba": "com.gastos.di.FinancialReportTest#detailedSyntheticMixedTaxesAndPayrollRendersEveryPage"
+    },
+    {
+      "prueba": "com.gastos.di.FinancialReportTest#csvContainsParentIdentityAndDateAndLegacyIncomeExactlyOnce"
+    },
+    {
+      "prueba": "com.gastos.di.Migration10To11Test#migrates_v10_schema_and_creates_restore_marker_table"
+    },
+    {
+      "prueba": "com.gastos.di.Migration11To12Test#preservesIdsProductsTaxAndRemoteReferencesAndGuardsLateUpdates"
+    },
+    {
+      "prueba": "com.gastos.di.Migration17To18Test#migra_sin_perder_datos_y_deja_espana_con_reglas_verificadas"
+    },
+    {
+      "prueba": "com.gastos.di.Migration17To18Test#conserva_tipos_y_nombre_del_impuesto_de_cada_pais"
+    },
+    {
+      "prueba": "com.gastos.di.Migration17To18Test#los_default_de_las_columnas_nuevas_son_los_de_la_entidad"
+    },
+    {
+      "prueba": "com.gastos.di.Migration18To19Test#recoversCorruptedDatabaseFromPreMigrationBackupAndMigratesToV19"
+    },
+    {
+      "prueba": "com.gastos.di.Migration18To19Test#migratesLegacyIngresoRowsDeduplicatingByDocumentUuidAndPreservingGasto"
+    },
+    {
+      "prueba": "com.gastos.di.Migration19To20Test#migratesFiscalClassificationAsUnknown"
+    },
+    {
+      "prueba": "com.gastos.di.Migration1To8Test#migratesFullChainToVersion8AndKeepsDataAccessible"
+    },
+    {
+      "prueba": "com.gastos.di.Migration20To21Test#migratesDocumentKindPercentagesAndBaseReview"
+    },
+    {
+      "prueba": "com.gastos.di.Migration4To5Test#migratesLegacyIncomeAndPreservesProductsInNotes"
+    },
+    {
+      "prueba": "com.gastos.di.Migration5To6Test#addsDriveMetadataWithoutQueuingExistingInvoices"
+    },
+    {
+      "prueba": "com.gastos.di.Migration6To7Test#migrates_v6_schema_and_keeps_financial_data"
+    },
+    {
+      "prueba": "com.gastos.di.Migration7To8Test#migrates_v7_schema_and_keeps_existing_data"
+    },
+    {
+      "prueba": "com.gastos.di.Migration8To9Test#migrates_v8_schema_and_keeps_existing_data"
+    },
+    {
+      "prueba": "com.gastos.di.Migration9To10Test#migrates_v9_schema_and_keeps_existing_data"
+    },
+    {
+      "prueba": "com.gastos.di.MovementListProjectionTest#lightweightExpenseIndexSearchesTenThousandRowsWithoutDecodingDocumentPayloads"
+    },
+    {
+      "prueba": "com.gastos.di.MovementListProjectionTest#incomeProjectionPreservesNumberLegacyIdentityAndCountsSharedUuidOnlyOnce"
+    },
+    {
+      "prueba": "com.gastos.di.OrganizationEditorSessionTest#errorRetainsDraftAndDoublePressCannotStartAnotherWrite"
+    },
+    {
+      "prueba": "com.gastos.di.OrganizationEditorSessionTest#successfulWriteClosesOnlyAfterPersistenceAndConsumesSuccessOnce"
+    },
+    {
+      "prueba": "com.gastos.di.OrganizationEditorSessionTest#recreatedSessionRestoresEveryFieldAndDirtyBaseline"
+    },
+    {
+      "prueba": "com.gastos.di.OrganizationStorageTest#deletedOrMovedRepeatingInstanceIsNotRegeneratedAndCanBeExplicitlyRecreated"
+    },
+    {
+      "prueba": "com.gastos.di.OrganizationStorageTest#editingDisabledRuleRetainsItsIdentityStateAndSingleRecord"
+    },
+    {
+      "prueba": "com.gastos.di.OrganizationStorageTest#duplicateNamesRemainScopedToKindAndParentAndArchivedRowsAreRecoverable"
+    },
+    {
+      "prueba": "com.gastos.di.OrganizationStorageTest#movingLimitIsAtomicRejectsOccupiedDestinationAndNeverOverwritesIt"
+    },
+    {
+      "prueba": "com.gastos.di.RemoteSyncOutboxDatabaseTest#opensDaoAndDeletesTestDatabase"
+    },
+    {
+      "prueba": "com.gastos.di.RemoteSyncOutboxMigrationTest#v3_discards_unconsented_and_unscoped_deletions_but_retains_uploads"
+    },
+    {
+      "prueba": "com.gastos.di.RemoteSyncOutboxMigrationTest#migrates_v1_outbox_to_operation_and_remote_file_columns"
+    },
+    {
+      "prueba": "com.gastos.di.TaxMigrationTest#newTaxDataRoundtripsThroughRoomEditingAndRestore"
+    },
+    {
+      "prueba": "com.gastos.di.TaxMigrationTest#migrationPreservesEveryOldColumnProductRelationAndSequence"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#republishedNoticeWithFreshTimestampDoesNotCreateASecondExpense"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#simultaneousRedeliveryIsIdempotentAndDifferentNoticesAreDistinctPayments"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#twoEqualButDifferentPaymentsAreBothRegistered"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#onlyNoticesSinceOptInSurviveReconnectAndReactivation"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#optOutPausesDurableNoticeAndNewOptInRequiresExplicitRetry"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#revokedPermissionDuringSaveRollsBackWithoutConsumingRetry"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#failedExpenseRetainsNormalizedEventAndRetriesOnceAfterDatabaseReopen"
+    },
+    {
+      "prueba": "com.gastos.di.WalletCaptureRecoveryTest#lateRepublishedPaymentFromWalletDoesNotCreateASecondExpense"
+    },
+    {
+      "prueba": "com.gastos.feature.ai.DocumentReaderAndroidTest#plainJsonKeepsPrintedFieldsOnAndroid"
+    },
+    {
+      "prueba": "com.gastos.feature.ai.DocumentReaderAndroidTest#mixedZeroAnd21PercentDoesNotRequireAnInventedGlobalVat"
+    },
+    {
+      "prueba": "com.gastos.feature.ai.DocumentReaderAndroidTest#validOcrResponseDoesNotTriggerUnnecessaryModelFallback"
+    },
+    {
+      "prueba": "com.gastos.feature.ai.DocumentReaderAndroidTest#missingDateStaysMissingInEvidenceWithoutBlockingCapture"
+    },
+    {
+      "prueba": "com.gastos.feature.ai.DocumentReaderAndroidTest#fencedJsonKeepsExplicitZeroAlongsideGeneralRate"
+    },
+    {
+      "prueba": "com.gastos.ReformGateOverrideInstrumentedTest#forceTrueAppliesAndNormalStartResetsTheOverride"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#categoryFiltersAreIndependentFromRulesAndSurviveReturningAndRecreation"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#onlyOneCategoryExpandsAndChildEditorKeepsItsParentWithLongLabels"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#enabledCaptureWithoutAndroidPermissionCanBeSwitchedOff"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#spanishTabsAndWalletConsentAreReadable"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#permissionRevocationKeepsActivationVisibleAndAllowsImmediateDisable"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#dirtyEditorKeepsFieldsAfterErrorsDismissalAndActivityRecreation"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#englishTabsAndWalletConsentAreReadable"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#darkThemeAndLargeEnglishTextRemainUsable"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#settingsOpensWalletDirectlyAndRetainsItAfterRecreation"
+    },
+    {
+      "prueba": "com.gastos.di.AutomationUiTest#androidPermissionAloneDoesNotEnableCapture"
+    },
+    {
+      "prueba": "com.gastos.di.BackupReportUiTest#spanishReportActionsAreGroupedAndVisible"
+    },
+    {
+      "prueba": "com.gastos.di.BackupReportUiTest#englishReportActionsAreGroupedAndVisible"
+    },
+    {
+      "prueba": "com.gastos.di.ChatJsonRegressionTest#historicalJsonIsHiddenWithoutReplayingOrDeletingHistory"
+    },
+    {
+      "prueba": "com.gastos.di.ChatJsonRegressionTest#invalidAndUnsupportedCommandsReturnReadableErrors"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureUiTest#unreadableAmountEnglishHasRetryWithoutPendingDocument"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureUiTest#unreadableAmountSpanishHasRetryWithoutPendingDocument"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureUiTest#savedReceiptAppearsLiveAndAfterRecreationSpanish"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureUiTest#savedReceiptAppearsLiveAndAfterRecreationEnglish"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentCaptureUiTest#failedReadStaysInChatWithoutDialog"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentTaxUiTest#expenseMixedTaxesSpanish"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentTaxUiTest#incomeSharedTaxesEnglish"
+    },
+    {
+      "prueba": "com.gastos.di.DocumentViewerUiTest#fullScreenPdfSupportsAccessibleZoomAndRestoresTheSelectedPage"
+    },
+    {
+      "prueba": "com.gastos.di.DraftRecoveryUiTest#invoiceWithDiscount"
+    },
+    {
+      "prueba": "com.gastos.di.DraftRecoveryUiTest#payrollWithDeductions"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialPolishUiTest#partialTotalKeepsItsExplanationAndRateRefreshAction"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialPolishUiTest#searchSurvivesRestorationAndExplicitCloseClearsTheQuery"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialPolishUiTest#singlePeriodControlRestoresAllPeriodsAndCancelDoesNotApplyChanges"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialUiTest#expenseAndIncomeSupportDirectEditingAndKeepReadOnlyDetails"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialUiTest#listPlusButtonsOpenManualFormsAndBackReturnsToTheSameList"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialUiTest#homeOpensLocalSpendingChatWithoutCredentials"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialUiTest#dashboardBotOpensChatAndManualFormRetainsInvalidDraft"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialUiTest#darkEnglishLargeTextUsesTheSameRealNavigation"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialUiTest#settingsConnectionsAndWidgetEditorNavigateWithoutDuplicatedActions"
+    },
+    {
+      "prueba": "com.gastos.di.EssentialUiTest#movementsPlusOpensBothManualFormsAndReturnsToMovements"
+    },
+    {
+      "prueba": "com.gastos.di.ManualCompactUiTest#expenseUsesOneKeyboardSafeSaveAndRevealsInvalidTaxWithoutLosingDraft"
+    },
+    {
+      "prueba": "com.gastos.di.ManualCompactUiTest#englishDarkSmallViewportAndLargeTextKeepTheSaveActionVisible"
+    },
+    {
+      "prueba": "com.gastos.di.ManualCompactUiTest#payrollTypeOpensItsFieldsAndInvalidGrossIsReportedLocally"
+    },
+    {
+      "prueba": "com.gastos.di.TaxPresentationUiTest#englishSummaryAndPdfTextShowEachRateOnce"
+    },
+    {
+      "prueba": "com.gastos.di.TaxPresentationUiTest#spanishSummaryAndPdfTextShowEachRateOnce"
+    },
+    {
+      "prueba": "com.gastos.di.WorkspaceUiTest#englishPersonalInMexicoCanSelectAnotherRegion"
+    },
+    {
+      "prueba": "com.gastos.di.WorkspaceUiTest#mexicoHasNoBusinessOptionAndKeepsItsOwnCurrency"
+    },
+    {
+      "prueba": "com.gastos.di.WorkspaceUiTest#separateLedgerCannotReuseLegacyBookOrBackupFiles"
+    }
+  ]
+}

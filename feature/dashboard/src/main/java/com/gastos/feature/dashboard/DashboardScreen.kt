@@ -106,7 +106,7 @@ fun DashboardScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val visibleWidgets = remember(uiState.widgetOrder, uiState.hiddenWidgets, hasLimits, uiState.isEditMode) {
-        uiState.widgetOrder.filter { it !in uiState.hiddenWidgets && (it != DashboardWidget.MONTHLY_LIMITS.id || hasLimits || uiState.isEditMode) }
+        uiState.widgetOrder.filter { DashboardWidget.fromId(it) != null && it !in uiState.hiddenWidgets && (it != DashboardWidget.MONTHLY_LIMITS.id || hasLimits || uiState.isEditMode) }
     }
 
     val hiddenWidgetsList = remember(uiState.hiddenWidgets) {
@@ -1218,7 +1218,7 @@ fun AnimatedBar(
 }
 
 @Composable
-private fun conversionText(summary: com.gastos.domain.model.ConversionSummary?, fallback: Double, fmt: (Double) -> String): String {
+internal fun conversionText(summary: com.gastos.domain.model.ConversionSummary?, fallback: Double, fmt: (Double) -> String): String {
     if (summary == null) return fmt(fallback)
     if (summary.amount == null) return stringResource(R.string.total_unavailable)
     return fmt(summary.amount!!) + if (summary.isPartial) " · " + stringResource(R.string.total_partial) else ""

@@ -48,7 +48,7 @@ import java.io.File
 sealed class ChatMessage {
     abstract val timestamp: Long
     data class User(val text: String, override val timestamp: Long = java.lang.System.currentTimeMillis()) : ChatMessage()
-    data class AI(val text: String, override val timestamp: Long = java.lang.System.currentTimeMillis()) : ChatMessage()
+    data class AI(val text: String, override val timestamp: Long = java.lang.System.currentTimeMillis(), val report: ReceiptReport? = null) : ChatMessage()
     data class System(val text: String, override val timestamp: Long = java.lang.System.currentTimeMillis()) : ChatMessage()
     data class Document(val id: Long, val text: String, override val timestamp: Long, val uuid: String? = null, val kind: String? = null) : ChatMessage()
 }
@@ -61,6 +61,7 @@ fun ChatbotScreen(
     onNavigateBack: () -> Unit = {},
     onOpenDocument: (com.gastos.domain.model.DocumentIdentity) -> Unit = {},
     onOpenReceipt: (String, String?) -> Unit = { _, _ -> },
+    onOpenProduct: (String, Long) -> Unit = { id, _ -> onOpenReceipt(id, "EXPENSE") },
     onManualEntry: (Boolean) -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     isAiIncludedEnabled: Boolean = true,
@@ -383,8 +384,15 @@ fun ChatbotScreen(
                 var showAiOptions by rememberSaveable { mutableStateOf(false) }
                 TextButton(
                     onClick = { showAiOptions = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) { Text(stringResource(R.string.chatbot_local_mode)) }
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.textButtonColors(containerColor = androidx.compose.ui.graphics.Color(0xFFDDF8EF),
+                        contentColor = androidx.compose.ui.graphics.Color(0xFF005840))
+                ) {
+                    Icon(Icons.Default.CheckCircle, null, Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.chatbot_local_mode))
+                }
                 if (showAiOptions) {
                     ModalBottomSheet(onDismissRequest = { showAiOptions = false }) {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -486,7 +494,9 @@ fun ChatbotScreen(
                     items(uiState.messages) { message ->
                         when (message) {
                             is ChatMessage.User -> UserMessageBubble(message.text)
-                            is ChatMessage.AI -> AIMessageBubble(
+                            is ChatMessage.AI -> if (message.report != null) {
+                                ReceiptReportCard(message.report, onOpenProduct, viewModel::comparePrevious)
+                            } else AIMessageBubble(
                                 text = message.text,
                                 onReport = { reportTarget = message.text }
                             )

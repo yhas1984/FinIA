@@ -21,12 +21,12 @@ data class CloudBackupStatus(
 class CloudBackupPreferences @Inject constructor(
     @ApplicationContext context: Context
 ) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(com.gastos.storage.LedgerSlot.file(PREFS_NAME), Context.MODE_PRIVATE)
     private var activeAccount: String? = prefs.getString("active_account", null)
     init {
         if (!prefs.getBoolean("account_scope_migrated", false)) {
             val legacyEnabled = prefs.getBoolean(KEY_ENABLED, false)
-            val knownAccount = context.getSharedPreferences(com.gastos.storage.UserLocalDataRegistry.SHEETS_SYNC_PREFERENCES, Context.MODE_PRIVATE)
+            val knownAccount = context.getSharedPreferences(com.gastos.storage.LedgerSlot.file(com.gastos.storage.UserLocalDataRegistry.SHEETS_SYNC_PREFERENCES), Context.MODE_PRIVATE)
                 .getString("last_account_key", null)?.takeIf(String::isNotBlank)
             prefs.edit {
                 putBoolean("account_scope_migrated", true)

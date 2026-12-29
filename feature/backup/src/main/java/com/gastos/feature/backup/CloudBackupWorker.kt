@@ -1,6 +1,7 @@
 package com.gastos.feature.backup
 
 import android.content.Context
+import com.gastos.storage.LedgerSlot
 import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -41,7 +42,13 @@ class CloudBackupWorker @AssistedInject constructor(
     private val preferences: CloudBackupPreferences
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        if (sheetsExportService.isSignedIn()) preferences.selectAccount(cloudBackupService.accountKey())
+        if (!LedgerSlot.current.ownsWork(inputData.getString(LedgerSlot.WORK_ORIGIN))) return Result.retry()
+        val expected = inputData.getString(CloudBackupScheduler.ACCOUNT)
+        if (sheetsExportService.isSignedIn()) {
+            val current = cloudBackupService.accountKey()
+            if (expected != null && expected != current) return Result.success()
+            preferences.selectAccount(current)
+        }
         if (!preferences.status().enabled) return Result.success()
         // La sesión vinculada puede seguir activa en el servidor aunque Play no tenga la compra
         // local. Se reverifica /v2 antes de decidir para no saltarse la copia de un suscriptor.
@@ -66,7 +73,8 @@ class CloudBackupWorker @AssistedInject constructor(
         }
         val operationAccount = cloudBackupService.accountKey()
         return try {
-            val backup = cloudBackupService.createBackup()
+            if (expected != null && operationAccount != expected) return Result.success()
+            val backup = cloudBackupService.createBackupFor(operationAccount)
             preferences.recordSuccess(backup.createdAt, backup.accountKey)
             if (backup.maintenancePending) preferences.recordError(appContext.getString(R.string.cloud_maintenance_pending), backup.accountKey)
             Result.success()

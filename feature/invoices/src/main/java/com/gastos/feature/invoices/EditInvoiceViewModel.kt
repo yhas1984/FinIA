@@ -249,7 +249,20 @@ class EditInvoiceViewModel @Inject constructor(
         runCatching { kotlinx.serialization.json.Json.decodeFromString(Invoice.serializer(), it) }.getOrNull()
     }
     private var baseline: EditInvoiceForm = savedStateHandle.get<EditInvoiceForm>("baseline") ?: _form.value
-    val hasChanges: Boolean get() = _form.value != baseline
+    private var lineChanges = savedStateHandle.get<String>("lineEdits")?.let {
+        kotlinx.serialization.json.Json.decodeFromString<List<Product>>(it)
+    }.orEmpty()
+    val hasChanges: Boolean get() = _form.value != baseline || lineChanges.isNotEmpty()
+
+    fun correctLine(product: Product, label: String, quantity: Double) {
+        if (_uiState.value.isSaving || quantity <= 0 || !quantity.isFinite() || label.isBlank()) return
+        val unit = product.subtotal / quantity
+        if (!unit.isFinite()) return
+        val corrected = product.copy(descripcion = label.trim(), cantidad = quantity, precioUnitario = unit)
+        lineChanges = lineChanges.filterNot { it.id == product.id } + corrected
+        savedStateHandle["lineEdits"] = kotlinx.serialization.json.Json.encodeToString(lineChanges)
+        _uiState.update { state -> state.copy(products = state.products.map { if (it.id == product.id) corrected else it }) }
+    }
     private fun rememberBaseline() { baseline = _form.value; savedStateHandle["baseline"] = baseline }
     private var duplicateForm: EditInvoiceForm? = null
     private var existingSubcategories: List<String?> = emptyList()
@@ -269,7 +282,7 @@ class EditInvoiceViewModel @Inject constructor(
         userProfileModePreference?.let { pref ->
             viewModelScope.launch {
                 pref.userProfileMode.collect { mode ->
-                    _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                    _uiState.update { it.copy(isAutonomo = mode == com.gastos.domain.model.UserProfileMode.AUTONOMO) }
                 }
             }
         }
@@ -279,7 +292,7 @@ class EditInvoiceViewModel @Inject constructor(
 
     private fun observeProducts(id: Long) {
         viewModelScope.launch {
-            try { productRepository.getProductsByInvoiceId(id).collect { rows -> _uiState.update { it.copy(products = rows) } } }
+            try { productRepository.getProductsByInvoiceId(id).collect { rows -> _uiState.update { it.copy(products = rows.map { row -> lineChanges.find { it.id == row.id } ?: row }) } } }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { _uiState.update { it.copy(error = failure.message ?: context.getString(com.gastos.common.R.string.manual_preferences_failed)) } }
         }
@@ -315,7 +328,7 @@ class EditInvoiceViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         defaultsReady = true,
-                        isAutonomo = userProfileModePreference?.userProfileMode?.value?.let { m -> m != com.gastos.domain.model.UserProfileMode.PARTICULAR } ?: isAutonomoMode,
+                        isAutonomo = userProfileModePreference?.userProfileMode?.value?.let { m -> m == com.gastos.domain.model.UserProfileMode.AUTONOMO } ?: isAutonomoMode,
                         error = null
                     )
                 }
@@ -1009,7 +1022,8 @@ class EditInvoiceViewModel @Inject constructor(
                 val saved = if (form.id == 0L) {
                     invoice.copy(id = invoiceRepository.insertInvoice(invoice))
                 } else {
-                    invoiceRepository.updateInvoice(invoice)
+                    if (lineChanges.isEmpty()) invoiceRepository.updateInvoice(invoice)
+                    else invoiceRepository.updateInvoiceLines(invoice, lineChanges)
                     invoice.copy(financialRevision = invoice.financialRevision + 1)
                 }
                 originalInvoice = saved

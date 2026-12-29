@@ -67,7 +67,7 @@ object PreMigrationDatabaseBackup {
         targetVersion: Int = AppDatabase.DATABASE_VERSION
     ): BackupResult {
         val dbFile = context.getDatabasePath(databaseName)
-        val backupRoot = File(context.noBackupFilesDir, BACKUP_DIR_NAME)
+        val backupRoot = File(context.noBackupFilesDir, com.gastos.storage.LedgerSlot.file(BACKUP_DIR_NAME))
         return backupIfNeeded(dbFile, backupRoot, targetVersion)
     }
 
@@ -126,7 +126,7 @@ object PreMigrationDatabaseBackup {
         }
     }
 
-    fun backupRoot(context: Context): File = File(context.noBackupFilesDir, BACKUP_DIR_NAME)
+    fun backupRoot(context: Context): File = File(context.noBackupFilesDir, com.gastos.storage.LedgerSlot.file(BACKUP_DIR_NAME))
 
     fun prepareForOpen(
         context: Context,

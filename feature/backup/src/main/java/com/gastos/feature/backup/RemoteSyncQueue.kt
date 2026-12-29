@@ -1,6 +1,7 @@
 package com.gastos.feature.backup
 
 import android.content.Context
+import com.gastos.storage.LedgerSlot
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -25,11 +26,12 @@ open class RemoteSyncQueue @Inject constructor(@ApplicationContext context: Cont
 
     private fun enqueue(delayMillis: Long, name: String, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<RemoteSyncWorker>()
+            .setInputData(androidx.work.workDataOf(LedgerSlot.WORK_ORIGIN to LedgerSlot.current.name))
             .setConstraints(networkConstraints())
             .setInitialDelay(delayMillis.coerceAtLeast(0), java.util.concurrent.TimeUnit.MILLISECONDS)
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, java.util.concurrent.TimeUnit.SECONDS)
             .build()
-        workManager.enqueueUniqueWork(name, policy, request)
+        workManager.enqueueUniqueWork(LedgerSlot.file(name), policy, request)
     }
 
     private fun networkConstraints() = Constraints.Builder()

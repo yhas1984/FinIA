@@ -285,7 +285,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun updateDefaultCountry(country: String) {
-        if (country !in com.gastos.domain.model.SUPPORTED_FISCAL_COUNTRIES) return
+        if (country !in java.util.Locale.getISOCountries()) return
         viewModelScope.launch { settingsRepository.updateDefaultCountry(country) }
     }
 
@@ -402,6 +402,20 @@ class SettingsViewModel @Inject constructor(
 
     fun setPendingPaywall(pending: Boolean) {
         viewModelScope.launch { settingsRepository.setPendingPaywall(pending) }
+    }
+
+    fun startSpace(mode: com.gastos.domain.model.UserProfileMode, country: String, currency: String, businessName: String?) {
+        viewModelScope.launch { settingsRepository.startSpace(mode, country, currency, businessName) }
+    }
+
+    fun saveBudget(currency: String, amount: Double?) {
+        viewModelScope.launch { settingsRepository.saveBudget(currency, amount) }
+    }
+
+    suspend fun openOtherSpace(businessName: String?) = settingsRepository.openOtherSpace(businessName)
+
+    fun renameBusiness(name: String) {
+        viewModelScope.launch { settingsRepository.renameBusiness(name) }
     }
 
     fun updateUserProfileMode(mode: com.gastos.domain.model.UserProfileMode) {

@@ -60,7 +60,10 @@ class DriveIdentityTest {
             every { id } returns "account-A"
             every { account } returns mockk<Account>()
         }
-        sheets = mockk { every { getLastSignedInAccount() } returns account }
+        sheets = mockk {
+            every { getLastSignedInAccount() } returns account
+            coEvery { remoteLedger() } returns RemoteLedger(com.gastos.domain.model.UserProfileMode.PARTICULAR)
+        }
         invoices = mockk {
             coEvery { getInvoiceById(7) } answers { invoice }
             coEvery { updateImageSync(any(), any(), any(), any()) } answers {
