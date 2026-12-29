@@ -51,6 +51,8 @@ class ManualCompactUiTest {
         compose.onNodeWithText(text(if (income) com.gastos.feature.chatbot.R.string.manual_income else com.gastos.feature.chatbot.R.string.manual_expense)).performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
     }
+    @get:org.junit.Rule val fiscalEnvironment = FiscalUiEnvironment()
+
     @Before
     fun seedProfile() {
         org.junit.Assume.assumeTrue("Use -PisolatedUiTests=true", context.packageName == "com.gastos.ingresos.uitest.dev")

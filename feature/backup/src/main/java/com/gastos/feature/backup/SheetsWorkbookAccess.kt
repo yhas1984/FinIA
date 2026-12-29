@@ -7,7 +7,7 @@ import com.google.api.services.drive.model.File
 internal object SheetsWorkbookAccess {
     fun read(drive: Drive, id: String): File {
         val file: File = try {
-            drive.files().get(id).setFields("id,mimeType,trashed,appProperties").execute()
+            drive.files().get(id).setFields("id,mimeType,trashed,appProperties,ownedByMe,shared,capabilities(canEdit)").execute()
         } catch (error: GoogleJsonResponseException) {
             if (error.statusCode == 404) throw IllegalStateException("SHEETS_LINK_UNAVAILABLE", error)
             throw error

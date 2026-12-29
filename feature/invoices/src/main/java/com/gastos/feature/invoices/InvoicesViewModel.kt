@@ -101,7 +101,7 @@ class InvoicesViewModel @Inject constructor(
         }
         viewModelScope.launch {
             userProfileModePreference?.userProfileMode?.collect { mode ->
-                _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                _uiState.update { it.copy(isAutonomo = mode == com.gastos.domain.model.UserProfileMode.AUTONOMO) }
             }
         }
     }

@@ -212,8 +212,8 @@ private fun SpecialOperation.humanLabel(): String = when (this) {
 
 /** Etiquetas cortas para la tarjeta de ajustes. */
 fun FiscalTerritory.label(): String = when (this) {
-    FiscalTerritory.COMUN -> "Común (Península y Baleares)"
-    FiscalTerritory.CANARIAS -> "Canarias"
+    FiscalTerritory.COMUN -> DisplayRegion.text("Común (Península y Baleares)", "Common territory (mainland and Balearic Islands)")
+    FiscalTerritory.CANARIAS -> DisplayRegion.text("Canarias", "Canary Islands")
     FiscalTerritory.CEUTA -> "Ceuta"
     FiscalTerritory.MELILLA -> "Melilla"
     FiscalTerritory.BIZKAIA -> "Bizkaia"
@@ -223,42 +223,42 @@ fun FiscalTerritory.label(): String = when (this) {
 }
 
 fun FiscalContributorType.label(): String = when (this) {
-    FiscalContributorType.PARTICULAR -> "Particular"
-    FiscalContributorType.AUTONOMO_PF -> "Autónomo persona física"
-    FiscalContributorType.SOCIEDAD -> "Sociedad"
-    FiscalContributorType.ENTIDAD_ATRIBUCION -> "Entidad en atribución"
+    FiscalContributorType.PARTICULAR -> DisplayRegion.text("Particular", "Individual")
+    FiscalContributorType.AUTONOMO_PF -> DisplayRegion.text("Autónomo persona física", "Self-employed individual")
+    FiscalContributorType.SOCIEDAD -> DisplayRegion.text("Sociedad", "Company")
+    FiscalContributorType.ENTIDAD_ATRIBUCION -> DisplayRegion.text("Entidad en atribución", "Income attribution entity")
 }
 
 fun FiscalActivityType.label(): String = when (this) {
-    FiscalActivityType.PROFESIONAL -> "Profesional"
-    FiscalActivityType.EMPRESARIAL -> "Empresarial"
-    FiscalActivityType.AGRICOLA -> "Agrícola, ganadera o pesquera"
-    FiscalActivityType.MIXTA -> "Mixta"
+    FiscalActivityType.PROFESIONAL -> DisplayRegion.text("Profesional", "Professional")
+    FiscalActivityType.EMPRESARIAL -> DisplayRegion.text("Empresarial", "Business")
+    FiscalActivityType.AGRICOLA -> DisplayRegion.text("Agrícola, ganadera o pesquera", "Farming, livestock or fishing")
+    FiscalActivityType.MIXTA -> DisplayRegion.text("Mixta", "Mixed")
 }
 
 fun IrpfRegime.label(): String = when (this) {
-    IrpfRegime.ED_NORMAL -> "Estimación directa normal"
-    IrpfRegime.ED_SIMPLIFICADA -> "Estimación directa simplificada"
-    IrpfRegime.MODULOS -> "Módulos"
+    IrpfRegime.ED_NORMAL -> DisplayRegion.text("Estimación directa normal", "Standard direct assessment")
+    IrpfRegime.ED_SIMPLIFICADA -> DisplayRegion.text("Estimación directa simplificada", "Simplified direct assessment")
+    IrpfRegime.MODULOS -> DisplayRegion.text("Módulos", "Objective assessment")
 }
 
 fun VatRegime.label(): String = when (this) {
-    VatRegime.GENERAL -> "IVA general"
-    VatRegime.SIMPLIFICADO -> "IVA simplificado"
-    VatRegime.RECARGO -> "Recargo de equivalencia"
-    VatRegime.REAGP -> "Régimen especial agrario (REAGP)"
-    VatRegime.CRITERIO_CAJA -> "Criterio de caja"
+    VatRegime.GENERAL -> DisplayRegion.text("IVA general", "General VAT")
+    VatRegime.SIMPLIFICADO -> DisplayRegion.text("IVA simplificado", "Simplified VAT")
+    VatRegime.RECARGO -> DisplayRegion.text("Recargo de equivalencia", "Equivalence surcharge")
+    VatRegime.REAGP -> DisplayRegion.text("Régimen especial agrario (REAGP)", "Special agricultural scheme (REAGP)")
+    VatRegime.CRITERIO_CAJA -> DisplayRegion.text("Criterio de caja", "Cash accounting")
     VatRegime.REDA -> "REDA 2027"
 }
 
 fun SpecialOperation.label(): String = when (this) {
-    SpecialOperation.INTRACOMUNITARIA -> "Intracomunitarias"
-    SpecialOperation.EXPORTACION -> "Exportaciones"
+    SpecialOperation.INTRACOMUNITARIA -> DisplayRegion.text("Intracomunitarias", "Intra-EU transactions")
+    SpecialOperation.EXPORTACION -> DisplayRegion.text("Exportaciones", "Exports")
     SpecialOperation.ISP -> "ISP"
     SpecialOperation.OSS -> "OSS"
-    SpecialOperation.EXENTAS_ART20 -> "Exentas art. 20"
-    SpecialOperation.PRORRATA -> "Prorrata"
-    SpecialOperation.CERO_GRAVADO -> "0 % gravado"
-    SpecialOperation.CLIENTES_CANARIAS_CEUTA_MELILLA -> "Clientes Canarias/Ceuta/Melilla"
-    SpecialOperation.CLIENTES_FUERA_ESPANA -> "Clientes fuera de España"
+    SpecialOperation.EXENTAS_ART20 -> DisplayRegion.text("Exentas art. 20", "Art. 20 exemptions")
+    SpecialOperation.PRORRATA -> DisplayRegion.text("Prorrata", "Pro rata")
+    SpecialOperation.CERO_GRAVADO -> DisplayRegion.text("0 % gravado", "Zero-rated")
+    SpecialOperation.CLIENTES_CANARIAS_CEUTA_MELILLA -> DisplayRegion.text("Clientes Canarias/Ceuta/Melilla", "Customers in Canary Islands, Ceuta or Melilla")
+    SpecialOperation.CLIENTES_FUERA_ESPANA -> DisplayRegion.text("Clientes fuera de España", "Customers outside Spain")
 }

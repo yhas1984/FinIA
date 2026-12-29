@@ -1098,6 +1098,7 @@ private fun CloudBackupRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
+            if (backup.legacy) Text(stringResource(R.string.legacy_ledger))
             Text(
                 text = dateFormat.format(Date(backup.createdAt)),
                 style = MaterialTheme.typography.bodyMedium,

@@ -36,6 +36,8 @@ object TransactionCategories {
     )
 
     private val expenseAliasesEn = mapOf(
+        "Alimentación y Supermercado" to "Alimentación",
+        "Food and Groceries" to "Alimentación",
         "Food" to "Alimentación",
         "Housing" to "Vivienda",
         "Transport" to "Transporte",
@@ -234,7 +236,11 @@ object TransactionCategories {
             normalizeKey(category)?.let { key -> labelsByKey[key] = category }
         }
         existing.forEach { category ->
-            val normalized: String = normalizeCategory(category) ?: return@forEach
+            val normalized = when (defaults) {
+                defaultExpenseCategories -> canonicalExpenseCategory(category)
+                defaultIncomeCategories -> canonicalIncomeCategory(category)
+                else -> normalizeCategory(category)
+            } ?: return@forEach
             val key: String = normalizeKey(normalized) ?: return@forEach
             labelsByKey.putIfAbsent(key, normalized)
         }

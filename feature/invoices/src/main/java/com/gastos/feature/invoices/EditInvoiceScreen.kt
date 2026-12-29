@@ -1,5 +1,7 @@
 package com.gastos.feature.invoices
 
+import com.gastos.domain.model.DisplayRegion.text as bilingual
+
 import com.gastos.common.LocalizedNumbers
 import com.gastos.common.SaveState
 import com.gastos.domain.model.FiscalActivity
@@ -135,7 +137,7 @@ fun EditInvoiceScreen(
             val totalVal = LocalizedNumbers.parse(form.total, locale) ?: 0.0
             val vatVal = if (form.vatEnabled) LocalizedNumbers.parse(form.ivaPercent, locale) else null
             val savedId = uiState.lastSavedInvoiceId ?: invoiceId
-            onSaved(savedId, form.proveedor.ifBlank { "Sin proveedor" }, totalVal, form.moneda, vatVal, form.fecha)
+            onSaved(savedId, form.proveedor.ifBlank { bilingual("Sin proveedor", "No merchant") }, totalVal, form.moneda, vatVal, form.fecha)
             viewModel.clearSaveResult()
             onNavigateBack()
         }
@@ -163,7 +165,7 @@ fun EditInvoiceScreen(
     val canSave = uiState.defaultsReady && !uiState.isLoading && !uiState.isSaving && (totalValue != null && totalValue > 0.0)
     val saveDescription = stringResource(R.string.save)
     val headerTitle = when {
-        invoiceId <= 0 -> "Nuevo gasto"
+        invoiceId <= 0 -> bilingual("Nuevo gasto", "New expense")
         form.entryKind == ExpenseEntryKind.TICKET -> stringResource(R.string.edit_ticket)
         else -> stringResource(R.string.edit_invoice)
     }
@@ -172,7 +174,7 @@ fun EditInvoiceScreen(
         topBar = {
             EssentialHeader(headerTitle, { requestBack() }) {
                 IconButton(onClick = onScanWithAi, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = "Escanear con IA")
+                    Icon(Icons.Default.PhotoCamera, contentDescription = bilingual("Escanear con IA", "Scan with AI"))
                 }
             }
         },
@@ -209,13 +211,13 @@ fun EditInvoiceScreen(
             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.5f) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EntryKindChoice(
-                        label = "Factura recibida",
+                        label = bilingual("Factura recibida", "Purchase invoice"),
                         selected = form.entryKind == ExpenseEntryKind.FACTURA_RECIBIDA,
                         enabled = !uiState.isSaving,
                         onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_RECIBIDA, locale) }
                     )
                     EntryKindChoice(
-                        label = "Ticket",
+                        label = bilingual("Ticket", "Receipt"),
                         selected = form.entryKind == ExpenseEntryKind.TICKET,
                         enabled = !uiState.isSaving,
                         onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) }
@@ -229,21 +231,21 @@ fun EditInvoiceScreen(
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         enabled = !uiState.isSaving,
                         colors = brandSegmentedButtonColors()
-                    ) { Text("Factura recibida") }
+                    ) { Text(bilingual("Factura recibida", "Purchase invoice")) }
                     SegmentedButton(
                         selected = form.entryKind == ExpenseEntryKind.TICKET,
                         onClick = { viewModel.selectEntryKind(ExpenseEntryKind.TICKET, locale) },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         enabled = !uiState.isSaving,
                         colors = brandSegmentedButtonColors()
-                    ) { Text("Ticket") }
+                    ) { Text(bilingual("Ticket", "Receipt")) }
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FilterChip(
                     selected = form.entryKind == ExpenseEntryKind.FACTURA_SIMPLIFICADA,
                     onClick = { viewModel.selectEntryKind(ExpenseEntryKind.FACTURA_SIMPLIFICADA, locale) },
-                    label = { Text("Simplificada con NIF") },
+                    label = { Text(bilingual("Simplificada con NIF", "Simplified invoice with tax ID")) },
                     enabled = !uiState.isSaving,
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = brandFilterChipColors()
@@ -251,7 +253,7 @@ fun EditInvoiceScreen(
                 FilterChip(
                     selected = form.entryKind == ExpenseEntryKind.DESCONOCIDA,
                     onClick = { viewModel.selectEntryKind(ExpenseEntryKind.DESCONOCIDA, locale) },
-                    label = { Text("Tipo desconocido") },
+                    label = { Text(bilingual("Tipo desconocido", "Unknown type")) },
                     enabled = !uiState.isSaving,
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = brandFilterChipColors()
@@ -262,8 +264,8 @@ fun EditInvoiceScreen(
             ) {
                 Text(
                     if (form.entryKind == ExpenseEntryKind.DESCONOCIDA)
-                        "Tipo de justificante desconocido: el IVA no se deducirá hasta que indiques una factura con tu NIF."
-                    else "Sin NIF del destinatario: el IVA no será deducible.",
+                        bilingual("Tipo de justificante desconocido: el IVA no se deducirá hasta que indiques una factura con tu NIF.", "Unknown document type. Enter an invoice with your tax ID to include VAT.")
+                    else bilingual("Sin NIF del destinatario: el IVA no será deducible.", "The recipient tax ID is missing. VAT will be excluded."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -278,12 +280,12 @@ fun EditInvoiceScreen(
                     enabled = !uiState.isSaving,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("${form.moneda} · Cambiar")
+                    Text(bilingual("${form.moneda} · Cambiar", "${form.moneda} · Change"))
                 }
             }
             if (!form.moneda.equals("EUR", ignoreCase = true)) {
                 Text(
-                    text = "El resumen se calculará en ${form.moneda}",
+                    text = bilingual("El resumen se calculará en ${form.moneda}", "Summary currency · ${form.moneda}"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -292,9 +294,9 @@ fun EditInvoiceScreen(
             // 3. FiscalRow visible bajo Total (IVA + IRPF + resumen Base/IVA) solo en Autónomo
             if (uiState.isAutonomo) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Actividad", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(bilingual("Actividad", "Business"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(FiscalActivity.BUSINESS to "Actividad", FiscalActivity.PERSONAL to "Personal", FiscalActivity.UNKNOWN to "Sin clasificar").forEach { (value, label) ->
+                    listOf(FiscalActivity.BUSINESS to bilingual("Actividad", "Business"), FiscalActivity.PERSONAL to "Personal", FiscalActivity.UNKNOWN to bilingual("Sin clasificar", "Unclassified")).forEach { (value, label) ->
                         FilterChip(
                             selected = form.activityScope == value.name,
                             onClick = { viewModel.updateActivityScope(value) },
@@ -319,9 +321,9 @@ fun EditInvoiceScreen(
                         )
                     }
                     listOf(
-                        TaxTreatment.EXEMPT to "Exenta art. 20",
-                        TaxTreatment.OUT_OF_SCOPE to "Cliente fuera de España",
-                        TaxTreatment.UNKNOWN to "Sin identificar"
+                        TaxTreatment.EXEMPT to bilingual("Exenta art. 20", "Exempt under Art. 20"),
+                        TaxTreatment.OUT_OF_SCOPE to bilingual("Cliente fuera de España", "Customer outside Spain"),
+                        TaxTreatment.UNKNOWN to bilingual("Sin identificar", "Unknown")
                     ).forEach { (treatment, label) ->
                         FilterChip(
                             selected = form.vatTreatment == treatment.name,
@@ -337,9 +339,9 @@ fun EditInvoiceScreen(
                 if (nonTaxable) {
                     Text(
                         text = if (form.vatTreatment == TaxTreatment.EXEMPT.name) {
-                            "No incluida en el resultado de IVA: operación exenta."
+                            bilingual("No incluida en el resultado de IVA: operación exenta.", "Exempt transaction excluded from VAT.")
                         } else {
-                            "No incluida en el resultado de IVA: operación no sujeta."
+                            bilingual("No incluida en el resultado de IVA: operación no sujeta.", "Outside the scope of VAT.")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -347,13 +349,13 @@ fun EditInvoiceScreen(
                 } else if (!form.vatEnabled) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "Este ticket no entrará en el resumen de IVA.",
+                            text = bilingual("Este ticket no entrará en el resumen de IVA.", "This receipt will be excluded from the VAT summary."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { viewModel.selectVatPreset(21.0, locale) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("Añadir IVA")
+                            Text(bilingual("Añadir IVA", "Add VAT"))
                         }
                     }
                 }
@@ -373,7 +375,7 @@ fun EditInvoiceScreen(
                     FilterChip(
                         selected = form.withholdingState == WithholdingState.UNKNOWN.name,
                         onClick = { viewModel.markWithholdingUnknown() },
-                        label = { Text("Sin identificar") },
+                        label = { Text(bilingual("Sin identificar", "Unknown")) },
                         enabled = !uiState.isSaving,
                         modifier = Modifier.heightIn(min = 48.dp),
                         colors = brandFilterChipColors()
@@ -387,7 +389,7 @@ fun EditInvoiceScreen(
                 val forcedNo = activity == FiscalActivity.PERSONAL || nonTaxable
                 if (deductibleApplies) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(VatDeductible.YES to "Sí", VatDeductible.NO to "No", VatDeductible.UNKNOWN to "Sin identificar").forEach { (value, label) ->
+                        listOf(VatDeductible.YES to bilingual("Sí", "Yes"), VatDeductible.NO to "No", VatDeductible.UNKNOWN to bilingual("Sin identificar", "Unknown")).forEach { (value, label) ->
                             FilterChip(
                                 selected = form.vatDeductible == value.name,
                                 onClick = { viewModel.updateVatDeductible(value) },
@@ -399,7 +401,7 @@ fun EditInvoiceScreen(
                         }
                     }
                     if (form.vatDeductible != VatDeductible.NO.name) {
-                        Text("Afectación", style = MaterialTheme.typography.labelMedium,
+                        Text(if (locale.language == "en") "Business use" else "Afectación", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -414,23 +416,48 @@ fun EditInvoiceScreen(
                             FilterChip(
                                 selected = form.vatDeductiblePct == "50" && form.irpfDeductiblePct == "0",
                                 onClick = { viewModel.updateDeductiblePercentages(50, 0) },
-                                label = { Text("Turismo 50 % IVA · 0 % IRPF") },
+                                label = { Text(if (locale.language == "en") "Car · VAT 50% · IRPF 0%" else "Turismo 50 % IVA · 0 % IRPF") },
                                 enabled = !uiState.isSaving,
                                 modifier = Modifier.heightIn(min = 48.dp),
                                 colors = brandFilterChipColors()
                             )
                         }
                     }
+                    if (form.vatDeductible != VatDeductible.NO.name) {
+                        var showMixed by remember { mutableStateOf(false) }
+                        val english = locale.language == "en"
+                        TextButton(onClick = { showMixed = true }, enabled = !uiState.isSaving) {
+                            Text((if (english) "Mixed use" else "Uso mixto") +
+                                " · IVA ${form.vatDeductiblePct}% · IRPF ${form.irpfDeductiblePct}%")
+                        }
+                        if (showMixed) {
+                            var vat by remember { mutableStateOf(form.vatDeductiblePct) }
+                            var irpf by remember { mutableStateOf(form.irpfDeductiblePct) }
+                            AlertDialog(onDismissRequest = { showMixed = false },
+                                title = { Text(if (english) "Deductible share" else "Porcentaje deducible") },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(vat, { vat = it }, label = { Text("IVA (%)") })
+                                        OutlinedTextField(irpf, { irpf = it }, label = { Text("IRPF (%)") })
+                                    }
+                                }, confirmButton = {
+                                    Button(enabled = vat.toIntOrNull() in 0..100 && irpf.toIntOrNull() in 0..100,
+                                        onClick = { viewModel.updateDeductiblePercentages(vat.toInt(), irpf.toInt()); showMixed = false }) {
+                                        Text(if (english) "Apply" else "Aplicar")
+                                    }
+                                })
+                        }
+                    }
                     if (form.entryKind == ExpenseEntryKind.TICKET) {
-                        Text("Ticket: pide factura con tu NIF para deducir el IVA.",
+                        Text(bilingual("Ticket: pide factura con tu NIF para deducir el IVA.", "Request an invoice with your tax ID to review VAT deductibility."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error)
                     }
                 } else {
                     Text(
                         text = when {
-                            forcedNo -> "No aplica"
-                            else -> "Sin identificar"
+                            forcedNo -> bilingual("No aplica", "Not applicable")
+                            else -> bilingual("Sin identificar", "Unknown")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -646,11 +673,32 @@ fun EditInvoiceScreen(
             }
             if (uiState.products.isNotEmpty()) EssentialSection(stringResource(com.gastos.common.R.string.essential_products)) {
                 uiState.products.forEach { product ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    var editing by remember(product.id) { mutableStateOf(false) }
+                    val es = locale.language == "es"
+                    TextButton(onClick = { editing = true }, enabled = !uiState.isSaving) {
                         Text(product.descripcion, Modifier.weight(1f))
-                        Text(com.gastos.domain.model.formatMoney(product.subtotal, form.moneda, locale))
+                        Text(com.gastos.domain.model.formatMoney(product.totalIncludingTax ?: product.subtotal, form.moneda) +
+                            if (product.totalIncludingTax != null) "" else if (es) " (sin impuestos)" else " (before tax)")
                     }
-                    com.gastos.common.TaxBreakdownSummary(product.taxes, form.moneda)
+                    if (editing) {
+                        var name by remember { mutableStateOf(product.descripcion) }
+                        var units by remember { mutableStateOf(product.cantidad.toString()) }
+                        val quantity = units.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+                        AlertDialog(onDismissRequest = { editing = false },
+                            title = { Text(if (es) "Corregir producto" else "Correct item") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(name, { name = it }, label = { Text(if (es) "Producto" else "Item") })
+                                    OutlinedTextField(units, { units = it }, label = { Text(if (es) "Cantidad" else "Quantity") })
+                                    Text(if (es) "Se conserva el importe pagado y se recalcula el precio por unidad."
+                                        else "The amount paid stays the same. The unit price is recalculated.")
+                                }
+                            }, confirmButton = {
+                                Button({ viewModel.correctLine(product, name, requireNotNull(quantity)); editing = false },
+                                    enabled = name.isNotBlank() && quantity != null) { Text(if (es) "Aplicar" else "Apply") }
+                            }, dismissButton = { TextButton({ editing = false }) { Text(if (es) bilingual("Cancelar", "Cancel") else "Cancel") } })
+                    }
+                    if (uiState.isAutonomo) com.gastos.common.TaxBreakdownSummary(product.taxes, form.moneda)
                 }
             }
             uiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -672,17 +720,17 @@ fun EditInvoiceScreen(
     if (showNoProviderConfirm) {
         AlertDialog(
             onDismissRequest = { showNoProviderConfirm = false },
-            title = { Text("Guardar sin proveedor") },
-            text = { Text("¿Quieres guardar este gasto como «Sin proveedor»? Se marcará así en la exportación.") },
+            title = { Text(bilingual("Guardar sin proveedor", "Save without merchant")) },
+            text = { Text(bilingual("¿Quieres guardar este gasto como «Sin proveedor»? Se marcará así en la exportación.", "Save as “No merchant”? This label will appear in the export.")) },
             confirmButton = {
                 Button(onClick = {
                     showNoProviderConfirm = false
-                    viewModel.updateProveedor("Sin proveedor")
+                    viewModel.updateProveedor(bilingual("Sin proveedor", "No merchant"))
                     viewModel.saveInvoice(locale)
-                }) { Text("Guardar igualmente") }
+                }) { Text(bilingual("Guardar igualmente", "Save anyway")) }
             },
             dismissButton = {
-                TextButton(onClick = { showNoProviderConfirm = false }) { Text("Añadir proveedor") }
+                TextButton(onClick = { showNoProviderConfirm = false }) { Text(bilingual("Añadir proveedor", "Add merchant")) }
             }
         )
     }

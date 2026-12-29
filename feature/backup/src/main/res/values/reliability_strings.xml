@@ -52,4 +52,6 @@
     <string name="sheets_error_account">Conecta la cuenta Google vinculada al libro y concede los permisos necesarios.</string>
     <string name="sheets_error_network">No se pudo conectar con Google. Los cambios siguen pendientes y se pueden reintentar.</string>
     <string name="sheets_error_generic">No se completó la sincronización. Los datos locales se conservan; vuelve a intentarlo.</string>
+    <string name="legacy_ledger">Copia antigua sin espacio identificado. Confirma el espacio antes de restaurar.</string>
+    <string name="other_ledger">Este archivo no corresponde al espacio abierto. Comprueba el espacio y el enlace.</string>
 </resources>

@@ -19,6 +19,7 @@ internal fun sheetsErrorMessage(context: Context, code: String?): String? {
         code == "SHEETS_RECOVERY_CHANGED" -> R.string.sheets_recovery_changed
         code.startsWith("SHEETS_RECOVERY_") -> R.string.sheets_recovery_unavailable
         code == "SHEETS_APPEARANCE_MEMORY" -> R.string.sheets_error_appearance_memory
+        code.startsWith("SHEETS_OTHER_SPACE") -> R.string.other_ledger
         code.startsWith("SHEETS_OTHER_DEVICE") -> R.string.sheets_error_other_device
         code.startsWith("SHEETS_NEWER_SCHEMA") || code.startsWith("SHEETS_UNKNOWN_SCHEMA") || code.startsWith("SHEETS_APPEARANCE_NEWER") || code.startsWith("SHEETS_APPEARANCE_UNKNOWN") -> R.string.sheets_error_version
         code == "SHEETS_AMBIGUOUS_CREATION" -> R.string.sheets_error_ambiguous_creation

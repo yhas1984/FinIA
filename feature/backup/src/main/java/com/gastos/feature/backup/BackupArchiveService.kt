@@ -284,6 +284,11 @@ class BackupArchiveService @Inject constructor(
             val missingImages = restored.payload.imageFileNames - restored.images.keys
             require(header.mode == BackupMode.DATA_ONLY || missingImages.isEmpty()) { "El backup no contiene todas las imágenes declaradas." }
             val previousSettings = settingsProvider.snapshotSettings()
+            val incomingRole = restored.payload.settings.ledgerRole
+            require(incomingRole == null || previousSettings.ledgerRole == null || incomingRole == previousSettings.ledgerRole) {
+                if (java.util.Locale.getDefault().language == "es") "Abre el espacio de origen para restaurar esta copia."
+                else "Open the original space to restore this backup."
+            }
             val previousDataset = dataRepository.snapshot()
             val restoreId = UUID.randomUUID().toString()
             val capturedDestination = sheetsLinkStore?.lastDestination()

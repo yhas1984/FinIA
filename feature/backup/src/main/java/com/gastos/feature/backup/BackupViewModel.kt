@@ -196,7 +196,7 @@ class BackupViewModel @Inject constructor(
         refreshFiscalSummary()
         viewModelScope.launch {
             userProfileModePreference?.userProfileMode?.collect { mode ->
-                _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                _uiState.update { it.copy(isAutonomo = mode == com.gastos.domain.model.UserProfileMode.AUTONOMO) }
             }
         }
         // Si el usuario cambia el país fiscal o la moneda, el informe se recalcula solo. Antes se
@@ -576,7 +576,7 @@ class BackupViewModel @Inject constructor(
         val chars = password.toCharArray()
         val sourceLabel = when (pending) {
             is PendingBackupRestore.Manual -> context.getString(R.string.backup_file_label)
-            is PendingBackupRestore.Cloud -> pending.backup.name
+            is PendingBackupRestore.Cloud -> if (pending.backup.legacy) context.getString(R.string.legacy_ledger) else pending.backup.name
         }
         val started = restoreCoordinator.start(viewModelScope, sourceLabel) {
             _uiState.update { it.copy(error = null) }
@@ -588,7 +588,7 @@ class BackupViewModel @Inject constructor(
                         ?: error(context.getString(R.string.backup_open_selected_failed))
                     is PendingBackupRestore.Cloud -> {
                         restoreCoordinator.updateStage(context.getString(R.string.restore_stage_downloading))
-                        downloaded = cloudBackupService.downloadBackup(pending.backup.fileId)
+                        downloaded = cloudBackupService.downloadBackup(pending.backup.fileId, pending.backup.legacy)
                         requireNotNull(downloaded).inputStream()
                     }
                 }
@@ -820,8 +820,10 @@ class BackupViewModel @Inject constructor(
         setFiscalPeriod(year, month)
     }
 
-    fun shareExpenseLedgerCsv(onExportGenerated: () -> Unit = {}) {
-        if (_uiState.value.isExporting) return
+    fun shareExpenseLedgerCsv(onExportGenerated: () -> Unit = {}) = shareLedger(false, onExportGenerated)
+
+    fun shareLedger(income: Boolean, onExportGenerated: () -> Unit = {}) {
+        if (_uiState.value.isExporting || !_uiState.value.isAutonomo) return
         if (!premiumStatus.isPremium.value) {
             _uiState.update { it.copy(exportResult = BackupResult(false, context.getString(R.string.fiscal_premium_required))) }
             return
@@ -831,14 +833,17 @@ class BackupViewModel @Inject constructor(
             try {
                 fiscalRefreshJob?.join()
                 val summary = _uiState.value.fiscalSummary ?: throw IllegalStateException(context.getString(R.string.fiscal_empty))
+                val period = VatPeriodCalculator.quarterOf(summary.period.startInclusive, java.util.TimeZone.getTimeZone("Europe/Madrid"))
+                val cutoff = System.currentTimeMillis() + 1
+                check(period.startInclusive < cutoff) { context.getString(R.string.fiscal_empty) }
                 val filter = com.gastos.domain.model.ReportFilter(
-                    startInclusive = summary.period.startInclusive,
-                    endExclusive = summary.period.endExclusive,
-                    kind = com.gastos.domain.model.DocumentKind.EXPENSE
+                    startInclusive = period.startInclusive,
+                    endExclusive = minOf(period.endExclusive, cutoff),
+                    kind = if (income) com.gastos.domain.model.DocumentKind.INCOME else com.gastos.domain.model.DocumentKind.EXPENSE
                 )
-                val ledger = reportWriter.generateLedger(filter) { progress ->
-                    _uiState.update { it.copy(reportProgress = progress) }
-                }
+                val reportProgress: (Float) -> Unit = { progress -> _uiState.update { it.copy(reportProgress = progress) } }
+                val ledger = if (income) reportWriter.generateIncomeLedger(filter, reportProgress)
+                    else reportWriter.generateLedger(filter, reportProgress)
                 val content = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", ledger.file)
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = ReportFormat.CSV.mime
@@ -930,7 +935,7 @@ class BackupViewModel @Inject constructor(
                 // o los documentos: así una app configurada en otro país sigue mostrando 303/130
                 // si el usuario confirmó que tributa en España con un modelo soportado.
                 val isAutonomo = userProfileModePreference?.userProfileMode?.value
-                    ?.let { it != com.gastos.domain.model.UserProfileMode.PARTICULAR }
+                    ?.let { it == com.gastos.domain.model.UserProfileMode.AUTONOMO }
                     ?: _uiState.value.isAutonomo
                 val calculateSpanishBlock = isAutonomo && (
                     fiscalSetup == null ||

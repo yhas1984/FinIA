@@ -14,6 +14,9 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -23,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
@@ -234,14 +238,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // 1.9.14: textos aún no migrados a resources en selector/Pro; forzamos español para no
-    // mezclar idiomas. Documentado como temporal hasta completar values-en en Fase B.
     override fun attachBaseContext(newBase: android.content.Context) {
-        val config = android.content.res.Configuration(newBase.resources.configuration)
-        val locale = java.util.Locale.forLanguageTag("es")
-        config.setLocale(locale)
-        config.setLocales(android.os.LocaleList(locale))
-        super.attachBaseContext(newBase.createConfigurationContext(config))
+        super.attachBaseContext(localizedContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -344,11 +342,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val countryResolution: CountryResolution = syncResolution ?: resolvedInSession ?: savedResolution ?: CountryResolution.Resolving
-            val reformEnabled = when (countryResolution) {
-                is CountryResolution.Decided -> countryResolution.state == com.gastos.domain.reform.ReformCountryState.ES
-                // Mientras se consulta Play, el perfil ya decide para no parpadear.
-                CountryResolution.Resolving -> uiState.settings.userProfileMode != com.gastos.domain.model.UserProfileMode.PARTICULAR
-            }
+            // Navigation is worldwide. Only fiscal features depend on the Spanish workspace.
+            val reformEnabled = com.gastos.domain.reform.ReformGate.debugOverrideValue() != false
+            com.gastos.domain.model.DisplayRegion.country = uiState.settings.defaultCountry
             val accountSession by aiSessionProvider.state.collectAsStateWithLifecycle()
             // Mismo gate que Ajustes/Premium: una sesión STALE no abre el chat gestionado;
             // Inicio muestra el JIT para reconectar en vez de un error 401.
@@ -449,6 +445,7 @@ private data class FloatingButtonSpec(
 // Rutas sin bottom bar
 object Routes {
     const val WELCOME = "welcome"
+    const val QUARTER_CLOSE = "quarter_close"
     const val QUARTER_DETAIL = "quarter_detail"
     const val CALENDAR = "calendar"
     const val SETTINGS = "settings"
@@ -456,7 +453,7 @@ object Routes {
     const val WALLET = "automation/wallet"
     const val PREMIUM = "premium"
     const val BACKUP = "backup"
-    const val MOVEMENT = "movement/{source}/{uuid}"
+    const val MOVEMENT = "movement/{source}/{uuid}?line={line}"
     const val SETTINGS_PAGE = "settings/{section}"
     const val DATA_PAGE = "backup/{section}"
     const val PERSONALIZE = "personalize"
@@ -498,18 +495,20 @@ fun FinAIApp(
         .collectAsStateWithLifecycle(initialValue = null)
 
     val scope = rememberCoroutineScope()
+    val host = androidx.activity.compose.LocalActivity.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val selectedProfileMode = settingsState.settings.userProfileMode
-    val isAutonomo = selectedProfileMode != UserProfileMode.PARTICULAR
+    val isAutonomo = selectedProfileMode == UserProfileMode.AUTONOMO &&
+        com.gastos.domain.model.DisplayRegion.canWorkIn(settingsState.settings.defaultCountry)
     var showExportSheet by remember { mutableStateOf(false) }
+    var movementTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var showAddMovement by rememberSaveable { mutableStateOf(false) }
     var activeFirstSave by remember { mutableStateOf<com.gastos.common.design.FirstSaveEvent?>(null) }
     // La tarjeta queda fija durante la visita a Inicio con estado local del ViewModel; al salir de
     // Inicio la impresión ya está consumida y no reaparece aunque se vuelva en la misma sesión.
     var jitTrigger by remember { mutableStateOf<com.gastos.feature.chatbot.AiJitTrigger?>(null) }
     var pendingProfileMode by rememberSaveable { mutableStateOf<UserProfileMode?>(null) }
-    var pendingPostOnboardingRoute by rememberSaveable { mutableStateOf<String?>(null) }
     var skipWelcomeAfterAiChoice by rememberSaveable { mutableStateOf(false) }
     var welcomeShownHandled by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val restorePassword = remember { TextFieldState() }
@@ -681,6 +680,7 @@ fun FinAIApp(
         Screen.Dashboard.route,
         Screen.Movements.route,
         Screen.Statistics.route,
+        Routes.QUARTER_CLOSE,
         Routes.QUARTER_DETAIL,
         Routes.SETTINGS,
         Routes.SETTINGS_PAGE
@@ -729,7 +729,7 @@ fun FinAIApp(
     }
     fun openExportForDate(dateMillis: Long?) {
         if (dateMillis != null) {
-            val cal = java.util.Calendar.getInstance().apply { timeInMillis = dateMillis }
+            val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Madrid")).apply { timeInMillis = dateMillis }
             val q = (cal.get(java.util.Calendar.MONTH) / 3) + 1
             backupModel.setFiscalQuarter(cal.get(java.util.Calendar.YEAR), q)
         } else {
@@ -744,8 +744,12 @@ fun FinAIApp(
     val openAssistant: () -> Unit = {
         navController.navigate(Routes.CHATBOT) { launchSingleTop = true }
     }
+    var homeScan by rememberSaveable { mutableStateOf(false) }
     val startAiScan: () -> Unit = {
-        if (hasScanAccess) openAssistant() else jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
+        if (hasScanAccess) {
+            homeScan = true
+            openAssistant()
+        } else jitTrigger = com.gastos.feature.chatbot.AiJitTrigger.SCAN
     }
     val floatingButton = when (currentDestination?.route) {
         // FAB del asistente en Inicio · Cristal tonal B+ (primaryContainer + aro primary).
@@ -806,9 +810,9 @@ fun FinAIApp(
     // Mientras la tarjeta del widget está activa se oculta el FAB del asistente (y su coachmark):
     // así ningún botón queda debajo a 130–200 % en ES/EN, ni en horizontal con el FAB a izquierda
     // o derecha, sin depender de la posición guardada del FAB.
-    val visibleFloatingButton = floatingButton?.takeIf { !widgetPromoActive }
+    val visibleFloatingButton = floatingButton?.takeIf { !widgetPromoActive && !reformEnabled }
 
-    val showAssistantFabOnboarding = !widgetPromoActive && shouldShowAssistantFabOnboarding(
+    val showAssistantFabOnboarding = !reformEnabled && !widgetPromoActive && shouldShowAssistantFabOnboarding(
         reformEnabled = reformEnabled,
         onDashboard = currentDestination?.route == Screen.Dashboard.route,
         fontScale = LocalDensity.current.fontScale,
@@ -826,7 +830,7 @@ fun FinAIApp(
         if (currentDestination?.route?.startsWith("edit_") == true) {
             snackbarHostState.currentSnackbarData?.dismiss()
         }
-        if (currentDestination?.route == Screen.Dashboard.route) {
+        if (isAutonomo && currentDestination?.route == Screen.Dashboard.route) {
             backupModel.refreshFiscalSummary()
         }
     }
@@ -840,9 +844,11 @@ fun FinAIApp(
         backupState.fiscalMonthOrQuarter
     ) {
         val summary = backupState.fiscalSummary
-        val currentCal = java.util.Calendar.getInstance()
+        val currentCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Madrid"))
         val year = backupState.fiscalYear.takeIf { it > 0 } ?: currentCal.get(java.util.Calendar.YEAR)
-        val quarter = ((backupState.fiscalMonthOrQuarter.coerceIn(1, 12) - 1) / 3) + 1
+        val month = backupState.fiscalMonthOrQuarter.takeIf { it in 1..12 }
+            ?: (currentCal.get(java.util.Calendar.MONTH) + 1)
+        val quarter = ((month - 1) / 3) + 1
         if (summary == null) {
             com.gastos.feature.dashboard.QuarterVatUiState(
                 periodLabel = "T$quarter $year",
@@ -880,50 +886,35 @@ fun FinAIApp(
     }
 
     if (!settingsState.isLoading && selectedProfileMode == null) {
-        // Atribución real de Play Install Referrer (la misma que usa la bienvenida).
-        // El extra del Intent se conserva como fallback documentado para deep links.
-        val intentCampaign = remember(context) {
-            (context as? android.app.Activity)?.intent?.getStringExtra("utm_campaign")
-        }
-        val campaign = attribution?.campaign?.slug ?: intentCampaign
-        val onboardingMode = pendingProfileMode
-        if (onboardingMode == null) {
-            com.gastos.ui.welcome.ProfileModeSelectionScreen(
-                onSelectMode = { mode ->
-                    if (settingsState.isAiIncludedEnabled) {
-                        // Paso 2 opcional: no se guarda el perfil hasta elegir cómo usar la IA.
-                        pendingProfileMode = mode
-                    } else {
-                        settingsModel.updateUserProfileMode(mode)
-                        settingsModel.markOnboardingSeen()
-                    }
-                },
-                onRestoreBackup = { restoreBackupLauncher.launch(arrayOf("*/*")) },
-                campaign = campaign
-            )
-        } else {
-            com.gastos.ui.welcome.AiModeChoiceScreen(
-                monthlyPrice = settingsState.aiPlanOffers
-                    .firstOrNull { it.basePlanId == com.gastos.feature.settings.BillingCatalog.AI_BASE_PLAN_MONTHLY }
-                    ?.priceSummary,
-                onChoose = { choice ->
-                    settingsModel.updateUserProfileMode(onboardingMode)
-                    settingsModel.markOnboardingSeen()
-                    // Con una petición del widget pendiente, el escáner o su JIT deciden el destino.
-                    val route = if (widgetScanState.isActive) null else com.gastos.ui.welcome.postOnboardingRouteFor(choice)
-                    if (route != null) skipWelcomeAfterAiChoice = true
-                    pendingPostOnboardingRoute = route
-                },
-                onBack = { pendingProfileMode = null }
-            )
-        }
+        WorkspaceWelcome(settingsState.settings.playCountry, settingsModel::startSpace,
+            onRestore = { restoreBackupLauncher.launch(arrayOf("*/*")) })
     } else {
-    LaunchedEffect(pendingPostOnboardingRoute) {
-        val route = pendingPostOnboardingRoute
-        if (route != null) {
-            pendingPostOnboardingRoute = null
-            navController.navigate(route) { launchSingleTop = true }
+    var showSpaces by remember { mutableStateOf(false) }
+    var chooseQuarter by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
+    val year = quarterVatUiState.year
+    val q = quarterVatUiState.quarter
+    val period = words("${q}T $year", "Q$q $year")
+    val quarter = if (isAutonomo) key(year, q) {
+        remember { dashboardModel.quarter(year, q) }.collectAsStateWithLifecycle(
+            com.gastos.feature.dashboard.QuarterOverview()).value
+    } else null
+    if (showSpaces) SpacePicker(settingsState.settings, rename = settingsModel::renameBusiness, switch = { businessName ->
+        if (!switching) {
+            switching = true
+            scope.launch {
+                if (host != null && settingsModel.openOtherSpace(businessName)) SwitchWorkspaceActivity.reopen(host)
+                else switching = false
+            }
         }
+    }, preferences = {
+        showSpaces = false
+        navController.navigate("settings/${com.gastos.feature.settings.SettingsPage.PREFERENCES.name}")
+    }, close = { showSpaces = false })
+    if (chooseQuarter) {
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Europe/Madrid"))
+        com.gastos.feature.dashboard.QuarterPickerSheet(year, q, dashboardState.availableYears, today.year,
+            (today.monthValue - 1) / 3 + 1, backupModel::setFiscalQuarter, { chooseQuarter = false })
     }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -970,7 +961,12 @@ fun FinAIApp(
                                 }
                             }
                         },
-                        onAdd = { showAddMovement = true }
+                        addIncome = movementTab == 1,
+                        onAdd = {
+                            navController.navigate(if (movementTab == 1) "edit_income/0" else "edit_invoice/0") {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 } else {
                 NavigationBar {
@@ -1047,7 +1043,24 @@ fun FinAIApp(
 
             // Pantallas principales (con bottom bar)
             composable(Screen.Dashboard.route) {
-                DashboardScreen(
+                if (reformEnabled) WorkspaceHome(
+                    dashboardState, quarter, period, defaultCurrency, settingsState.settings.budget,
+                    businessLabel = if (selectedProfileMode == UserProfileMode.NEGOCIO)
+                        settingsState.settings.businessName ?: words("Negocio", "Business") else null,
+                    onBudget = { settingsModel.saveBudget(defaultCurrency, it) }, onSpace = { showSpaces = true },
+                    onAdd = { showAddMovement = true }, onScan = startAiScan, onAsk = openAssistant,
+                    onAll = { navController.navigate(Screen.Movements.route) }, onOpen = ::openMovement,
+                    onReview = { navController.navigate(Routes.QUARTER_CLOSE) },
+                    onAutomation = { navController.navigate(Routes.AUTOMATION) },
+                    promo = {
+                        com.gastos.feature.dashboard.WidgetPromoCard(widgetPromoUiState,
+                            onAddToHome = {
+                                if (WidgetPin.request2x1(context) != WidgetPinOutcome.REQUESTED) widgetPromoSession.switchToFallback()
+                            }, onDismissOffer = { widgetPromoSession.clearVisit() },
+                            onDismissFallback = { widgetPromoSession.clearVisit() },
+                            onDisplayed = { widgetPromoSession.onDisplayed(); onWidgetPromoShown() })
+                    }
+                ) else DashboardScreen(
                     viewModel = dashboardModel,
                     defaultCurrency = defaultCurrency,
                     isAutonomo = isAutonomo,
@@ -1097,6 +1110,7 @@ fun FinAIApp(
             }
             composable(Screen.Movements.route) {
                 MovementsScreen(
+                    selectedTab = movementTab, onTab = { movementTab = it },
                     isAutonomo = isAutonomo,
                     onNavigateToExpense = { id -> navController.navigate("edit_invoice/$id") { launchSingleTop = true } },
                     onNavigateToIncome = { id -> navController.navigate("edit_income/$id") { launchSingleTop = true } },
@@ -1105,7 +1119,7 @@ fun FinAIApp(
                 )
             }
             composable(Screen.Statistics.route) {
-                StatisticsScreen(defaultCurrency = defaultCurrency)
+                StatisticsScreen(defaultCurrency = defaultCurrency, onOpen = ::openMovement)
             }
 
             composable(Screen.Invoices.route) {
@@ -1125,7 +1139,16 @@ fun FinAIApp(
                 )
             }
 
+            composable(Routes.QUARTER_CLOSE) {
+                if (quarter != null) QuarterClose(quarter, period, defaultCurrency,
+                    { showSpaces = true }, { chooseQuarter = true }, ::openMovement,
+                    { openExportForDate(null) }, { income ->
+                        if (settingsState.isPremium) backupModel.shareLedger(income)
+                        else navController.navigate(Routes.PREMIUM)
+                    }, { navController.navigate(Routes.QUARTER_DETAIL) })
+            }
             composable(Routes.QUARTER_DETAIL) {
+                if (!isAutonomo) return@composable
                 com.gastos.feature.backup.QuarterVatDetailScreen(
                     summary = backupState.fiscalSummary,
                     countryCode = settingsState.settings.defaultCountry,
@@ -1169,6 +1192,9 @@ fun FinAIApp(
                     importedUri = importedDocument, onImportConsumed = onImportConsumed,
                     onOpenDocument = { record -> openByUuid(record.uuid, if (record.isIncome) "INCOME" else "EXPENSE") },
                     onOpenReceipt = ::openByUuid,
+                    onOpenProduct = { uuid, line ->
+                        navController.navigate("movement/INVOICE/${android.net.Uri.encode(uuid)}?line=$line")
+                    },
                     onManualEntry = { income -> navController.navigate(if (income) "edit_income/0" else "edit_invoice/0") },
                     onNavigateToSettings = { navController.navigate(Routes.SETTINGS) },
                     isAiIncludedEnabled = settingsState.isAiIncludedEnabled,
@@ -1184,10 +1210,12 @@ fun FinAIApp(
                         }
                     },
                     onNavigateBack = { navController.popBackStack() },
-                    widgetScanAction = widgetScanState.action.takeIf {
+                    widgetScanAction = if (homeScan) com.gastos.common.scan.QuickScanAction.CAMERA
+                        else widgetScanState.action.takeIf {
                         hasScanAccess && !settingsState.isLoading && selectedProfileMode != null
                     },
                     onWidgetScanConsumed = { consumed ->
+                        homeScan = false
                         onWidgetScanStateChange(WidgetScanFlow.consume(widgetScanState, consumed))
                     },
                     onCaptureSaved = {
@@ -1204,8 +1232,12 @@ fun FinAIApp(
                     initialSection = com.gastos.automation.AutomationSection.WALLET
                 )
             }
-            composable(Routes.MOVEMENT) {
+            composable(Routes.MOVEMENT, arguments = listOf(androidx.navigation.navArgument("line") {
+                type = androidx.navigation.NavType.LongType
+                defaultValue = 0L
+            })) { entry ->
                 MovementDetailScreen(
+                    highlight = entry.arguments?.getLong("line") ?: 0L,
                     onBack = { navController.popBackStack() },
                     onEdit = { income, id ->
                         navController.navigate(if (income) "edit_income/$id" else "edit_invoice/$id")
@@ -1246,7 +1278,8 @@ fun FinAIApp(
                 )
             }
             composable(Routes.PERSONALIZE) {
-                DashboardScreen(
+                if (reformEnabled) WorkspaceEditor(dashboardState, isAutonomo, dashboardModel) { navController.popBackStack() }
+                else DashboardScreen(
                     viewModel = dashboardModel,
                     defaultCurrency = defaultCurrency,
                     customizationOnly = true,
@@ -1639,113 +1672,50 @@ internal fun snackbarBottomPadding(hasFloatingButton: Boolean): Dp =
  */
 internal fun bottomBarLabelsVisible(fontScale: Float): Boolean = fontScale <= 1.5f
 
-/** Barra 2.0: Inicio, Movimientos, `+`, Estadísticas/Trimestre y Ajustes en 5 carriles. */
 @Composable
 private fun ReformBottomBar(
     currentRoute: String?,
     isAutonomo: Boolean,
+    addIncome: Boolean,
     onNavigate: (String) -> Unit,
     onAdd: () -> Unit
 ) {
-    val fontScale = LocalDensity.current.fontScale
-    val windowWidthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-    val windowWidth = with(LocalDensity.current) { windowWidthPx.toDp() }
-    val alwaysShowLabel = fontScale <= 1.3f
-    val showLabels = bottomBarLabelsVisible(fontScale)
-    val compactLabels = fontScale > 1.0f || windowWidth < 430.dp
-    NavigationBar {
-        NavigationBarItem(
-            selected = currentRoute == Screen.Dashboard.route,
-            onClick = { onNavigate(Screen.Dashboard.route) },
-            icon = { Icon(Icons.Filled.Home, contentDescription = stringResource(R.string.dashboard_title)) },
-            label = if (showLabels) {
-                { Text(stringResource(R.string.dashboard_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
-            } else {
-                null
-            },
-            alwaysShowLabel = alwaysShowLabel,
-            modifier = Modifier.weight(1f)
-        )
-        NavigationBarItem(
-            selected = currentRoute == Screen.Movements.route,
-            onClick = { onNavigate(Screen.Movements.route) },
-            icon = {
-                Icon(
-                    Icons.AutoMirrored.Filled.List,
-                    contentDescription = stringResource(R.string.movements_title)
-                )
-            },
-            label = if (showLabels) {
-                {
-                    Text(
-                        stringResource(if (compactLabels) R.string.movements_title_short else R.string.movements_title),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            } else {
-                null
-            },
-            alwaysShowLabel = alwaysShowLabel,
-            modifier = Modifier.weight(1f)
-        )
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            FilledIconButton(
-                onClick = onAdd,
-                modifier = Modifier.size(56.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.add_movement_title)
-                )
+    val labels = bottomBarLabelsVisible(LocalDensity.current.fontScale)
+    val third = if (isAutonomo) Routes.QUARTER_CLOSE else Screen.Statistics.route
+    val tabs = listOf(
+        Triple(Screen.Dashboard.route, stringResource(R.string.dashboard_title), Icons.Filled.Home),
+        Triple(Screen.Movements.route, stringResource(if (LocalDensity.current.fontScale > 1.15f)
+            R.string.movements_title_short else R.string.movements_title), Icons.Outlined.SwapHoriz),
+        Triple(third, if (isAutonomo) stringResource(R.string.quarter_title) else words("Análisis", "Insights"), Icons.Outlined.BarChart),
+        Triple(Routes.SETTINGS, words("Perfil", "Profile"), Icons.Outlined.PersonOutline)
+    )
+    Column {
+        if (currentRoute == Screen.Movements.route) {
+            FilledTonalButton(onAdd, Modifier.align(Alignment.End).padding(horizontal = 16.dp)) {
+                Icon(Icons.Outlined.Add, stringResource(if (addIncome) R.string.new_income else R.string.new_expense))
+                Text(if (addIncome) words("Ingreso", "Income") else words("Gasto", "Expense"))
             }
         }
-        NavigationBarItem(
-            selected = if (isAutonomo) {
-                currentRoute == Routes.QUARTER_DETAIL
-            } else {
-                currentRoute == Screen.Statistics.route
-            },
-            onClick = {
-                onNavigate(if (isAutonomo) Routes.QUARTER_DETAIL else Screen.Statistics.route)
-            },
-            icon = {
-                Icon(
-                    if (isAutonomo) Icons.Filled.CalendarMonth else Icons.Filled.BarChart,
-                    contentDescription = stringResource(
-                        if (isAutonomo) R.string.quarter_title else R.string.statistics_title
-                    )
-                )
-            },
-            label = if (showLabels) {
-                {
-                    val labelRes = when {
-                        isAutonomo && compactLabels -> R.string.quarter_title_short
-                        isAutonomo -> R.string.quarter_title
-                        compactLabels -> R.string.statistics_title_short
-                        else -> R.string.statistics_title
-                    }
-                    Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                }
-            } else {
-                null
-            },
-            alwaysShowLabel = alwaysShowLabel,
-            modifier = Modifier.weight(1f)
-        )
-        NavigationBarItem(
-            selected = currentRoute == Routes.SETTINGS || currentRoute == Routes.SETTINGS_PAGE,
-            onClick = { onNavigate(Routes.SETTINGS) },
-            icon = { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings_title)) },
-            label = if (showLabels) {
-                { Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
-            } else {
-                null
-            },
-            alwaysShowLabel = alwaysShowLabel,
-            modifier = Modifier.weight(1f)
-        )
+        HorizontalDivider()
+        NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
+            tabs.forEach { (route, label, icon) ->
+                val selected = currentRoute == route || route == Routes.SETTINGS && currentRoute == Routes.SETTINGS_PAGE ||
+                    route == third && currentRoute == Routes.QUARTER_DETAIL
+                val accent = if (route == third && isAutonomo) {
+                    if (MaterialTheme.colorScheme.background.luminance() > .5f) Color(0xFF00676D) else Color(0xFF83EBD6)
+                } else MaterialTheme.colorScheme.primary
+                val description = if (route == Routes.SETTINGS) stringResource(R.string.settings_title) else label
+                NavigationBarItem(selected, { onNavigate(route) },
+                    icon = { Icon(icon, description, Modifier.size(26.dp)) },
+                    modifier = Modifier.weight(if (route == Screen.Movements.route) 1.32f else 1f)
+                        .semantics { contentDescription = description },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = accent,
+                        selectedTextColor = accent, indicatorColor = Color.Transparent),
+                    label = if (!labels) null else { {
+                        Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium,
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(8.sp, 13.sp))
+                    } })
+            }
+        }
     }
 }

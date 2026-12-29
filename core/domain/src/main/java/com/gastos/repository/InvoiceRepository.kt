@@ -18,6 +18,10 @@ interface InvoiceRepository {
     suspend fun insertInvoice(invoice: Invoice): Long
     suspend fun insertInvoiceWithProducts(invoice: Invoice, products: List<Product>): Long
     suspend fun updateInvoice(invoice: Invoice)
+    suspend fun updateInvoiceLines(invoice: Invoice, changes: List<Product>) {
+        require(changes.isEmpty())
+        updateInvoice(invoice)
+    }
     suspend fun updateDriveMetadata(
         invoiceId: Long,
         fileId: String?,

@@ -19,7 +19,7 @@ import javax.inject.Singleton
 
 @Singleton
 class WalletPaymentStore @Inject constructor(@ApplicationContext private val context: Context, private val database: AppDatabase) {
-    private val settings get() = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    private val settings get() = context.getSharedPreferences(com.gastos.storage.LedgerSlot.file(PREFERENCES), Context.MODE_PRIVATE)
     // Aviso al usuario cuando el gasto queda registrado (best-effort, no rompe la captura).
     private val captureNotifier = WalletCaptureNotifier(context)
     val enabled: Boolean get() = settings.getBoolean("enabled", false)

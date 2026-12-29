@@ -77,7 +77,7 @@ class WidgetScanTextSizeTest {
     }
 
     @Test
-    fun `height floor of 56dp ignores lower reported min heights`() {
+    fun `compact mode respects actual height and zero uses the fallback`() {
         for (height in listOf(0f, 40f, 44f, 48f, 56f)) {
             val es2x1 = sizes(WidgetSize.X2_1, 160f, height, 1f, es)
             assertEquals("2×1 ES altura $height", 14, es2x1.baseSp)
@@ -86,8 +86,14 @@ class WidgetScanTextSizeTest {
             assertEquals("4×1 ES altura $height", 8, es4x1.baseSp)
             assertEquals(16f, es4x1.cameraSp * 2f)
             val en4x1 = sizes(WidgetSize.X4_1, 250f, height, 2f, en)
-            assertEquals("4×1 EN altura $height", 12, en4x1.baseSp)
-            assertEquals(24f, en4x1.cameraSp * 2f)
+            val expected = when (height) {
+                40f -> 8
+                44f -> 9
+                48f -> 11
+                else -> 12
+            }
+            assertEquals("4×1 EN altura $height", expected, en4x1.baseSp)
+            assertEquals(expected.toFloat(), en4x1.cameraSp)
             assertEquals(es4x1.cameraSp, es4x1.documentSp)
             assertEquals(en4x1.cameraSp, en4x1.documentSp)
         }
@@ -125,11 +131,10 @@ class WidgetScanTextSizeTest {
                                 result.documentSp
                             )
                             assertTrue(result.baseSp in WidgetScanTextSize.MIN_BASE_SP..WidgetScanTextSize.MAX_BASE_SP)
-                            val safeHeight = maxOf(heightDp, 56f)
-                            val btnH = safeHeight - 8f
+                            val btnH = heightDp - 8f
                             val btnW = (widthDp - 14f) / 2f
                             val (availW, availH) = when (size) {
-                                WidgetSize.X2_1 -> btnW to minOf(btnH - 22f, 26f)
+                                WidgetSize.X2_1 -> btnW to minOf(btnH - (if (heightDp < 56f) 2f else 22f), 26f)
                                 WidgetSize.X4_1 -> (btnW - 40f) to minOf(btnH - 8f, 40f)
                             }
                             val effective = result.cameraSp * scale

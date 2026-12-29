@@ -80,13 +80,41 @@ fun currencySymbol(code: String): String = when (code.uppercase()) {
  * Usa NumberFormat con el símbolo correcto para la moneda,
  * con fallback a "XX,XX COD" si la moneda no es válida en el locale.
  */
-fun formatMoney(amount: Double, currencyCode: String, locale: Locale = Locale.forLanguageTag("es-ES")): String {
+/** Region follows the ledger. Language follows the app, even for travellers. */
+object DisplayRegion {
+    @Volatile var country: String? = null
+    fun locale(appLocale: Locale? = null): Locale =
+        country?.let { Locale.forLanguageTag("${(appLocale ?: Locale.getDefault()).language}-$it") }
+            ?: appLocale ?: Locale.forLanguageTag("es-ES")
+
+    fun currencyFor(code: String): String? =
+        runCatching { Currency.getInstance(Locale.forLanguageTag("und-$code"))?.currencyCode }.getOrNull()
+
+    fun text(es: String, en: String): String = if (Locale.getDefault().language == "en") en else es
+
+    fun canWorkIn(country: String) = country.equals("ES", ignoreCase = true)
+}
+
+/** One formatter per report. NumberFormat is mutable and must not be shared across threads. */
+fun moneyFormatter(currencyCode: String, locale: Locale = DisplayRegion.locale()): NumberFormat =
+    NumberFormat.getCurrencyInstance(locale).apply {
+        val selected = Currency.getInstance(currencyCode)
+        currency = selected
+        if (selected.defaultFractionDigits >= 0) {
+            maximumFractionDigits = selected.defaultFractionDigits
+            minimumFractionDigits = selected.defaultFractionDigits
+        }
+        if (this is java.text.DecimalFormat && locale.country == "ES") {
+            isGroupingUsed = true
+            groupingSize = 3
+        }
+    }
+
+fun formatMoney(amount: Double, currencyCode: String, locale: Locale = DisplayRegion.locale()): String {
     // Normaliza -0.0: el signo negativo de un cero sin datos no debe mostrarse.
     val normalized = if (amount == 0.0) 0.0 else amount
     return try {
-        val fmt = NumberFormat.getCurrencyInstance(locale)
-        fmt.currency = Currency.getInstance(currencyCode)
-        fmt.format(normalized)
+        moneyFormatter(currencyCode, locale).format(normalized)
     } catch (_: Exception) {
         // La moneda no es reconocida por Java Currency → fallback manual
         val symbol = currencySymbol(currencyCode)

@@ -53,7 +53,12 @@ internal data class RestoreJournalSettings(
     val dashboardHiddenWidgets: List<String> = emptyList(),
     val floatingButtonPositions: Map<String, FloatingButtonPositionDto> = emptyMap(),
     val defaultCountryChosen: Boolean? = false,
-    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup()
+    val fiscalSetup: com.gastos.domain.model.SpanishFiscalSetup = com.gastos.domain.model.SpanishFiscalSetup(),
+    val ledgerRole: String? = null,
+    val businessName: String? = null,
+    val monthlyBudget: Double? = null,
+    /** Null denotes legacy archives. An empty map deliberately clears this ledger's limits. */
+    val budgetsByCurrency: Map<String, Double>? = null
 ) {
     fun toDomain(): RestorableSettings = RestorableSettings(
         systemInstructions = systemInstructions,
@@ -66,7 +71,8 @@ internal data class RestoreJournalSettings(
         floatingButtonPositions = floatingButtonPositions.mapNotNull { (id, position) ->
             position.toDomain()?.let { id to it }
         }.toMap(),
-        fiscalSetup = fiscalSetup
+        fiscalSetup = fiscalSetup, ledgerRole = ledgerRole, businessName = businessName,
+        monthlyBudget = monthlyBudget, budgetsByCurrency = budgetsByCurrency
     )
 
     companion object {
@@ -81,7 +87,8 @@ internal data class RestoreJournalSettings(
             floatingButtonPositions = settings.floatingButtonPositions.mapValues { (_, position) ->
                 FloatingButtonPositionDto.from(position)
             },
-            fiscalSetup = settings.fiscalSetup
+            fiscalSetup = settings.fiscalSetup, ledgerRole = settings.ledgerRole, businessName = settings.businessName,
+            monthlyBudget = settings.monthlyBudget, budgetsByCurrency = settings.budgetsByCurrency
         )
     }
 }
@@ -90,7 +97,7 @@ internal data class RestoreJournalSettings(
 class BackupRestoreJournal @Inject constructor(
     @ApplicationContext context: Context
 ) {
-    private val file: File = File(context.filesDir, FILE_NAME)
+    private val file: File = File(context.filesDir, com.gastos.storage.LedgerSlot.file(FILE_NAME))
     private val json: Json = Json { ignoreUnknownKeys = true }
 
     internal fun read(): RestoreJournalEntry? {

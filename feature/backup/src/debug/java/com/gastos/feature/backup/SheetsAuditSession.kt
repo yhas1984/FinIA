@@ -28,7 +28,35 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Debug only. No Hilt graph, app account, purchase state or local documents are reused. */
-class SheetsAuditSession(base: Context) {
+class SheetsAuditSession private constructor(base: Context, mode: UserProfileMode) {
+    constructor(base: Context) : this(base, UserProfileMode.AUTONOMO)
+
+    /** Use the QA grant, but separate links, files and recovery snapshots for each disposable copy. */
+    suspend fun withCopySession(mode: UserProfileMode, run: suspend (SheetsAuditSession) -> Unit) {
+        require(mode == UserProfileMode.PARTICULAR || mode == UserProfileMode.NEGOCIO)
+        val account = checkNotNull(links.authorizedAccount())
+        val prefix = "qa_copy_" + java.util.UUID.randomUUID()
+        val names = mutableSetOf<String>()
+        val sandbox = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, flags: Int): android.content.SharedPreferences {
+                val key = "${prefix}_$name"
+                names.add(key)
+                return super.getSharedPreferences(key, flags)
+            }
+            override fun getCacheDir() = File(super.getCacheDir(), prefix)
+            override fun getFilesDir() = File(super.getFilesDir(), prefix)
+            override fun getNoBackupFilesDir() = File(super.getNoBackupFilesDir(), prefix)
+        }
+        try {
+            val child = SheetsAuditSession(sandbox, mode)
+            child.links.selectAuthorizedAccount(account)
+            run(child)
+        } finally {
+            names.forEach { context.deleteSharedPreferences("qa_independent_$it") }
+            listOf(sandbox.cacheDir, sandbox.filesDir, sandbox.noBackupFilesDir).forEach { it.deleteRecursively() }
+        }
+    }
+
     val context: Context = object : ContextWrapper(base) {
         override fun getSharedPreferences(name: String, mode: Int) =
             base.getSharedPreferences("qa_independent_$name", mode)
@@ -36,7 +64,8 @@ class SheetsAuditSession(base: Context) {
         override fun getNoBackupFilesDir() = File(base.noBackupFilesDir, "qa_independent").apply { mkdirs() }
         override fun getFilesDir() = File(base.filesDir, "qa_independent").apply { mkdirs() }
     }
-    class Fixture : PremiumStatusProvider, CurrencyPreference, ExchangeRateProvider, FiscalProfilePreference {
+    class Fixture(private val mode: UserProfileMode = UserProfileMode.AUTONOMO) : PremiumStatusProvider, CurrencyPreference, ExchangeRateProvider, FiscalProfilePreference {
+        override suspend fun ledgerMode() = mode
         override val isPremium = MutableStateFlow(true)
         override val isPurchaseStateKnown = MutableStateFlow(true)
         override val hasStoredLifetimePro = MutableStateFlow(false)
@@ -54,12 +83,18 @@ class SheetsAuditSession(base: Context) {
         ))
         override suspend fun saveFiscalSetup(setup: SpanishFiscalSetup) { fiscalSetup.value = setup }
     }
-    val fixture = Fixture()
+    val fixture = Fixture(mode).apply {
+        if (mode != UserProfileMode.AUTONOMO) {
+            fiscalProfile.value = FiscalProfilePreference.GENERIC
+            fiscalSetup.value = SpanishFiscalSetup(country = "VE")
+            defaultCurrency.value = if (mode == UserProfileMode.NEGOCIO) "USD" else "VES"
+        }
+    }
     companion object {
         const val SCHEMA_VERSION = SheetsSchema.SCHEMA_VERSION
         const val APPEARANCE_VERSION = SheetsAppearancePlan.VERSION
     }
-    val links = SheetsLinkStore(context)
+    val links = SheetsLinkStore(context).apply { auditOnly = true }
     val coordinator = SheetsOperationCoordinator()
     val export = SheetsExportService(context, fixture, fixture, fixture, links, coordinator, fixture)
 
@@ -107,8 +142,8 @@ class SheetsAuditSession(base: Context) {
             .forEach { check(it.action == RemoteSyncAction.UPSERT); processor.process(it) }
     }
 
-    suspend fun download(archive: BackupArchiveService, id: String): File =
-        CloudBackupService(context, archive, export, fixture).downloadBackup(id)
+    suspend fun download(archive: BackupArchiveService, id: String, marker: String): File =
+        isolatedCloud(archive, java.util.UUID.fromString(marker)).downloadBackup(id)
 
     @Composable fun SyncButton(syncing: Boolean, onSync: () -> Unit) = LinkedSheetsSyncButton(syncing, onSync)
 

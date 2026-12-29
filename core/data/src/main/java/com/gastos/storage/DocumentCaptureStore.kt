@@ -43,7 +43,7 @@ class DocumentCaptureStore @Inject constructor(
     private val images: InvoiceImageStorage,
     private val defaults: com.gastos.repository.ManualEntryDefaultsProvider? = null
 ) {
-    private val directory: File = File(context.filesDir, "document_drafts")
+    private val directory: File = File(context.filesDir, com.gastos.storage.LedgerSlot.file("document_drafts"))
     private val guard: DocumentGuard = DocumentGuard(database)
     fun observe(): Flow<List<DocumentDraftEntity>> = database.documentDraftDao().observe()
     suspend fun get(uuid: String): DocumentDraftEntity? = database.documentDraftDao().get(uuid)

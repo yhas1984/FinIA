@@ -7,10 +7,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.gastos.domain.model.MovementReference
@@ -21,23 +17,24 @@ import com.gastos.feature.invoices.InvoicesScreen
 @Composable
 internal fun MovementsScreen(
     isAutonomo: Boolean,
+    selectedTab: Int,
+    onTab: (Int) -> Unit,
     onNavigateToExpense: (Long) -> Unit,
     onNavigateToIncome: (Long) -> Unit,
     onOpenMovement: (MovementReference) -> Unit,
     onExportForAdvisor: (Long?) -> Unit
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         PrimaryTabRow(selectedTabIndex = selectedTab) {
             Tab(
                 selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
+                onClick = { onTab(0) },
                 text = { Text(stringResource(R.string.expenses_title)) }
             )
             Tab(
                 selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
+                onClick = { onTab(1) },
                 text = { Text(stringResource(R.string.income_title)) }
             )
         }

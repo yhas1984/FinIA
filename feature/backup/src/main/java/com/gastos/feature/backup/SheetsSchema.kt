@@ -1,5 +1,8 @@
 package com.gastos.feature.backup
 
+import com.gastos.domain.model.fiscalCharges
+import com.gastos.domain.model.isSurcharge
+
 import com.gastos.domain.model.sumAvailable
 import com.gastos.domain.model.DocumentTaxCodec
 import com.gastos.domain.model.DocumentTax

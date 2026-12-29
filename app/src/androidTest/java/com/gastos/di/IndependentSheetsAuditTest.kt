@@ -103,11 +103,11 @@ class IndependentSheetsAuditTest {
         val content = buffer.toByteArray()
         val id = drive.files().generateIds().setCount(1).setSpace("appDataFolder").execute().ids.single()
         val meta = DriveFile().setId(id).setName("qa-$marker.finai").setParents(listOf("appDataFolder"))
-            .setAppProperties(mapOf("finaiAudit" to marker))
+            .setAppProperties(mapOf("finaiAudit" to marker, "finaiBackup" to "qa-$marker"))
         check(drive.files().create(meta, ByteArrayContent("application/octet-stream", content))
             .setFields("id").execute().id == id)
         try {
-            val downloaded = session.download(archive, id)
+            val downloaded = session.download(archive, id, marker)
             try {
                 check(downloaded.readBytes().contentEquals(content))
                 check(downloaded.inputStream().use(archive::inspect) == preview)

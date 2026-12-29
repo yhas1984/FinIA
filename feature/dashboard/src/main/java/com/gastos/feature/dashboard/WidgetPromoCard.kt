@@ -63,7 +63,7 @@ internal fun shouldUseCompactHorizontalLayout(screenHeightDp: Int, fontScale: Fl
  * botón X: «Ahora no» es el único descarte. No es modal ni atrapa el foco.
  */
 @Composable
-internal fun WidgetPromoCard(
+fun WidgetPromoCard(
     state: WidgetPromoUiState,
     onAddToHome: () -> Unit,
     onDismissOffer: () -> Unit,

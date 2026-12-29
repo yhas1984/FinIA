@@ -1,20 +1,14 @@
-package com.gastos.feature.backup
+package com.gastos.domain.model
 
-import com.gastos.domain.model.DocumentTax
-import com.gastos.domain.model.DocumentTaxes
-import com.gastos.domain.model.Income
-import com.gastos.domain.model.Invoice
-import com.gastos.domain.model.TaxEffect
-import com.gastos.domain.model.TaxTreatment
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-internal val DocumentTax.isSurcharge: Boolean
+val DocumentTax.isSurcharge: Boolean
     get() = effect == TaxEffect.CHARGE && (name?.contains("recargo", ignoreCase = true) == true ||
         name?.contains("surcharge", ignoreCase = true) == true)
 
 /** Printed components are kept intact in the original JSON and the taxes sheet. */
-internal class FiscalCharges(
+class FiscalCharges(
     taxes: List<DocumentTax>,
     private val total: Double,
     private val declaredBase: Double?,
@@ -78,11 +72,33 @@ internal class FiscalCharges(
         }
 }
 
-internal fun Invoice.fiscalCharges() = FiscalCharges(
+fun Invoice.fiscalCharges() = FiscalCharges(
     taxes, total, baseImponible ?: evidence?.document?.taxBase, irpfPercent,
     evidence?.document?.withholdingAmount, moneda
 )
 
-internal fun Income.fiscalCharges() = FiscalCharges(
+fun Income.fiscalCharges() = FiscalCharges(
     taxes, monto, evidence?.document?.taxBase, irpfPercent, evidence?.document?.withholdingAmount, moneda
 )
+
+/** A CSV row and its review status must agree, including multi-rate documents. */
+fun Invoice.ledgerTaxes(): List<DocumentTax> {
+    if (!total.isFinite()) return emptyList()
+    val charges = fiscalCharges()
+    val primary = charges.primary
+    val details = if (primary.isNotEmpty() && primary.all { it.rate != null && it.base != null && it.amount != null }) {
+        primary
+    } else {
+        // An aggregate cannot describe several incomplete rates.
+        if (primary.size > 1) return emptyList()
+        listOf(DocumentTax(
+            rate = ivaPercent ?: return emptyList(),
+            base = baseImponible ?: return emptyList(),
+            amount = cuotaIva ?: return emptyList()
+        ))
+    }
+    if (details.any { it.rate?.isFinite() != true || it.base?.isFinite() != true || it.amount?.isFinite() != true }) return emptyList()
+    val base = details.sumOf { requireNotNull(it.base) }
+    val quota = details.sumOf { requireNotNull(it.amount) }
+    return if (base.isFinite() && quota.isFinite() && charges.reconciles(base, quota)) details else emptyList()
+}

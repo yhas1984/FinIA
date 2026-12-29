@@ -6,7 +6,7 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /** Interpret only stand-alone unit suffixes. A pack size such as "Rice 1 kg" is part of the name. */
-internal object ReceiptUnits {
+object ReceiptUnits {
     private val symbols: Map<String, String> = mapOf(
         "kg" to "kg", "kgs" to "kg", "kilo" to "kg", "kilos" to "kg", "kilogramo" to "kg", "kilogramos" to "kg",
         "g" to "g", "gr" to "g", "gramos" to "g", "l" to "l", "litros" to "l", "ml" to "ml",

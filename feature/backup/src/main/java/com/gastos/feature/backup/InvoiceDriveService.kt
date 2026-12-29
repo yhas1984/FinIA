@@ -45,7 +45,7 @@ class InvoiceDriveService @Inject constructor(
     private val remoteSyncOutbox: RemoteSyncOutboxRepository,
     private val incomeRepository: IncomeRepository
 ) {
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(com.gastos.storage.LedgerSlot.file(PREFS_NAME), Context.MODE_PRIVATE)
     private val uploadMutex = Mutex()
     private val requestMutex = Mutex()
 
@@ -118,6 +118,7 @@ class InvoiceDriveService @Inject constructor(
                     while (true) { val count = stream.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
                 }
                 val hash = digest.digest().joinToString("") { "%02x".format(it) }
+                val ledger = sheetsExportService.remoteLedger()
                 val drive = createDriveService(selected)
                 var file = ref.fileId?.let { getFileOrNull(drive, it) }
                 if (file != null && !matches(file, ref, hash)) return@withLock fail("IDENTITY_REVIEW_REQUIRED", permanent = true)
@@ -126,7 +127,8 @@ class InvoiceDriveService @Inject constructor(
                     val found = runInterruptible { drive.files().list().setSpaces("drive")
                         .setQ("trashed=false and appProperties has { key='finaiUuid' and value='${queryValue(ref.uuid)}' } " +
                             "and appProperties has { key='finaiKind' and value='${ref.kind.name}' }")
-                        .setFields("files($FILE_FIELDS)").execute().files.orEmpty() }
+                        .setFields("files($FILE_FIELDS)").execute().files.orEmpty()
+                        .filter { ledger.matches(it.appProperties) } }
                     if (found.size > 1) return@withLock fail("IDENTITY_REVIEW_REQUIRED", permanent = true)
                     file = found.singleOrNull()
                     if (file != null && !matches(file, ref, hash)) return@withLock fail("IDENTITY_REVIEW_REQUIRED", permanent = true)
@@ -137,7 +139,7 @@ class InvoiceDriveService @Inject constructor(
                 metadata = metadata.copy(fileId = fileId, accountId = accountId, contentHash = hash, error = null)
                 // Durable reservation precedes create, so a lost HTTP response reuses the same file ID.
                 if (!stillCurrent() || !save(metadata)) return@withLock ImageUpload(metadata, false, "CANCELLED", permanent = true)
-                val properties = mapOf("finaiUuid" to ref.uuid, "finaiKind" to ref.kind.name, "finaiContentMd5" to hash)
+                val properties = mapOf("finaiSpace" to ledger.tag, "finaiUuid" to ref.uuid, "finaiKind" to ref.kind.name, "finaiContentMd5" to hash)
                 if (file == null) {
                     val folderId = ensureFinAiFolder(drive, accountId)
                     val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
@@ -176,8 +178,9 @@ class InvoiceDriveService @Inject constructor(
         }
     }
 
-    private fun matches(file: DriveFile, ref: DocumentImage, hash: String): Boolean {
+    private suspend fun matches(file: DriveFile, ref: DocumentImage, hash: String): Boolean {
         if (file.trashed == true || file.md5Checksum != hash) return false
+        if (!sheetsExportService.remoteLedger().matches(file.appProperties, linked = file.id == ref.fileId)) return false
         val uuid = file.appProperties?.get("finaiUuid")
         return if (uuid != null) uuid == ref.uuid && file.appProperties?.get("finaiKind") == ref.kind.name
         else ref.kind == DocumentKind.EXPENSE && file.id == ref.fileId &&
@@ -203,8 +206,14 @@ class InvoiceDriveService @Inject constructor(
         val account = sheetsExportService.getLastSignedInAccount() ?: return@withContext false
         if (accountId == null || accountId != account.id) return@withContext false
         val selected = account.account
+        val ledger = sheetsExportService.remoteLedger()
         try {
-            runInterruptible { createDriveService(selected).files().delete(remoteFileId).execute() }; true
+            runInterruptible {
+                val files = createDriveService(selected).files()
+                val metadata = files.get(remoteFileId).setFields("appProperties").execute()
+                if (!ledger.matches(metadata.appProperties, linked = true)) false
+                else { files.delete(remoteFileId).execute(); true }
+            }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: GoogleJsonResponseException) { if (error.statusCode == 404) true else throw error }
     }
@@ -215,8 +224,16 @@ class InvoiceDriveService @Inject constructor(
         val account = sheetsExportService.getLastSignedInAccount() ?: throw ImageAccessException("AUTH_REQUIRED")
         if (expectedAccountId != null && expectedAccountId != account.id) throw ImageAccessException("WRONG_ACCOUNT")
         val selected = account.account
+        val ledger = sheetsExportService.remoteLedger()
         try {
-            runInterruptible { createDriveService(selected).files().get(fileId).executeMediaAndDownloadTo(destination) }
+            runInterruptible {
+                val files = createDriveService(selected).files()
+                val metadata = files.get(fileId).setFields("appProperties").execute()
+                if (!ledger.matches(metadata.appProperties, linked = true)) {
+                    throw ImageAccessException("WRONG_ACCOUNT")
+                }
+                files.get(fileId).executeMediaAndDownloadTo(destination)
+            }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (error: GoogleJsonResponseException) {
             throw ImageAccessException(when (error.statusCode) { 404 -> "REMOTE_FILE_MISSING"; 401, 403 -> "PERMISSION_REQUIRED"; else -> "SERVER_UNAVAILABLE" })

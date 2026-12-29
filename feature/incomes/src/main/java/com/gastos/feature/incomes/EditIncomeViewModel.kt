@@ -124,7 +124,7 @@ class EditIncomeViewModel @Inject constructor(
         userProfileModePreference?.let { pref ->
             viewModelScope.launch {
                 pref.userProfileMode.collect { mode ->
-                    _uiState.update { it.copy(isAutonomo = mode != com.gastos.domain.model.UserProfileMode.PARTICULAR) }
+                    _uiState.update { it.copy(isAutonomo = mode == com.gastos.domain.model.UserProfileMode.AUTONOMO) }
                 }
             }
         }
@@ -149,7 +149,7 @@ class EditIncomeViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         defaultsReady = true,
-                        isAutonomo = userProfileModePreference?.userProfileMode?.value?.let { m -> m != com.gastos.domain.model.UserProfileMode.PARTICULAR } ?: isAutonomoMode,
+                        isAutonomo = userProfileModePreference?.userProfileMode?.value?.let { m -> m == com.gastos.domain.model.UserProfileMode.AUTONOMO } ?: isAutonomoMode,
                         error = null
                     )
                 }

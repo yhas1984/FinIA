@@ -1,0 +1,14 @@
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.android.sourceSets.getByName('androidTest').kotlin.srcDir(new File(p.rootDir,'dev-docs/validation/2026-12-27/auditoria-2.0/probes'))
+        }
+    }
+}
+gradle.beforeProject { p ->
+    if (p.path == ':feature:dashboard') {
+        p.pluginManager.withPlugin('com.android.library') {
+            p.android.sourceSets.getByName('test').kotlin.srcDir(new File(p.rootDir,'dev-docs/validation/2026-12-27/auditoria-2.0/dashboard'))
+        }
+    }
+}

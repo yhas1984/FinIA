@@ -49,7 +49,7 @@ class RemoteSyncPremiumRestoreTest {
         }
         val worker = RemoteSyncWorker(
             mockk<android.content.Context>(relaxed = true),
-            mockk(relaxed = true),
+            mockk(relaxed = true) { every { inputData } returns androidx.work.Data.EMPTY },
             outbox,
             mockk(relaxed = true),
             mockk(relaxed = true),

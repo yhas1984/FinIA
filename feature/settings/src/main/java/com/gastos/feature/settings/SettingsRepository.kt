@@ -1,6 +1,8 @@
 package com.gastos.feature.settings
 
 import android.content.Context
+import com.gastos.storage.LedgerSlot
+import com.gastos.domain.model.DisplayRegion
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
@@ -32,7 +34,10 @@ import javax.inject.Singleton
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "finai_settings")
 
+const val BUSINESS_NAME_LIMIT: Int = 60
+
 data class AppSettings(
+    val budget: Double? = null,
     val geminiApiKey: String = "",
     val systemInstructions: String = "",
     val defaultCurrency: String = "EUR",
@@ -46,6 +51,9 @@ data class AppSettings(
     val remindersEnabled: Boolean = false,
     val remindersPerDay: Int = 1,
     val userProfileMode: UserProfileMode? = null,
+    val businessName: String? = null,
+    val otherSpaceMode: UserProfileMode? = null,
+    val otherBusinessName: String? = null,
     val profileMode: ProfileMode = ProfileMode.AUTONOMO,
     val onboardingSeen: Boolean = false,
     /** Aviso de primera vez del FAB de Inicio; solo se muestra en el tema 2.0. */
@@ -76,13 +84,87 @@ class SettingsRepository @Inject constructor(
     com.gastos.repository.FiscalProfilePreference,
     com.gastos.repository.AiConsentProvider {
 
+    /** Legacy Personal installations stored ES even before a region was ever chosen. */
+    private fun effectiveCountry(prefs: Preferences): String {
+        val stored = prefs[Keys.DEFAULT_COUNTRY] ?: "ES"
+        if (prefs[Keys.DEFAULT_COUNTRY_CHOSEN] == true || stored != "ES" ||
+            UserProfileMode.fromStored(prefs[Keys.USER_PROFILE_MODE]) != UserProfileMode.PARTICULAR) return stored
+        return prefs[Keys.PLAY_COUNTRY]?.takeIf { it in java.util.Locale.getISOCountries() } ?: stored
+    }
+
+    private fun effectiveMode(prefs: Preferences): UserProfileMode? {
+        val mode = UserProfileMode.fromStored(prefs[Keys.USER_PROFILE_MODE])
+        return if (mode == UserProfileMode.AUTONOMO &&
+            !DisplayRegion.canWorkIn(prefs[Keys.DEFAULT_COUNTRY] ?: "ES")) UserProfileMode.PARTICULAR else mode
+    }
+
+    /** Only initialize an empty slot. An existing ledger always retains its identity and region. */
+    suspend fun openOtherSpace(businessName: String? = null): Boolean {
+        val destination = LedgerSlot.current.other
+        var ready = false
+        context.dataStore.edit { prefs ->
+            val mode = effectiveMode(prefs) ?: return@edit
+            val country = effectiveCountry(prefs)
+            val roleKey = stringPreferencesKey(destination.nameFor("user_profile_mode"))
+            val countryKey = stringPreferencesKey(destination.nameFor("default_country"))
+            val currencyKey = stringPreferencesKey(destination.nameFor("default_currency"))
+            val existing = UserProfileMode.fromStored(prefs[roleKey])
+            if (prefs[roleKey] == null) {
+                val target = if (mode == UserProfileMode.PARTICULAR) UserProfileMode.workFor(country)
+                    else UserProfileMode.PARTICULAR
+                prefs[roleKey] = target.name
+                prefs[countryKey] = country
+                prefs[booleanPreferencesKey(destination.nameFor("default_country_chosen"))] = true
+                prefs[currencyKey] = prefs[Keys.DEFAULT_CURRENCY] ?: DisplayRegion.currencyFor(country) ?: "EUR"
+                if (target == UserProfileMode.NEGOCIO) {
+                    prefs.setBusinessName(destination, businessName)
+                }
+            } else {
+                if (existing == null || !existing.allowsCountry(prefs[countryKey] ?: "ES")) return@edit
+                if ((existing == UserProfileMode.PARTICULAR) == (mode == UserProfileMode.PARTICULAR)) return@edit
+            }
+            prefs[Keys.USER_PROFILE_MODE] = mode.name
+            prefs[booleanPreferencesKey(destination.nameFor("onboarding_seen"))] = true
+            ready = true
+        }
+        return ready && kotlinx.coroutines.withContext(Dispatchers.IO) { LedgerSlot.selectForNextLaunch(context) }
+    }
+
+    private fun MutablePreferences.setBusinessName(slot: LedgerSlot, value: String?) {
+        val key = stringPreferencesKey(slot.nameFor("business_name"))
+        val name = value?.trim().orEmpty()
+        require(name.length <= BUSINESS_NAME_LIMIT && name.none(Char::isISOControl))
+        if (name.isBlank()) remove(key) else this[key] = name
+    }
+
+    suspend fun renameBusiness(name: String) {
+        context.dataStore.edit { prefs ->
+            check(effectiveMode(prefs) == UserProfileMode.NEGOCIO)
+            prefs.setBusinessName(LedgerSlot.current, name)
+        }
+    }
+
+    suspend fun startSpace(mode: UserProfileMode, country: String, currency: String, businessName: String? = null) {
+        require(country in java.util.Locale.getISOCountries() && currency in com.gastos.domain.model.SUPPORTED_CURRENCIES)
+        require(mode.allowsCountry(country))
+        context.dataStore.edit { prefs ->
+            check(prefs[Keys.USER_PROFILE_MODE] == null)
+            prefs[Keys.DEFAULT_COUNTRY] = country
+            prefs[Keys.DEFAULT_COUNTRY_CHOSEN] = true
+            prefs[Keys.DEFAULT_CURRENCY] = currency
+            prefs[Keys.USER_PROFILE_MODE] = mode.name
+            if (mode == UserProfileMode.NEGOCIO) prefs.setBusinessName(LedgerSlot.current, businessName)
+            prefs[Keys.ONBOARDING_SEEN] = true
+        }
+    }
+
     override suspend fun manualEntryDefaults(): com.gastos.repository.ManualEntryDefaults {
         val preferences = context.dataStore.data.first()
-        val userMode = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE])
+        val userMode = effectiveMode(preferences)
         val mode = userMode?.toProfileMode() ?: ProfileMode.AUTONOMO
         return com.gastos.repository.ManualEntryDefaults(
             currency = preferences[Keys.DEFAULT_CURRENCY] ?: "EUR",
-            country = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
+            country = effectiveCountry(preferences),
             profileMode = mode
         )
     }
@@ -91,32 +173,35 @@ class SettingsRepository @Inject constructor(
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private object Keys {
-        val SYSTEM_INSTRUCTIONS = stringPreferencesKey("system_instructions")
-        val DEFAULT_CURRENCY = stringPreferencesKey("default_currency")
-        val DEFAULT_COUNTRY = stringPreferencesKey("default_country")
-        val DEFAULT_COUNTRY_CHOSEN = booleanPreferencesKey("default_country_chosen")
+        val SYSTEM_INSTRUCTIONS = stringPreferencesKey(LedgerSlot.file("system_instructions"))
+        val DEFAULT_CURRENCY = stringPreferencesKey(LedgerSlot.file("default_currency"))
+        val DEFAULT_COUNTRY = stringPreferencesKey(LedgerSlot.file("default_country"))
+        val DEFAULT_COUNTRY_CHOSEN = booleanPreferencesKey(LedgerSlot.file("default_country_chosen"))
         val PLAY_COUNTRY = stringPreferencesKey("play_country")
         val DARK_MODE = stringPreferencesKey("dark_mode")
-        val DASHBOARD_WIDGET_ORDER = stringPreferencesKey("dashboard_widget_order")
-        val DASHBOARD_HIDDEN_WIDGETS = stringPreferencesKey("dashboard_hidden_widgets")
+        val DASHBOARD_WIDGET_ORDER = stringPreferencesKey(LedgerSlot.file("dashboard_widget_order"))
+        val DASHBOARD_HIDDEN_WIDGETS = stringPreferencesKey(LedgerSlot.file("dashboard_hidden_widgets"))
         val FLOATING_BUTTON_POSITIONS = stringPreferencesKey("floating_button_positions")
         val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
         val REMINDERS_PER_DAY = intPreferencesKey("reminders_per_day")
-        val USER_PROFILE_MODE = stringPreferencesKey("user_profile_mode")
-        val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+        val USER_PROFILE_MODE = stringPreferencesKey(LedgerSlot.file("user_profile_mode"))
+        val BUSINESS_NAME = stringPreferencesKey(LedgerSlot.file("business_name"))
+        val OTHER_MODE = stringPreferencesKey(LedgerSlot.current.other.nameFor("user_profile_mode"))
+        val OTHER_NAME = stringPreferencesKey(LedgerSlot.current.other.nameFor("business_name"))
+        val ONBOARDING_SEEN = booleanPreferencesKey(LedgerSlot.file("onboarding_seen"))
         val ASSISTANT_FAB_ONBOARDING_SEEN = booleanPreferencesKey("assistant_fab_onboarding_seen")
         val ASSISTANT_FAB_ONBOARDING_MIGRATED = booleanPreferencesKey("assistant_fab_onboarding_migrated")
-        val FIRST_EXPENSE_SAVED_SHOWN = booleanPreferencesKey("first_expense_saved_shown")
-        val FIRST_INCOME_SAVED_SHOWN = booleanPreferencesKey("first_income_saved_shown")
+        val FIRST_EXPENSE_SAVED_SHOWN = booleanPreferencesKey(LedgerSlot.file("first_expense_saved_shown"))
+        val FIRST_INCOME_SAVED_SHOWN = booleanPreferencesKey(LedgerSlot.file("first_income_saved_shown"))
         val PENDING_PAYWALL = booleanPreferencesKey("pending_paywall")
         val PAYWALL_SHOWN = booleanPreferencesKey("paywall_shown")
-        val FIRST_EXPORT_COMPLETED = booleanPreferencesKey("first_export_completed")
-        val CALENDAR_ROW_ENABLED = booleanPreferencesKey("calendar_row_enabled")
+        val FIRST_EXPORT_COMPLETED = booleanPreferencesKey(LedgerSlot.file("first_export_completed"))
+        val CALENDAR_ROW_ENABLED = booleanPreferencesKey(LedgerSlot.file("calendar_row_enabled"))
         val PRO_WAITLIST_EMAIL = stringPreferencesKey("pro_waitlist_email")
         val GEMINI_CONSENT_V1 = booleanPreferencesKey("gemini_consent_v1")
         val GEMINI_CONSENT_ACCEPTED_AT = stringPreferencesKey("gemini_consent_accepted_at")
-        val FISCAL_SETUP_JSON = stringPreferencesKey("fiscal_setup_json")
-        val FISCAL_SETUP_NOTICE_SEEN = booleanPreferencesKey("fiscal_setup_notice_seen")
+        val FISCAL_SETUP_JSON = stringPreferencesKey(LedgerSlot.file("fiscal_setup_json"))
+        val FISCAL_SETUP_NOTICE_SEEN = booleanPreferencesKey(LedgerSlot.file("fiscal_setup_notice_seen"))
     }
 
     /**
@@ -134,17 +219,21 @@ class SettingsRepository @Inject constructor(
         val hiddenRaw = (preferences[Keys.DASHBOARD_HIDDEN_WIDGETS] ?: "").split(",").filter { it.isNotBlank() }.toSet()
         val calendarVisibleDefault = "calendar" !in hiddenRaw
         AppSettings(
+            budget = preferences[budgetKey(preferences[Keys.DEFAULT_CURRENCY] ?: "EUR")],
             geminiApiKey = geminiKey,
             systemInstructions = preferences[Keys.SYSTEM_INSTRUCTIONS] ?: "",
             defaultCurrency = preferences[Keys.DEFAULT_CURRENCY] ?: "EUR",
-            defaultCountry = preferences[Keys.DEFAULT_COUNTRY] ?: "ES",
+            defaultCountry = effectiveCountry(preferences),
             defaultCountryChosen = preferences[Keys.DEFAULT_COUNTRY_CHOSEN] ?: false,
             playCountry = preferences[Keys.PLAY_COUNTRY]?.takeIf { it.isNotBlank() },
             darkMode = preferences[Keys.DARK_MODE] ?: "system",
             remindersEnabled = preferences[Keys.REMINDERS_ENABLED] ?: false,
             remindersPerDay = (preferences[Keys.REMINDERS_PER_DAY] ?: 1).coerceIn(1, 2),
-            userProfileMode = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE]),
-            profileMode = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE])?.toProfileMode()
+            userProfileMode = effectiveMode(preferences),
+            businessName = preferences[Keys.BUSINESS_NAME].takeIf { effectiveMode(preferences) == UserProfileMode.NEGOCIO },
+            otherSpaceMode = UserProfileMode.fromStored(preferences[Keys.OTHER_MODE]),
+            otherBusinessName = preferences[Keys.OTHER_NAME],
+            profileMode = effectiveMode(preferences)?.toProfileMode()
                 ?: ProfileMode.AUTONOMO,
             onboardingSeen = preferences[Keys.ONBOARDING_SEEN] ?: false,
             assistantFabOnboardingSeen = preferences[Keys.ASSISTANT_FAB_ONBOARDING_SEEN] ?: false,
@@ -242,6 +331,9 @@ class SettingsRepository @Inject constructor(
     suspend fun clearSensitiveUserData() {
         secureStorage.remove(SecureStorage.KEY_GEMINI_API_KEY)
         context.dataStore.edit { preferences ->
+            preferences.asMap().keys.filter { it.name.startsWith("second_") || it.name.startsWith("monthly_budget_") }.forEach { preferences.remove(it) }
+            listOf("user_profile_mode", "default_country", "default_currency", "system_instructions",
+                "fiscal_setup_json").forEach { preferences.remove(stringPreferencesKey(it)) }
             preferences.remove(Keys.SYSTEM_INSTRUCTIONS)
             preferences.remove(Keys.GEMINI_CONSENT_V1)
             preferences.remove(Keys.GEMINI_CONSENT_ACCEPTED_AT)
@@ -269,6 +361,15 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    private fun budgetKey(currency: String) = doublePreferencesKey(LedgerSlot.file("monthly_budget_$currency"))
+
+    suspend fun saveBudget(currency: String, amount: Double?) {
+        require(amount == null || amount.isFinite() && amount > 0)
+        context.dataStore.edit { prefs ->
+            if (amount == null) prefs.remove(budgetKey(currency)) else prefs[budgetKey(currency)] = amount
+        }
+    }
+
     suspend fun updateDefaultCurrency(currency: String) {
         context.dataStore.edit { preferences ->
             preferences[Keys.DEFAULT_CURRENCY] = currency
@@ -276,7 +377,10 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun updateDefaultCountry(country: String) {
+        require(country in java.util.Locale.getISOCountries())
         context.dataStore.edit { preferences ->
+            if (effectiveMode(preferences)?.allowsCountry(country) == false) return@edit
+            effectiveMode(preferences)?.let { preferences[Keys.USER_PROFILE_MODE] = it.name }
             preferences[Keys.DEFAULT_COUNTRY] = country
             preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = true
         }
@@ -446,8 +550,14 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    override suspend fun ledgerMode(): UserProfileMode? = effectiveMode(context.dataStore.data.first())
+
     override suspend fun snapshotSettings(): RestorableSettings {
         val current = settings.first()
+        val snapshot = context.dataStore.data.first()
+        val budgets = com.gastos.domain.model.SUPPORTED_CURRENCIES.mapNotNull { code ->
+            snapshot[budgetKey(code)]?.let { code to it }
+        }.toMap()
         val layout = dashboardLayout.first()
         val fabPositions = floatingButtonPositions.first()
         return RestorableSettings(
@@ -459,15 +569,41 @@ class SettingsRepository @Inject constructor(
             dashboardWidgetOrder = layout.widgetOrder,
             dashboardHiddenWidgets = layout.hiddenWidgets.toList(),
             floatingButtonPositions = fabPositions,
+            ledgerRole = current.userProfileMode?.name,
+            businessName = current.businessName,
+            monthlyBudget = budgets[current.defaultCurrency],
+            budgetsByCurrency = budgets,
             fiscalSetup = current.fiscalSetup
         )
     }
 
     override suspend fun restoreSettings(settings: RestorableSettings) {
         context.dataStore.edit { preferences ->
+            settings.ledgerRole?.let { role ->
+                val expected = requireNotNull(UserProfileMode.fromStored(role))
+                require(expected.allowsCountry(settings.defaultCountry))
+                val current = effectiveMode(preferences)
+                require(current == null || expected == current)
+                preferences[Keys.USER_PROFILE_MODE] = expected.name
+                if (expected == UserProfileMode.NEGOCIO) preferences.setBusinessName(LedgerSlot.current, settings.businessName)
+                preferences[Keys.ONBOARDING_SEEN] = true
+            }
+            val budgets = settings.budgetsByCurrency
+            if (budgets != null) {
+                val currencies = com.gastos.domain.model.SUPPORTED_CURRENCIES
+                require(budgets.all { (code, amount) -> code in currencies && amount.isFinite() && amount > 0 })
+                currencies.forEach { preferences.remove(budgetKey(it)) }
+                budgets.forEach { (code, amount) -> preferences[budgetKey(code)] = amount }
+            } else {
+                val budget = settings.monthlyBudget
+                if (budget != null && budget.isFinite() && budget > 0) preferences[budgetKey(settings.defaultCurrency)] = budget
+                else preferences.remove(budgetKey(settings.defaultCurrency))
+            }
             preferences[Keys.SYSTEM_INSTRUCTIONS] = settings.systemInstructions
             preferences[Keys.DEFAULT_CURRENCY] = settings.defaultCurrency
-            preferences[Keys.DEFAULT_COUNTRY] = settings.defaultCountry
+            val role = UserProfileMode.fromStored(preferences[Keys.USER_PROFILE_MODE])
+            if (role == UserProfileMode.NEGOCIO) require(role.allowsCountry(settings.defaultCountry))
+            preferences[Keys.DEFAULT_COUNTRY] = if (role == UserProfileMode.AUTONOMO) "ES" else settings.defaultCountry
             preferences[Keys.DEFAULT_COUNTRY_CHOSEN] = settings.defaultCountryChosen ?: false
             preferences[Keys.DARK_MODE] = settings.darkMode
             if (settings.dashboardWidgetOrder.isEmpty()) {

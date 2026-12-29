@@ -87,7 +87,6 @@ class SheetsExportService @Inject constructor(
         private const val FINAI_SCHEMA_LOCALE_PROPERTY = "finaiSchemaLocale"
         private const val FINAI_FISCAL_PROFILE_PROPERTY = "finaiFiscalProfile"
         private const val FINAI_SHEET_PROPERTY_VALUE = "true"
-        private const val LEGACY_SHEET_NAME_PREFIX = "FinAI - Export"
     }
 
     /** drive.file covers app-created Sheets. Request identity only to select the matching Drive account. */
@@ -126,25 +125,33 @@ class SheetsExportService @Inject constructor(
         withContext(Dispatchers.IO) {
             check(premiumStatus.isPremium.value) { context.getString(R.string.sheets_export_requires_premium) }
             val (sheets, drive) = services(account)
-            val linked = existingSpreadsheetId.ifBlank { sheetsLinkStore.getSpreadsheetId(account) }
+            checkAccount(account)
+            val stored = sheetsLinkStore.getSpreadsheetId(account)
+            val linked = existingSpreadsheetId.ifBlank { stored }
+            check(!sheetsLinkStore.auditOnly || linked.isNotBlank() && linked == stored) { "SHEETS_LINK_UNAVAILABLE" }
             val pendingToken = sheetsLinkStore.pendingCreation(account)
             val reusable = if (linked.isNotBlank()) {
-                // Permission and network errors must never create a replacement book silently.
-                SheetsWorkbookAccess.read(drive, linked)
+                // A failed read below must never create a replacement book silently.
                 SpreadsheetResolution(linked)
             } else if (pendingToken != null) null // The exact token wins over a generic newest-file scan.
-            else findReusableSpreadsheet(drive, "", sheetsLinkStore.getLegacySpreadsheetId(), account.email)
-            val id = reusable?.id ?: SheetsWorkbookCreation(drive).create(
+            else findReusableSpreadsheet(drive, sheetsLinkStore.getLegacySpreadsheetId(), account.email)
+            val id = reusable?.id ?: SheetsWorkbookCreation(drive, remoteLedger()).create(
                 pendingToken, discardMissingCreation) { sheetsLinkStore.recordCreation(account, it) }
-            // Persist the link before population so an interrupted creation is resumed, not duplicated.
-            sheetsLinkStore.setSpreadsheetId(account, id)
-            val properties = SheetsWorkbookAccess.read(drive, id).appProperties.orEmpty()
+            val isLinked = stored == id || reusable?.adoptedLegacyId == true || reusable == null
+            val properties = writableProperties(drive, id, isLinked)
             val version = properties[FINAI_SCHEMA_VERSION_PROPERTY]?.toIntOrNull()
-            check(version == null || version <= SheetsSchema.SCHEMA_VERSION) { "SHEETS_NEWER_SCHEMA" }
-            check(properties[FINAI_SCHEMA_VERSION_PROPERTY] == null || version != null) { "SHEETS_UNKNOWN_SCHEMA" }
             val locale = if (reusable == null) resolveSchemaLocale() else resolveSpreadsheetLocale(drive, sheets, id) ?: resolveSchemaLocale()
-            verifyWriter(drive, id, allowClaim = true)
+            checkAccount(account)
+            try {
+                verifyWriter(drive, id, allowClaim = true, linked = isLinked)
+            } catch (failure: IllegalStateException) {
+                if (failure.message == "SHEETS_OTHER_DEVICE" && stored.isBlank()) sheetsLinkStore.rememberWriter(account, id)
+                throw failure
+            }
             if (reusable != null) createVerifiedCopy(sheets, account, id)
+            // Only confirmed, compatible books replace the link. Retain the creation token until then.
+            checkAccount(account)
+            sheetsLinkStore.setSpreadsheetId(account, id)
             val previousProfile = SheetsFiscalProfile.fromValue(properties[FINAI_FISCAL_PROFILE_PROPERTY])
             val profile = SheetsFiscalProfile.fromPreference(fiscalProfile.fiscalProfile.value)
                 ?: previousProfile
@@ -252,7 +259,7 @@ class SheetsExportService @Inject constructor(
         _appearance.value = SheetsAppearanceState(key, id, applying = true)
         try {
             check(premiumStatus.isPremium.value) { "PREMIUM_REQUIRED" }
-            fun verifyDestination() {
+            suspend fun verifyDestination() {
                 val current = getLastSignedInAccount()
                 check(current != null && key == SheetsLinkStore.getAccountPreferenceKey(current.id, current.email) &&
                     sheetsLinkStore.getSpreadsheetId(account) == id) { "WRONG_ACCOUNT" }
@@ -260,7 +267,7 @@ class SheetsExportService @Inject constructor(
             }
             verifyDestination()
             SheetsAppearanceUpdater(sheets, id, { source ->
-                try { SheetsRecoverySnapshot.save(java.io.File(context.noBackupFilesDir, "sheets-recovery"), key, source) }
+                try { SheetsRecoverySnapshot.save(java.io.File(context.noBackupFilesDir, com.gastos.storage.LedgerSlot.file("sheets-recovery")), key, source) }
                 catch (error: java.io.IOException) { throw IllegalStateException("SHEETS_BACKUP_UNVERIFIED", error) }
             }, { verifyDestination() }).apply(locale, reset, profile,
                 preferFiscalAliases = profile == SheetsFiscalProfile.GENERIC && previousProfile == SheetsFiscalProfile.ES_AUTONOMO)
@@ -275,30 +282,63 @@ class SheetsExportService @Inject constructor(
         }
     }
 
+    internal suspend fun remoteLedger(): RemoteLedger =
+        RemoteLedger(checkNotNull(fiscalProfile.ledgerMode()) { "SHEETS_OTHER_SPACE" })
+
+    private fun checkAccount(account: DriveAccount) {
+        val active = getLastSignedInAccount()
+        check(active != null && active.id == account.id && active.email.equals(account.email, ignoreCase = true)) { "WRONG_ACCOUNT" }
+    }
+
+    private suspend fun writableProperties(drive: Drive, id: String, linked: Boolean): Map<String, String> {
+        val file = SheetsWorkbookAccess.read(drive, id)
+        check(file.ownedByMe == true && file.capabilities?.canEdit == true) { "SHEETS_LINK_UNAVAILABLE" }
+        val old = file.appProperties.orEmpty()
+        if (sheetsLinkStore.auditOnly) check(file.shared == false) { "SHEETS_OTHER_SPACE" }
+        remoteLedger().checkWorkbook(old, linked, sheetsLinkStore.auditOnly)
+        old[FINAI_SCHEMA_VERSION_PROPERTY]?.let {
+            val version = it.toIntOrNull() ?: error("SHEETS_UNKNOWN_SCHEMA")
+            check(version in 0..SheetsSchema.SCHEMA_VERSION) { "SHEETS_NEWER_SCHEMA" }
+        }
+        return old
+    }
+
     suspend fun takeOverWriter(account: DriveAccount, id: String) = operationCoordinator.mutex.withLock {
         withContext(Dispatchers.IO) {
+            checkAccount(account)
+            val stored = sheetsLinkStore.getSpreadsheetId(account)
+            val target = id.ifBlank { sheetsLinkStore.pendingWriter(account).orEmpty() }
+            check(target.isNotBlank() && (target == stored || stored.isBlank() &&
+                target == sheetsLinkStore.pendingWriter(account))) { "SHEETS_LINK_UNAVAILABLE" }
             val (_, drive) = services(account)
-            val old = SheetsWorkbookAccess.read(drive, id).appProperties.orEmpty()
+            val old = writableProperties(drive, target, stored == target)
             check(old[FINAI_SCHEMA_VERSION_PROPERTY]?.toIntOrNull() == SheetsSchema.SCHEMA_VERSION) { "SHEETS_SCHEMA_REQUIRED" }
-            drive.files().update(id, DriveFile().setAppProperties(old + ("finaiWriterId" to sheetsLinkStore.writerId()))).execute()
-            verifyWriter(drive, id)
+            checkAccount(account)
+            drive.files().update(target, DriveFile().setAppProperties(old + mapOf(
+                "finaiWriterId" to sheetsLinkStore.writerId(), "finaiSpace" to remoteLedger().tag))).execute()
+            verifyWriter(drive, target, linked = false)
+            checkAccount(account)
+            sheetsLinkStore.setSpreadsheetId(account, target)
         }
     }
 
-    private fun verifyWriter(drive: Drive, id: String, allowClaim: Boolean = false) {
-        val old = SheetsWorkbookAccess.read(drive, id).appProperties.orEmpty()
+    private suspend fun verifyWriter(drive: Drive, id: String, allowClaim: Boolean = false,
+                                     linked: Boolean = sheetsLinkStore.lastDestination()?.second == id) {
+        val old = writableProperties(drive, id, linked)
         val writer = old["finaiWriterId"]
         check(writer == sheetsLinkStore.writerId() || writer == null && allowClaim) { "SHEETS_OTHER_DEVICE" }
-        if (writer == null) {
-            drive.files().update(id, DriveFile().setAppProperties(old + ("finaiWriterId" to sheetsLinkStore.writerId()))).execute()
-            check(drive.files().get(id).setFields("appProperties").execute().appProperties?.get("finaiWriterId") == sheetsLinkStore.writerId()) { "SHEETS_OTHER_DEVICE" }
+        val role = remoteLedger().tag
+        if (writer == null || old["finaiSpace"] != role) {
+            drive.files().update(id, DriveFile().setAppProperties(old + mapOf(
+                "finaiWriterId" to sheetsLinkStore.writerId(), "finaiSpace" to role))).execute()
+            check(writableProperties(drive, id, false)["finaiWriterId"] == sheetsLinkStore.writerId()) { "SHEETS_OTHER_DEVICE" }
         }
     }
 
     private fun createVerifiedCopy(sheets: Sheets, account: DriveAccount, id: String) {
         val source = sheets.spreadsheets().get(id).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute()
         try {
-            SheetsRecoverySnapshot.save(java.io.File(context.noBackupFilesDir, "sheets-recovery"),
+            SheetsRecoverySnapshot.save(java.io.File(context.noBackupFilesDir, com.gastos.storage.LedgerSlot.file("sheets-recovery")),
                 SheetsLinkStore.getAccountPreferenceKey(account.id, account.email), source)
         } catch (error: java.io.IOException) { throw IllegalStateException("SHEETS_BACKUP_UNVERIFIED", error) }
     }
@@ -306,7 +346,7 @@ class SheetsExportService @Inject constructor(
     suspend fun recoverySnapshots(): List<SheetsRecoveryInfo> = withContext(Dispatchers.IO) {
         val account = getLastSignedInAccount() ?: error("AUTH_REQUIRED")
         val book = sheetsLinkStore.getSpreadsheetId(account).takeIf(String::isNotBlank) ?: error("AUTH_OR_LINK_REQUIRED")
-        SheetsRecoverySnapshot.list(java.io.File(context.noBackupFilesDir, "sheets-recovery"),
+        SheetsRecoverySnapshot.list(java.io.File(context.noBackupFilesDir, com.gastos.storage.LedgerSlot.file("sheets-recovery")),
             SheetsLinkStore.getAccountPreferenceKey(account.id, account.email), book)
             .map { SheetsRecoveryInfo(it.name, it.lastModified()) }
     }
@@ -319,7 +359,7 @@ class SheetsExportService @Inject constructor(
             val (sheets, drive) = services(account)
             val locale = recoveryLocale(drive, book)
             val profile = recoveryProfile(drive, book)
-            val file = SheetsRecoverySnapshot.list(java.io.File(context.noBackupFilesDir, "sheets-recovery"), key, book)
+            val file = SheetsRecoverySnapshot.list(java.io.File(context.noBackupFilesDir, com.gastos.storage.LedgerSlot.file("sheets-recovery")), key, book)
                 .singleOrNull { it.name == snapshot.fileName } ?: error("SHEETS_RECOVERY_UNAVAILABLE")
             val current = runInterruptible { sheets.spreadsheets().get(book).setIncludeGridData(true).setFields(SheetsRecoverySnapshot.FIELDS).execute() }
             val saved = SheetsRecoverySnapshot.read(file)
@@ -336,7 +376,7 @@ class SheetsExportService @Inject constructor(
             val (sheets, drive) = services(account)
             val locale = recoveryLocale(drive, preview.workbookId)
             val profile = recoveryProfile(drive, preview.workbookId)
-            val directory = java.io.File(context.noBackupFilesDir, "sheets-recovery")
+            val directory = java.io.File(context.noBackupFilesDir, com.gastos.storage.LedgerSlot.file("sheets-recovery"))
             val file = SheetsRecoverySnapshot.list(directory, key, preview.workbookId)
                 .singleOrNull { it.name == preview.snapshot.fileName } ?: error("SHEETS_RECOVERY_UNAVAILABLE")
             val saved = SheetsRecoverySnapshot.read(file)
@@ -375,7 +415,7 @@ class SheetsExportService @Inject constructor(
     private fun recoveryProfile(drive: Drive, book: String): SheetsFiscalProfile =
         SheetsFiscalProfile.fromValue(SheetsWorkbookAccess.read(drive, book).appProperties.orEmpty()["finaiFiscalProfile"])
 
-    private fun recoveryLocale(drive: Drive, book: String): SheetsSchema.LocaleCode {
+    private suspend fun recoveryLocale(drive: Drive, book: String): SheetsSchema.LocaleCode {
         check(premiumStatus.isPremium.value) { "PREMIUM_REQUIRED" }
         val properties = SheetsWorkbookAccess.read(drive, book).appProperties.orEmpty()
         check(properties[FINAI_SCHEMA_VERSION_PROPERTY]?.toIntOrNull() == SheetsSchema.SCHEMA_VERSION) { "SHEETS_RECOVERY_INCOMPATIBLE" }
@@ -397,86 +437,51 @@ class SheetsExportService @Inject constructor(
 
     private fun conversion(locale: SheetsSchema.LocaleCode) = SheetsSchema.ConversionSnapshot(currencyPreference.defaultCurrency.value, locale, exchangeRateProvider)
 
-    private suspend fun findReusableSpreadsheet(
-        drive: Drive,
-        linkedSpreadsheetId: String,
-        legacySpreadsheetId: String,
-        accountEmail: String
-    ): SpreadsheetResolution? {
-        if (
-            linkedSpreadsheetId.isNotBlank() &&
-            isUsableSpreadsheet(drive, linkedSpreadsheetId, requiredOwnerEmail = accountEmail)
-        ) {
-            return SpreadsheetResolution(linkedSpreadsheetId)
+    /** Unlinked legacy files are ambiguous across installs. Never adopt one by name alone. */
+    private suspend fun findReusableSpreadsheet(drive: Drive, legacyId: String, email: String): SpreadsheetResolution? {
+        check(!sheetsLinkStore.auditOnly) { "SHEETS_LINK_UNAVAILABLE" }
+        if (legacyId.isNotBlank()) {
+            val file = SheetsWorkbookAccess.read(drive, legacyId)
+            check(file.ownedByMe == true) { "SHEETS_LINK_UNAVAILABLE" }
+            return SpreadsheetResolution(legacyId, adoptedLegacyId = true)
         }
-        if (
-            legacySpreadsheetId.isNotBlank() &&
-            isUsableSpreadsheet(drive, legacySpreadsheetId, requiredOwnerEmail = accountEmail)
-        ) {
-            return SpreadsheetResolution(legacySpreadsheetId, adoptedLegacyId = true)
-        }
-        val markedFiles = listSpreadsheets(
-            drive = drive,
-            extraQuery = "appProperties has { key='$FINAI_SHEET_PROPERTY' and value='$FINAI_SHEET_PROPERTY_VALUE' }"
-        )
-        val markedSpreadsheetId = selectNewestOwnedSpreadsheetId(markedFiles, accountEmail)
-        if (markedSpreadsheetId != null) return SpreadsheetResolution(markedSpreadsheetId)
-        val legacyFiles = listSpreadsheets(
-            drive = drive,
-            extraQuery = "name contains '$LEGACY_SHEET_NAME_PREFIX'"
-        )
-        val legacy = selectNewestOwnedSpreadsheetId(legacyFiles, accountEmail)
-        if (legacy != null) return SpreadsheetResolution(legacy)
-        // Recover a workbook created by older versions before their metadata/link could be written.
-        return selectNewestOwnedSpreadsheetId(listSpreadsheets(drive, "name = 'FinAI'"), accountEmail)?.let { SpreadsheetResolution(it) }
+        val candidates = listSpreadsheets(drive,
+            "appProperties has { key='$FINAI_SHEET_PROPERTY' and value='$FINAI_SHEET_PROPERTY_VALUE' }")
+        return selectNewestOwnedSpreadsheetId(candidates, email)?.let { SpreadsheetResolution(it) }
     }
 
-    private suspend fun isUsableSpreadsheet(
-        drive: Drive,
-        spreadsheetId: String,
-        requiredOwnerEmail: String? = null
-    ): Boolean {
-        return try {
-            val file = runInterruptible {
-                drive.files().get(spreadsheetId)
-                    .setFields("id,mimeType,trashed,owners(emailAddress)")
-                    .execute()
-            }
-            val hasRequiredOwner = requiredOwnerEmail == null || file.owners.orEmpty().any {
-                it.emailAddress.equals(requiredOwnerEmail, ignoreCase = true)
-            }
-            file.trashed != true && file.mimeType == SPREADSHEET_MIME_TYPE && hasRequiredOwner
-        } catch (error: GoogleJsonResponseException) {
-            if (error.statusCode == 404) false else throw error
+    private suspend fun listSpreadsheets(drive: Drive, extraQuery: String): List<DriveFile> {
+        val ledger = remoteLedger()
+        return runInterruptible {
+            val files = mutableListOf<DriveFile>()
+            var page: String? = null
+            do {
+                val result = drive.files().list()
+                .setSpaces("drive")
+                .setQ("mimeType='$SPREADSHEET_MIME_TYPE' and trashed=false and $extraQuery")
+                .setOrderBy("createdTime desc")
+                .setPageSize(100)
+                .setPageToken(page)
+                .setFields("nextPageToken,files(id,createdTime,owners(emailAddress),appProperties)")
+                .execute()
+                files += result.files.orEmpty().filter { it.appProperties?.get("finaiBackupOf") == null &&
+                    ledger.matches(it.appProperties) }
+                page = result.nextPageToken
+            } while (page != null)
+            files
         }
-    }
-
-    private suspend fun listSpreadsheets(drive: Drive, extraQuery: String): List<DriveFile> = runInterruptible {
-        val files = mutableListOf<DriveFile>()
-        var page: String? = null
-        do {
-            val result = drive.files().list()
-            .setSpaces("drive")
-            .setQ("mimeType='$SPREADSHEET_MIME_TYPE' and trashed=false and $extraQuery")
-            .setOrderBy("createdTime desc")
-            .setPageSize(100)
-            .setPageToken(page)
-            .setFields("nextPageToken,files(id,createdTime,owners(emailAddress),appProperties)")
-            .execute()
-            files += result.files.orEmpty().filter { it.appProperties?.get("finaiBackupOf") == null }
-            page = result.nextPageToken
-        } while (page != null)
-        files
     }
 
     private suspend fun markAsFinAiSpreadsheet(drive: Drive, spreadsheetId: String, locale: SheetsSchema.LocaleCode = SheetsSchema.LocaleCode.ES,
         profile: SheetsFiscalProfile = SheetsFiscalProfile.GENERIC) {
+        val ledger = remoteLedger()
         runInterruptible {
             drive.files().update(
                 spreadsheetId,
                 DriveFile().setAppProperties(
                     drive.files().get(spreadsheetId).setFields("appProperties").execute().appProperties.orEmpty() + mapOf(
                         FINAI_SHEET_PROPERTY to FINAI_SHEET_PROPERTY_VALUE,
+                        "finaiSpace" to ledger.tag,
                         FINAI_SCHEMA_VERSION_PROPERTY to SheetsSchema.SCHEMA_VERSION.toString(),
                         FINAI_SCHEMA_LOCALE_PROPERTY to locale.code,
                         FINAI_FISCAL_PROFILE_PROPERTY to profile.appValue,

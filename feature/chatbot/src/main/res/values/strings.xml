@@ -1,5 +1,5 @@
 <resources>
-    <string name="chatbot_app_title">Asistente IA</string>
+    <string name="chatbot_app_title">Asistente FinAI</string>
     <string name="chatbot_online_status">En línea</string>
     <string name="chatbot_cd_back">Volver</string>
     <string name="chatbot_cd_clear_chat">Limpiar chat</string>
@@ -12,7 +12,7 @@
     <string name="chatbot_input_placeholder">Escribe aquí…</string>
     <string name="chatbot_cd_send">Enviar</string>
     <string name="chatbot_welcome_title">¡Hola! Soy tu asistente FinAI</string>
-    <string name="chatbot_local_mode">Consultas locales · Configurar IA</string>
+    <string name="chatbot_local_mode">Consulta local · Sin consumir cuota</string>
     <string name="chatbot_local_intro">Consulta tus gastos por periodo, comercio, categoría o producto. El cálculo se hace en este dispositivo.</string>
     <string name="chatbot_suggestion_item">¿Cuánto gasté en banana este mes?</string>
     <string name="chatbot_welcome_body">Puedo ayudarte a registrar gastos, ingresos y consultar tus finanzas.</string>
@@ -156,4 +156,21 @@
     <string name="chatbot_report_reason_unsafe">Contenido inseguro o dañino</string>
     <string name="chatbot_report_reason_other">Otro motivo</string>
     <string name="chatbot_report_send">Abrir correo</string>
+    <string name="jit_scan">La IA extrae los importes, impuestos y el total del tique. Revísalos antes de guardar.</string>
+    <string name="jit_voice">Dicta un gasto o ingreso por voz y revísalo antes de guardar.</string>
+    <string name="jit_title">¿Cómo quieres usar la IA?</string>
+    <string name="jit_intro">Elige el servicio de FinAI, tu cuenta de Google AI o el modo manual. %1$s</string>
+    <string name="jit_service">Servicio FinAI (IA Incluida)</string>
+    <string name="jit_subscription">Suscripción</string>
+    <string name="jit_details">150 escaneos y 150 consultas al mes. Incluye las ventajas Pro de Drive, fotos, Sheets y CSV. No hace falta configurar una clave.</string>
+    <string name="jit_plans">Ver planes</string>
+    <string name="jit_account">Mi cuenta de Google AI</string>
+    <string name="jit_key">Tu propia clave</string>
+    <string name="jit_billing">Tu clave se guarda cifrada en este móvil. Google gestiona la facturación de tu cuenta. En el EEE se requiere facturación activa.</string>
+    <string name="jit_direct">Si usas tu clave, el documento se envía a Google con esa clave. FinAI no recibe tus facturas.</string>
+    <string name="jit_proxy">Con IA Incluida, el documento se envía al servicio proxy de FinAI para extraer los datos y no se almacena.</string>
+    <string name="jit_included">Continuar con IA Incluida</string>
+    <string name="jit_own">Continuar con mi clave</string>
+    <string name="jit_manual">Seguir en manual · Gratis</string>
+    <string name="jit_privacy">Saber cómo se usan mis datos</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.gastos
 
 import android.content.Context
+import com.gastos.storage.LedgerSlot
 import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
@@ -9,7 +10,6 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.gastos.domain.model.AutomationCodec
 import com.gastos.domain.model.WalletPayment
 import com.gastos.storage.WalletPaymentStore
@@ -27,10 +27,14 @@ class WalletCaptureWorker @AssistedInject constructor(
     private val payments: WalletPaymentStore
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        if (!LedgerSlot.current.ownsWork(inputData.getString(LedgerSlot.WORK_ORIGIN))) return Result.retry()
         return try {
             inputData.getString(PAYMENT)?.let { payload ->
                 val payment: WalletPayment = AutomationCodec.json.decodeFromString(payload)
-                payments.receive(payment, inputData.getString(SESSION).orEmpty())
+                val session = inputData.getString(SESSION).orEmpty()
+                if (session.isEmpty() || session != payments.captureSession()) return Result.success()
+                if (!payments.receive(payment, session) && session != payments.captureSession()) return Result.success()
+                // A duplicate may still have a durable pending row to process.
             }
             val hasAccess = { NotificationManagerCompat.getEnabledListenerPackages(applicationContext).contains(applicationContext.packageName) }
             if (payments.retryPending(hasAccess)) Result.retry() else Result.success()
@@ -47,10 +51,11 @@ class WalletCaptureWorker @AssistedInject constructor(
         private const val SESSION: String = "session"
         private const val TAG: String = com.gastos.storage.WalletPaymentStore.WORK_TAG
         fun schedule(context: Context, payment: WalletPayment? = null, session: String = "", replaceExisting: Boolean = false) {
-            val builder = OneTimeWorkRequestBuilder<WalletCaptureWorker>().addTag(TAG)
+            val input = androidx.work.Data.Builder().putString(LedgerSlot.WORK_ORIGIN, LedgerSlot.current.name)
+            if (payment != null) input.putString(PAYMENT, AutomationCodec.json.encodeToString(payment)).putString(SESSION, session)
+            val builder = OneTimeWorkRequestBuilder<WalletCaptureWorker>().addTag(TAG).setInputData(input.build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            if (payment != null) builder.setInputData(workDataOf(PAYMENT to AutomationCodec.json.encodeToString(payment), SESSION to session))
-            WorkManager.getInstance(context).enqueueUniqueWork("$TAG:${payment?.eventId ?: "recovery"}",
+            WorkManager.getInstance(context).enqueueUniqueWork(LedgerSlot.file("$TAG:${payment?.eventId ?: "recovery"}"),
                 if (replaceExisting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, builder.build())
         }
     }

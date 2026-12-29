@@ -104,6 +104,7 @@ fun ProfileModeSelectionScreen(
                             text = when (selected) {
                                 UserProfileMode.PARTICULAR -> "Continuar con Particular"
                                 UserProfileMode.AUTONOMO -> "Continuar con Autónomo"
+                                UserProfileMode.NEGOCIO -> "Continuar con Negocio"
                                 null -> "Elige un perfil para continuar"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)

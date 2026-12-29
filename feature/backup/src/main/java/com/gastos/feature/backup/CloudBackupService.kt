@@ -39,18 +39,24 @@ class CloudBackupService internal constructor(
     ) : this(context, archiveService, sheetsExportService, premiumStatus, null)
 
     // A separate QA namespace keeps the upload journal, discovery and retention disjoint.
-    private val backupKind = namespace?.let { "qa-$it" } ?: PROPERTY_VALUE
-    private val journalDirectory = namespace?.let { "cloud-upload-$it" } ?: "cloud-upload"
+    private suspend fun backupKind(): String =
+        namespace?.let { "qa-$it" } ?: "$PROPERTY_VALUE-${sheetsExportService.remoteLedger().tag}"
+    private val legacyKinds = setOf(PROPERTY_VALUE, "second_$PROPERTY_VALUE")
+    private val journalDirectory = namespace?.let { "cloud-upload-$it" } ?: com.gastos.storage.LedgerSlot.file("cloud-upload")
     private val backupMutex = Mutex()
 
-    suspend fun createBackup(): CloudBackupInfo = withContext(Dispatchers.IO) {
+    suspend fun createBackup(): CloudBackupInfo = createBackupFor(null)
+
+    internal suspend fun createBackupFor(expectedAccount: String?): CloudBackupInfo = withContext(Dispatchers.IO) {
         backupMutex.withLock {
             requirePremium()
             require(archiveService.isPasswordConfigured()) {
                 context.getString(R.string.configure_recovery_password_before_auto_backup)
             }
             val accountKey = accountKey()
+            check(expectedAccount == null || accountKey == expectedAccount) { "WRONG_ACCOUNT" }
             val drive = driveService(accountKey)
+            val backupKind = backupKind()
             val directory = File(context.noBackupFilesDir, journalDirectory).apply { check(isDirectory || mkdirs()) }
             val journal = CloudBackupUploadJournal(directory)
             var pending = journal.read(accountKey)
@@ -73,7 +79,7 @@ class CloudBackupService internal constructor(
                 val metadata = DriveFile().setId(upload.fileId)
                     .setName("finai_backup_${preview.createdAt}.$BACKUP_FILE_EXTENSION")
                     .setParents(Collections.singletonList(APP_DATA_FOLDER)).setMimeType(BACKUP_MIME_TYPE)
-                    .setAppProperties(preview.toProperties())
+                    .setAppProperties(preview.toProperties(backupKind))
                 try {
                     remote = runInterruptible { drive.files().create(metadata, FileContent(BACKUP_MIME_TYPE, source)).setFields(FILE_FIELDS).execute() }
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -110,18 +116,21 @@ class CloudBackupService internal constructor(
 
     suspend fun listBackups(): List<CloudBackupInfo> = withContext(Dispatchers.IO) {
         requirePremium()
-        listBackups(driveService())
+        listBackups(driveService(), includeLegacy = namespace == null)
     }
 
-    suspend fun downloadBackup(fileId: String): File = withContext(Dispatchers.IO) {
+    suspend fun downloadBackup(fileId: String, legacyConfirmed: Boolean = false): File = withContext(Dispatchers.IO) {
         requirePremium()
         require(fileId.isNotBlank())
         cleanupStaleRestoreFiles()
         val destination = File(context.cacheDir, "cloud_restore_${System.nanoTime()}.$BACKUP_FILE_EXTENSION")
         try {
+            val drive = driveService()
+            val kind = getOrNull(drive, fileId)?.appProperties?.get(PROPERTY_KIND)
+            check(kind == backupKind() || namespace == null && legacyConfirmed && kind in legacyKinds) { "SHEETS_OTHER_SPACE" }
             destination.outputStream().use { output ->
                 runInterruptible {
-                    driveService().files().get(fileId).executeMediaAndDownloadTo(output)
+                    drive.files().get(fileId).executeMediaAndDownloadTo(output)
                 }
             }
             destination
@@ -155,15 +164,23 @@ class CloudBackupService internal constructor(
         }
     }
 
-    private suspend fun listBackups(drive: Drive): List<CloudBackupInfo> = runInterruptible {
+    private suspend fun listBackups(drive: Drive, includeLegacy: Boolean = false): List<CloudBackupInfo> {
+        val kind = backupKind()
+        val accepted = if (includeLegacy) legacyKinds + kind else setOf(kind)
+        val query = accepted.joinToString(" or ") { "appProperties has { key='$PROPERTY_KIND' and value='$it' }" }
+        return queryBackups(drive, accepted, query)
+    }
+
+    private suspend fun queryBackups(drive: Drive, accepted: Set<String>, query: String): List<CloudBackupInfo> = runInterruptible {
         val backups = mutableListOf<CloudBackupInfo>()
         var page: String? = null
         do {
             val result = drive.files().list().setSpaces(APP_DATA_FOLDER)
-                .setQ("trashed=false and appProperties has { key='$PROPERTY_KIND' and value='$backupKind' }")
+                .setQ("trashed=false and ($query)")
                 .setOrderBy("createdTime desc").setPageSize(100).setPageToken(page)
                 .setFields("nextPageToken,files($FILE_FIELDS)").execute()
-            backups += result.files.orEmpty().mapNotNull { runCatching { it.toCloudBackupInfo() }.getOrNull() }
+            backups += result.files.orEmpty().filter { it.appProperties?.get(PROPERTY_KIND) in accepted }
+                .mapNotNull { runCatching { it.toCloudBackupInfo() }.getOrNull() }
             page = result.nextPageToken
         } while (!page.isNullOrBlank())
         backups
@@ -202,7 +219,7 @@ class CloudBackupService internal constructor(
         }
     }
 
-    private fun BackupPreview.toProperties(): Map<String, String> = mapOf(
+    private fun BackupPreview.toProperties(backupKind: String): Map<String, String> = mapOf(
         PROPERTY_KIND to backupKind,
         "formatVersion" to BACKUP_FORMAT_VERSION.toString(),
         "createdAt" to createdAt.toString(),
@@ -220,6 +237,7 @@ class CloudBackupService internal constructor(
         return CloudBackupInfo(
             fileId = requireNotNull(id),
             name = name ?: "FinAI backup",
+            legacy = properties[PROPERTY_KIND] in legacyKinds,
             createdAt = properties.getValue("createdAt").toLong(),
             sizeBytes = getSize() ?: 0L,
             preview = BackupPreview(

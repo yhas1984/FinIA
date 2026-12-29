@@ -248,7 +248,7 @@ class BackupKeyStore internal constructor(
     }
 
     internal companion object {
-        const val PREFS_NAME = "finai_backup_keys"
+        val PREFS_NAME get() = com.gastos.storage.LedgerSlot.file("finai_backup_keys")
         const val KEY_DATA_KEY = "data_key"
         const val KEY_SALT = "salt"
         const val KEY_KEY_IV = "key_iv"

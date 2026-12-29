@@ -1,5 +1,5 @@
 <resources>
-    <string name="chatbot_app_title">AI Assistant</string>
+    <string name="chatbot_app_title">FinAI Assistant</string>
     <string name="chatbot_online_status">Online</string>
     <string name="chatbot_cd_back">Back</string>
     <string name="chatbot_cd_clear_chat">Clear chat</string>
@@ -12,7 +12,7 @@
     <string name="chatbot_input_placeholder">Type here…</string>
     <string name="chatbot_cd_send">Send</string>
     <string name="chatbot_welcome_title">Hi! I\'m your FinAI assistant</string>
-    <string name="chatbot_local_mode">Local queries · Set up AI</string>
+    <string name="chatbot_local_mode">Local query · No quota used</string>
     <string name="chatbot_local_intro">Check your spending by period, store, category or product. Totals are calculated on this device.</string>
     <string name="chatbot_suggestion_item">How much did I spend on banana this month?</string>
     <string name="chatbot_welcome_body">I can help you log expenses, income, and check your finances.</string>
@@ -156,4 +156,21 @@
     <string name="chatbot_report_reason_unsafe">Unsafe or harmful content</string>
     <string name="chatbot_report_reason_other">Other reason</string>
     <string name="chatbot_report_send">Open mail</string>
+    <string name="jit_scan">AI reads the amounts, taxes and total on your receipt. Review them before saving.</string>
+    <string name="jit_voice">Dictate an expense or income and review it before saving.</string>
+    <string name="jit_title">How would you like to use AI?</string>
+    <string name="jit_intro">Choose FinAI, your own Google AI account or manual entry. %1$s</string>
+    <string name="jit_service">FinAI service (AI Included)</string>
+    <string name="jit_subscription">Subscription</string>
+    <string name="jit_details">150 scans and 150 queries per month. Includes Pro features for Drive, photos, Sheets and CSV. No key required.</string>
+    <string name="jit_plans">View plans</string>
+    <string name="jit_account">My Google AI account</string>
+    <string name="jit_key">Your own key</string>
+    <string name="jit_billing">Your key is stored encrypted on this phone. Google handles account billing. Active billing is required in the EEA.</string>
+    <string name="jit_direct">With your own key, the document goes directly to Google. FinAI does not receive your invoices.</string>
+    <string name="jit_proxy">With AI Included, the FinAI proxy processes your document to extract data without storing it.</string>
+    <string name="jit_included">Continue with AI Included</string>
+    <string name="jit_own">Continue with my key</string>
+    <string name="jit_manual">Continue manually · Free</string>
+    <string name="jit_privacy">How my data is used</string>
 </resources>

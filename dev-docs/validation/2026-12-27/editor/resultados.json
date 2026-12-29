@@ -1,0 +1,898 @@
+{
+  "fecha": "2026-12-27",
+  "rama": "wip/finai-2.0",
+  "base": "1d29d68",
+  "app": "2.0.0-dev (59)",
+  "dispositivo": "OnePlus NE2213",
+  "android": {
+    "tests": 1499,
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0
+  },
+  "worker": 176,
+  "facturacion": {
+    "tests": 7,
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0
+  },
+  "lint": {
+    "debug": 0,
+    "release": 0
+  },
+  "movil": {
+    "com.gastos.LocalizedQuantityTest#englishQuantities": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.LocalizedQuantityTest#spanishQuantities": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.ReformGateOverrideInstrumentedTest#forceTrueAppliesAndNormalStartResetsTheOverride": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#atomicCorrectionsRetryUndoAndLaterEditConflictsKeepOriginalBreakdown": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#backupPreservesCatalogRulesMutationsAndPdfReferences": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#categoryRenameArchiveAndRulesPreserveIdentityAndStoredTaxes": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#chatCorrectionsRequireAChoiceAndRollbackWhenConfirmationFails": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#migration15To17PreservesFinancialColumnsAndBindsParentScopedCategories": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#monthlyLimitsRepeatAndPartialTotalsStaySeparateFromIncome": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#pdfSandboxCountsAndRendersWithoutChangingOriginalBytes": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#undoRefusesAnIdentityOccupiedAfterCorrectionWithoutChangingRecordsOrHistory": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#walletIsOptInIdempotentAndReceiptAssociationKeepsOneUuid": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationIntegrationTest#walletThenReceiptThenBankStatementKeepsOneExpenseAndAllSourceEvidence": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.AutomationUiTest#androidPermissionAloneDoesNotEnableCapture": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#categoryFiltersAreIndependentFromRulesAndSurviveReturningAndRecreation": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#darkThemeAndLargeEnglishTextRemainUsable": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#dirtyEditorKeepsFieldsAfterErrorsDismissalAndActivityRecreation": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#enabledCaptureWithoutAndroidPermissionCanBeSwitchedOff": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#englishTabsAndWalletConsentAreReadable": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#onlyOneCategoryExpandsAndChildEditorKeepsItsParentWithLongLabels": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#permissionRevocationKeepsActivationVisibleAndAllowsImmediateDisable": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#settingsOpensWalletDirectlyAndRetainsItAfterRecreation": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.AutomationUiTest#spanishTabsAndWalletConsentAreReadable": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.BackupReportUiTest#englishReportActionsAreGroupedAndVisible": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.BackupReportUiTest#spanishReportActionsAreGroupedAndVisible": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.BankImportStorageTest#automaticLinkLeavesCompetingBankRowsForAnExplicitChoice": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#bankFirstThenReceiptOrPayrollKeepsTheSameUuidAndSingleMovement": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#cancellationAfterOneCommitKeepsProgressAndRetryFinishesWithoutDuplicatingIt": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#equalLegitimatePaymentsAndTransfersAreNeverSilentlyMerged": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#failureInLargeImportRollsBackUnconfirmedChunkAndRetryKeepsCommittedIdentities": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#interruptedCreationRollsBackMovementSyncAndResolutionTogether": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#linkingPreservesMultipleTaxesLegacyIncomeAndDetectsLaterDifferences": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#overlappingStatementsUseUniqueIdsAndRejectConflictingIdsAtomically": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#rectificationCanReverseUntouchedCreationBeforeFixingSignWithoutReusingItsUuid": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#rectificationChangesOnlyPendingRowsAndPreservesEditedCreatedMovements": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#reimportsRetriesBackupAndRestoreKeepOneMovementAndUnknownTaxes": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#reversedImportRemainsReversedWhenTheSameFileIsImportedOrProcessedAgain": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#trustedDocumentReferenceLinksExistingReceiptWithoutChangingItsUuidTaxesOrProducts": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankImportStorageTest#undoCreationRejectsEditsAndIdentityReplacementWithoutDeletingAnything": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankPerformanceTest#importOneThousandRows": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BankPerformanceTest#importTenThousandRows": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.BusinessSpaceUiTest#businessSurvivesReopening": {
+      "estado": "correcta",
+      "grupo": "reopen64"
+    },
+    "com.gastos.di.BusinessSpaceUiTest#personalRemainsIndependent": {
+      "estado": "correcta",
+      "grupo": "personal64"
+    },
+    "com.gastos.di.BusinessSpaceUiTest#prepareVenezuela": {
+      "estado": "correcta",
+      "grupo": "prepare64"
+    },
+    "com.gastos.di.BusinessSpaceUiTest#renameBusinessAndChangeCurrency": {
+      "estado": "correcta",
+      "grupo": "business64"
+    },
+    "com.gastos.di.BusinessSpaceUiTest#startInVenezuelaWithBusinessFirst": {
+      "estado": "correcta",
+      "grupo": "first64"
+    },
+    "com.gastos.di.CategoryLearningIntegrationTest#historyReusesTheLatestCategoryForTheSameMerchantAndSkipsArchived": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CategoryLearningIntegrationTest#seededRulesCategorizeKnownMerchantsAndInitializeIsIdempotent": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CategoryLearningIntegrationTest#walletCaptureInheritsCategoriesFromMerchantHistory": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.ChatJsonRegressionTest#historicalJsonIsHiddenWithoutReplayingOrDeletingHistory": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.ChatJsonRegressionTest#invalidAndUnsupportedCommandsReturnReadableErrors": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.CommandOperationDatabaseTest#concurrentRetrySavesOnceButTwoSeparateSubmissionsAreAllowed": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CommandOperationDatabaseTest#documentSnapshotCannotMixAnInvoiceWithProductsFromAnotherEdit": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CommandOperationDatabaseTest#legacyIncomeKeepsOriginalTableIdentityTaxAndImageAcrossEdits": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CommandOperationDatabaseTest#migration14To15PreservesDataAndCreatesDurableOperations": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CommandOperationDatabaseTest#receiptFailureRollsBackMovementProductsAndOperationResult": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CommandOperationDatabaseTest#retryAfterChatTrimOrRecordDeletionNeverRecreatesMovement": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.CommandProductPricingTest#eachPricingAndLocalizedErrorsUseTheSameChatParser": {
+      "estado": "correcta",
+      "grupo": "gemini64"
+    },
+    "com.gastos.di.CommandProductPricingTest#liveGeminiDistinguishesSharedTotalAndUnitPriceWithoutLedgerWrites": {
+      "estado": "correcta",
+      "grupo": "gemini64"
+    },
+    "com.gastos.di.CommandProductPricingTest#reportedMessagesPersistCoherentProductsAndIdempotentReceipts": {
+      "estado": "correcta",
+      "grupo": "gemini64"
+    },
+    "com.gastos.di.DemoRecordingControllerTest#record": {
+      "estado": "correcta",
+      "grupo": "demoClean64"
+    },
+    "com.gastos.di.DeviceLargeBackupTest#completeArchiveReads320MiBAndCancellationPreservesLiveData": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#bankReceiptAndPayrollCandidatesIncludeSevenDaysButKeepWalletItsOriginalWindow": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#cancellationImmediatelyAfterDraftCommitKeepsItsFileAndRetryResumesTheSameDraft": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#documentReceiptDoesNotPreventReplacingAnIncompleteResponse": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#editsExcludeSelfAndReindexWhileCrossTypeMatchesRequireReview": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#failedChatWriteRollsBackFinancialRecordAndRetryCommitsBothOnce": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#incompleteReceiptSavesDirectlyAndAtomicallyWithHashProtection": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#migrationPreservesHistoricalDuplicatesTaxesAndImages": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#payrollAndIssuedInvoiceHaveOneIncomeReceiptUsingTheSavedAmount": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#payrollBreakdownAndDateProvenanceSurviveBackupRestore": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#receiptFourDaysBeforeBankPostingEnrichesTheSameExpenseWithoutDuplicatingIt": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#receiptWithMissingIdentityAndUnfamiliarCurrencySavesWithoutChangingTheSource": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#restoreKeepsEvidenceHistoricalRowsAndPendingDrafts": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#sameInvoiceOnAnotherPhotoWithDifferentCountrySpellingRequiresReview": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureDatabaseTest#simultaneousInsertAndManualThenScanSaveExactlyOnceWithProducts": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.DocumentCaptureUiTest#failedReadStaysInChatWithoutDialog": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DocumentCaptureUiTest#savedReceiptAppearsLiveAndAfterRecreationEnglish": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DocumentCaptureUiTest#savedReceiptAppearsLiveAndAfterRecreationSpanish": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DocumentCaptureUiTest#unreadableAmountEnglishHasRetryWithoutPendingDocument": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DocumentCaptureUiTest#unreadableAmountSpanishHasRetryWithoutPendingDocument": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DocumentTaxUiTest#expenseMixedTaxesSpanish": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DocumentTaxUiTest#incomeSharedTaxesEnglish": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DocumentViewerUiTest#fullScreenPdfSupportsAccessibleZoomAndRestoresTheSelectedPage": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DraftRecoveryUiTest#invoiceWithDiscount": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.DraftRecoveryUiTest#payrollWithDeductions": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialPolishUiTest#partialTotalKeepsItsExplanationAndRateRefreshAction": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialPolishUiTest#searchSurvivesRestorationAndExplicitCloseClearsTheQuery": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialPolishUiTest#singlePeriodControlRestoresAllPeriodsAndCancelDoesNotApplyChanges": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialUiTest#darkEnglishLargeTextUsesTheSameRealNavigation": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialUiTest#dashboardBotOpensChatAndManualFormRetainsInvalidDraft": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialUiTest#expenseAndIncomeSupportDirectEditingAndKeepReadOnlyDetails": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialUiTest#homeOpensLocalSpendingChatWithoutCredentials": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialUiTest#listPlusButtonsOpenManualFormsAndBackReturnsToTheSameList": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialUiTest#movementsPlusOpensBothManualFormsAndReturnsToMovements": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.EssentialUiTest#settingsConnectionsAndWidgetEditorNavigateWithoutDuplicatedActions": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.FinancialReportTest#cancellationRemovesPartialOutputAndExpiryOnlyRemovesOldTemporaryReports": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.FinancialReportTest#csvContainsParentIdentityAndDateAndLegacyIncomeExactlyOnce": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.FinancialReportTest#detailedSyntheticMixedTaxesAndPayrollRendersEveryPage": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.FinancialReportTest#filteredReportExcludesOtherMovementsAndTheirProducts": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.FinancialReportTest#longPdfWrapsAndPaginatesAndCanBeRendered": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.IndependentSheetsAuditTest#authorize": {
+      "estado": "correcta",
+      "grupo": "oauth64"
+    },
+    "com.gastos.di.IndependentSheetsAuditTest#driveRoundTrip": {
+      "estado": "correcta",
+      "grupo": "drive64"
+    },
+    "com.gastos.di.IndependentSheetsAuditTest#reuseExistingGrant": {
+      "estado": "correcta",
+      "grupo": "grant64"
+    },
+    "com.gastos.di.IndependentSheetsAuditTest#workbook": {
+      "estado": "correcta",
+      "grupo": "finalBook64"
+    },
+    "com.gastos.di.LiveAccountJourneyTest#realAccountJourney": {
+      "estado": "correcta",
+      "grupo": "journey64"
+    },
+    "com.gastos.di.LiveCloudBackupSafeTest#createCurrentDataCopyWithoutRetentionOrRestore": {
+      "estado": "correcta",
+      "grupo": "cloud64"
+    },
+    "com.gastos.di.LiveDirectCaptureTest#receiptsInvoicesAndPayrollSaveDirectly": {
+      "estado": "correcta",
+      "grupo": "gemini64"
+    },
+    "com.gastos.di.LiveGeminiSmokeTest#readSyntheticMixedTaxDocuments": {
+      "estado": "correcta",
+      "grupo": "gemini64"
+    },
+    "com.gastos.di.LiveLocalSpendingTest#monthlyAndItemAmountsComeFromReceipts": {
+      "estado": "correcta",
+      "grupo": "fixture64"
+    },
+    "com.gastos.di.LiveManagedSubscriptionTest#verifyManagedChatAndScanOnIndependentBook": {
+      "estado": "correcta",
+      "grupo": "managed64"
+    },
+    "com.gastos.di.LivePdfGeminiTest#readsOneMultipageInvoiceWithThreeTaxRates": {
+      "estado": "correcta",
+      "grupo": "gemini64"
+    },
+    "com.gastos.di.LiveSheetsAppearanceTest#applyAndRepeatPreserveTheSameWorkbookAndEveryExistingValue": {
+      "estado": "correcta",
+      "grupo": "sheets64"
+    },
+    "com.gastos.di.LiveSheetsCellDiagnosticsTest#inspectErrors": {
+      "estado": "correcta",
+      "grupo": "sheets64"
+    },
+    "com.gastos.di.LiveSheetsRecoveryTest#migrationLocalesPersonalColumnsAndOwnership": {
+      "estado": "correcta",
+      "grupo": "migration64"
+    },
+    "com.gastos.di.LiveSheetsSingleWorkbookTest#inspectLinkedWorkbook": {
+      "estado": "correcta",
+      "grupo": "sheets64"
+    },
+    "com.gastos.di.LiveSheetsSingleWorkbookTest#oneTapUpdatesEverythingWithoutCreatingWorkbooks": {
+      "estado": "correcta",
+      "grupo": "sheets64"
+    },
+    "com.gastos.di.LiveSpaceIsolationTest#personalAndBusinessRoundTrip": {
+      "estado": "correcta",
+      "grupo": "cross64"
+    },
+    "com.gastos.di.LocalSpendingHomeUiTest#realHomeAndThreeQuestionsWithoutAi": {
+      "estado": "correcta",
+      "grupo": "home64"
+    },
+    "com.gastos.di.ManualCompactUiTest#englishDarkSmallViewportAndLargeTextKeepTheSaveActionVisible": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.ManualCompactUiTest#expenseUsesOneKeyboardSafeSaveAndRevealsInvalidTaxWithoutLosingDraft": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.ManualCompactUiTest#payrollTypeOpensItsFieldsAndInvalidGrossIsReportedLocally": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.Migration10To11Test#migrates_v10_schema_and_creates_restore_marker_table": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration11To12Test#preservesIdsProductsTaxAndRemoteReferencesAndGuardsLateUpdates": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration17To18Test#conserva_tipos_y_nombre_del_impuesto_de_cada_pais": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration17To18Test#los_default_de_las_columnas_nuevas_son_los_de_la_entidad": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration17To18Test#migra_sin_perder_datos_y_deja_espana_con_reglas_verificadas": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration18To19Test#migratesLegacyIngresoRowsDeduplicatingByDocumentUuidAndPreservingGasto": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration18To19Test#recoversCorruptedDatabaseFromPreMigrationBackupAndMigratesToV19": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration19To20Test#migratesFiscalClassificationAsUnknown": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration1To8Test#migratesFullChainToVersion8AndKeepsDataAccessible": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration20To21Test#migratesDocumentKindPercentagesAndBaseReview": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration4To5Test#migratesLegacyIncomeAndPreservesProductsInNotes": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration5To6Test#addsDriveMetadataWithoutQueuingExistingInvoices": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration6To7Test#migrates_v6_schema_and_keeps_financial_data": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration7To8Test#migrates_v7_schema_and_keeps_existing_data": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration8To9Test#migrates_v8_schema_and_keeps_existing_data": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.Migration9To10Test#migrates_v9_schema_and_keeps_existing_data": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.MovementListProjectionTest#incomeProjectionPreservesNumberLegacyIdentityAndCountsSharedUuidOnlyOnce": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.MovementListProjectionTest#lightweightExpenseIndexSearchesTenThousandRowsWithoutDecodingDocumentPayloads": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.OrganizationEditorSessionTest#errorRetainsDraftAndDoublePressCannotStartAnotherWrite": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.OrganizationEditorSessionTest#recreatedSessionRestoresEveryFieldAndDirtyBaseline": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.OrganizationEditorSessionTest#successfulWriteClosesOnlyAfterPersistenceAndConsumesSuccessOnce": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.OrganizationStorageTest#deletedOrMovedRepeatingInstanceIsNotRegeneratedAndCanBeExplicitlyRecreated": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.OrganizationStorageTest#duplicateNamesRemainScopedToKindAndParentAndArchivedRowsAreRecoverable": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.OrganizationStorageTest#editingDisabledRuleRetainsItsIdentityStateAndSingleRecord": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.OrganizationStorageTest#movingLimitIsAtomicRejectsOccupiedDestinationAndNeverOverwritesIt": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.PayrollRecoveryTest#rereadComparePrintedFactsAndSaveExactlyOnce": {
+      "estado": "correcta",
+      "grupo": "drafts64"
+    },
+    "com.gastos.di.PendingInvoiceRecoveryTest#recoverValidatedDraftAndCompareFreshReading": {
+      "estado": "correcta",
+      "grupo": "drafts64"
+    },
+    "com.gastos.di.RemoteSyncOutboxDatabaseTest#opensDaoAndDeletesTestDatabase": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.RemoteSyncOutboxMigrationTest#migrates_v1_outbox_to_operation_and_remote_file_columns": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.RemoteSyncOutboxMigrationTest#v3_discards_unconsented_and_unscoped_deletions_but_retains_uploads": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.TaxMigrationTest#migrationPreservesEveryOldColumnProductRelationAndSequence": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.TaxMigrationTest#newTaxDataRoundtripsThroughRoomEditingAndRestore": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.TaxPresentationUiTest#englishSummaryAndPdfTextShowEachRateOnce": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.TaxPresentationUiTest#spanishSummaryAndPdfTextShowEachRateOnce": {
+      "estado": "correcta",
+      "grupo": "ui64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#failedExpenseRetainsNormalizedEventAndRetriesOnceAfterDatabaseReopen": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#lateRepublishedPaymentFromWalletDoesNotCreateASecondExpense": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#onlyNoticesSinceOptInSurviveReconnectAndReactivation": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#optOutPausesDurableNoticeAndNewOptInRequiresExplicitRetry": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#republishedNoticeWithFreshTimestampDoesNotCreateASecondExpense": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#revokedPermissionDuringSaveRollsBackWithoutConsumingRetry": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#simultaneousRedeliveryIsIdempotentAndDifferentNoticesAreDistinctPayments": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WalletCaptureRecoveryTest#twoEqualButDifferentPaymentsAreBothRegistered": {
+      "estado": "correcta",
+      "grupo": "data64"
+    },
+    "com.gastos.di.WorkspaceUiTest#englishPersonalInMexicoCanSelectAnotherRegion": {
+      "estado": "correcta",
+      "grupo": "regs64"
+    },
+    "com.gastos.di.WorkspaceUiTest#mexicoOffersBusinessWithoutSpanishTaxesAndKeepsItsOwnCurrency": {
+      "estado": "correcta",
+      "grupo": "regs64"
+    },
+    "com.gastos.di.WorkspaceUiTest#separateLedgerCannotReuseLegacyBookOrBackupFiles": {
+      "estado": "correcta",
+      "grupo": "regs64"
+    },
+    "com.gastos.di.WorkspaceUiTest#spainOffersAutonomoWithoutBusinessName": {
+      "estado": "correcta",
+      "grupo": "regs64"
+    },
+    "com.gastos.di.WorkspaceUiTest#verifiedSpaceAfterReopen": {
+      "estado": "correcta",
+      "grupo": "original64"
+    },
+    "com.gastos.feature.ai.DocumentReaderAndroidTest#fencedJsonKeepsExplicitZeroAlongsideGeneralRate": {
+      "estado": "correcta",
+      "grupo": "readerMobile64"
+    },
+    "com.gastos.feature.ai.DocumentReaderAndroidTest#missingDateStaysMissingInEvidenceWithoutBlockingCapture": {
+      "estado": "correcta",
+      "grupo": "readerMobile64"
+    },
+    "com.gastos.feature.ai.DocumentReaderAndroidTest#mixedZeroAnd21PercentDoesNotRequireAnInventedGlobalVat": {
+      "estado": "correcta",
+      "grupo": "readerMobile64"
+    },
+    "com.gastos.feature.ai.DocumentReaderAndroidTest#plainJsonKeepsPrintedFieldsOnAndroid": {
+      "estado": "correcta",
+      "grupo": "readerMobile64"
+    },
+    "com.gastos.feature.ai.DocumentReaderAndroidTest#validOcrResponseDoesNotTriggerUnnecessaryModelFallback": {
+      "estado": "correcta",
+      "grupo": "readerMobile64"
+    }
+  },
+  "comprobaciones_adicionales": {
+    "com.gastos.di.ReadOnlyAudit#sheets": [
+      {
+        "grupo": "preRead64",
+        "estado": 0
+      },
+      {
+        "grupo": "beforeSheet64",
+        "estado": 0
+      },
+      {
+        "grupo": "finalRead64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.ReadOnlyAudit#widgets": [
+      {
+        "grupo": "measured64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.WidgetTapAudit#smallDocument": [
+      {
+        "grupo": "widgets64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.WidgetTapAudit#smallCamera": [
+      {
+        "grupo": "widgets64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.WidgetTapAudit#wideDocument": [
+      {
+        "grupo": "widgets64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.WidgetTapAudit#wideCamera": [
+      {
+        "grupo": "widgets64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.IsolatedUiAudit#widgetAndLanguage": [
+      {
+        "grupo": "extra64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.IsolatedUiAudit#tabs": [
+      {
+        "grupo": "extra64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.IsolatedUiAudit#budgets": [
+      {
+        "grupo": "extra64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.IsolatedUiAudit#personalization": [
+      {
+        "grupo": "extra64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.ScheduleAudit#checkWork": [
+      {
+        "grupo": "schedulePrepSecond64",
+        "estado": 0
+      },
+      {
+        "grupo": "scheduleBack64",
+        "estado": 0
+      }
+    ],
+    "com.gastos.di.ScheduleAudit#combinations": [
+      {
+        "grupo": "matrix064",
+        "estado": 0
+      },
+      {
+        "grupo": "matrix164",
+        "estado": 0
+      },
+      {
+        "grupo": "matrix264",
+        "estado": 0
+      },
+      {
+        "grupo": "matrix364",
+        "estado": 0
+      },
+      {
+        "grupo": "matrix464",
+        "estado": 0
+      },
+      {
+        "grupo": "matrix564",
+        "estado": 0
+      }
+    ]
+  },
+  "libro_qa_antes_y_despues": [
+    "private=true owner=true unique=true editable=true",
+    "Facturas Recibidas rows=2 formulas=0 errors=0 filter=true frozen=1 charts=0",
+    "Ingresos rows=2 formulas=0 errors=0 filter=true frozen=1 charts=0",
+    "Productos rows=2 formulas=0 errors=0 filter=true frozen=1 charts=0",
+    "Impuestos rows=3 formulas=0 errors=0 filter=true frozen=1 charts=0",
+    "Trimestres rows=66 formulas=0 errors=0 filter=true frozen=1 charts=0",
+    "Notas rows=24 formulas=0 errors=0 filter=true frozen=1 charts=0",
+    "Resumen rows=9 formulas=5 errors=0 filter=false frozen=1 charts=1",
+    "Análisis personal rows=3 formulas=1 errors=0 filter=false frozen=1 charts=0"
+  ],
+  "widgets": [
+    "providers=2 pinSupported=true",
+    "110x40 app=es Escanear/10.0dp/clip=false/tap=48x32 Adjuntar/10.0dp/clip=false/tap=48x32",
+    "110x40 app=en Escanear/10.0dp/clip=false/tap=48x32 Adjuntar/10.0dp/clip=false/tap=48x32",
+    "110x56 app=es Escanear/10.0dp/clip=false/tap=48x48 Adjuntar/10.0dp/clip=false/tap=48x48",
+    "110x56 app=en Escanear/10.0dp/clip=false/tap=48x48 Adjuntar/10.0dp/clip=false/tap=48x48",
+    "160x56 app=es Escanear/14.0dp/clip=false/tap=73x48 Adjuntar/14.0dp/clip=false/tap=73x48",
+    "160x56 app=en Escanear/14.0dp/clip=false/tap=73x48 Adjuntar/14.0dp/clip=false/tap=73x48",
+    "176x72 app=es Escanear/14.0dp/clip=false/tap=81x64 Adjuntar/14.0dp/clip=false/tap=81x64",
+    "176x72 app=en Escanear/14.0dp/clip=false/tap=81x64 Adjuntar/14.0dp/clip=false/tap=81x64",
+    "250x40 app=es Escanear/14.0dp/clip=false/tap=118x32 Adjuntar/14.0dp/clip=false/tap=118x32",
+    "250x40 app=en Escanear/14.0dp/clip=false/tap=118x32 Adjuntar/14.0dp/clip=false/tap=118x32",
+    "360x56 app=es Escanear/14.0dp/clip=false/tap=173x48 Adjuntar/14.0dp/clip=false/tap=173x48",
+    "360x56 app=en Escanear/14.0dp/clip=false/tap=173x48 Adjuntar/14.0dp/clip=false/tap=173x48"
+  ],
+  "programacion": [
+    "step=0 space=ORIGINAL flags=11",
+    "step=1 space=SECOND flags=10",
+    "step=2 space=ORIGINAL flags=00",
+    "step=3 space=SECOND flags=01",
+    "step=4 space=ORIGINAL flags=01",
+    "step=5 space=SECOND flags=00"
+  ],
+  "recorrido": {
+    "comprobaciones": 24,
+    "fallos": 0
+  },
+  "cuota_de_prueba": {
+    "escaneos": [
+      150,
+      149
+    ],
+    "consultas": [
+      150,
+      149
+    ],
+    "duplicado_bloqueado": true
+  },
+  "editor": {
+    "metodo": "com.gastos.di.AutomationUiTest#dirtyEditorKeepsFieldsAfterErrorsDismissalAndActivityRecreation",
+    "ejecuciones_corregidas": [
+      "editorSingle64",
+      "afterEditor1_64",
+      "afterEditor2_64",
+      "afterEditor3_64",
+      "afterEditor4_64",
+      "afterEditor5_64",
+      "afterEditor6_64",
+      "afterEditor7_64",
+      "afterEditor8_64",
+      "ui64"
+    ],
+    "dialogos_por_ejecucion": 2,
+    "diagnostico_sin_cambios": {
+      "aperturas": 25,
+      "fallos": 0,
+      "ejecuciones_previas_correctas": 6
+    }
+  }
+}
